@@ -89,11 +89,11 @@ class PhotoshootSetup extends Command
             : ($isR2 || (bool) $current['use_path_style_endpoint']);
 
         $values = [
-            'key'        => trim((string) $key),
-            'secret'     => trim((string) $secret),
-            'bucket'     => trim((string) $bucket),
-            'endpoint'   => rtrim(trim((string) $endpoint), '/'),
-            'region'     => trim((string) $region),
+            'key'        => $this->clean($key),
+            'secret'     => $this->clean($secret),
+            'bucket'     => $this->clean($bucket),
+            'endpoint'   => rtrim($this->clean($endpoint), '/'),
+            'region'     => $this->clean($region),
             'path_style' => $pathStyle ? 'true' : 'false',
         ];
 
@@ -111,7 +111,26 @@ class PhotoshootSetup extends Command
             return null;
         }
 
+        // The secret is typed blind, so say what arrived: a paste that went in
+        // twice is otherwise only discovered as "Access Denied" from the bucket.
+        $this->line('Secret received: ' . strlen($values['secret']) . ' characters.');
+
+        // Cloudflare R2 keys have fixed lengths, so a wrong one can be caught here.
+        if ($isR2 && (strlen($values['key']) !== 32 || strlen($values['secret']) !== 64)) {
+            $this->error('A Cloudflare R2 access key is 32 characters and its secret 64 — got '
+                . strlen($values['key']) . ' and ' . strlen($values['secret'])
+                . '. Paste each once, without quotes. Nothing was saved.');
+
+            return null;
+        }
+
         return $values;
+    }
+
+    /** Trimmed, and without the quotes a value copied out of an .env file carries. */
+    private function clean(mixed $value): string
+    {
+        return trim(trim((string) $value), "\"' ");
     }
 
     /** Replace each line if it is there, add it at the end if not. Everything else in .env is left alone. */

@@ -36,20 +36,21 @@ class PhotoshootSetupCommandTest extends TestCase
     {
         $this->artisan('photoshoot:setup', [
             '--no-check' => true,
-            '--key'      => 'new-key',
+            '--key'      => '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',          // quotes, as copied from an .env file
             '--bucket'   => 'aistudio',
             '--endpoint' => 'https://abc123.r2.cloudflarestorage.com/',
         ])
-            ->expectsQuestion('Secret access key', 's3cr3t')
+            ->expectsQuestion('Secret access key', '"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"')
             ->expectsQuestion('Region', 'auto')
+            ->expectsOutput('Secret received: 64 characters.')
             ->expectsOutput('Saved to .env.')
             ->assertSuccessful();
 
         $env = file_get_contents("{$this->dir}/.env");
 
-        $this->assertStringContainsString("APP_NAME=Studio\nPHOTOSHOOT_S3_KEY=new-key\nAPP_URL=https://studio.test\n", $env);
+        $this->assertStringContainsString("APP_NAME=Studio\nPHOTOSHOOT_S3_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nAPP_URL=https://studio.test\n", $env);
         $this->assertSame(1, substr_count($env, 'PHOTOSHOOT_S3_KEY='));
-        $this->assertStringContainsString('PHOTOSHOOT_S3_SECRET=s3cr3t', $env);
+        $this->assertStringContainsString("PHOTOSHOOT_S3_SECRET=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n", $env);
         $this->assertStringContainsString('PHOTOSHOOT_S3_BUCKET=aistudio', $env);
         $this->assertStringContainsString('PHOTOSHOOT_S3_ENDPOINT=https://abc123.r2.cloudflarestorage.com' . "\n", $env);
         $this->assertStringContainsString('PHOTOSHOOT_S3_REGION=auto', $env);
@@ -62,6 +63,20 @@ class PhotoshootSetupCommandTest extends TestCase
             '--no-check' => true, '--key' => 'k', '--bucket' => 'b', '--endpoint' => 'abc.r2.cloudflarestorage.com', '--region' => 'auto',
         ])
             ->expectsQuestion('Secret access key', 's')
+            ->assertFailed();
+
+        $this->assertStringNotContainsString('PHOTOSHOOT_S3_SECRET', file_get_contents("{$this->dir}/.env"));
+    }
+
+    public function test_a_secret_pasted_twice_is_caught_before_it_reaches_env(): void
+    {
+        $this->artisan('photoshoot:setup', [
+            '--no-check' => true, '--key' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--bucket' => 'aistudio',
+            '--endpoint' => 'https://abc123.r2.cloudflarestorage.com', '--region' => 'auto',
+        ])
+            ->expectsQuestion('Secret access key', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')
+            ->expectsOutput('Secret received: 128 characters.')
+            ->expectsOutputToContain('got 32 and 128')
             ->assertFailed();
 
         $this->assertStringNotContainsString('PHOTOSHOOT_S3_SECRET', file_get_contents("{$this->dir}/.env"));
