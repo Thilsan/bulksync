@@ -233,7 +233,7 @@ class ProductRequestTest extends TestCase
         $request = $this->submitFor($user, $this->mappingSite(), "123456\n123457\n123458");
 
         $this->assertNotNull($request);
-        $this->assertMatchesRegularExpression('/^PCR-\d{4}-\d{5}$/', $request->reference);
+        $this->assertMatchesRegularExpression('/^PCR-\d{3,}$/', $request->reference);
         $this->assertSame(3, $request->skus()->count());
 
         // Nothing mapped yet, so it parks at Waiting for Mapping rather than
@@ -1040,6 +1040,55 @@ class ProductRequestTest extends TestCase
         $this->assertFileDoesNotExist($path);
         $this->assertSame(0, DB::table('notifications')
             ->where('data', 'like', '%"request_id":' . $request->id . ',%')->count());
+    }
+
+    public function test_a_super_admin_can_delete_several_requests_from_the_list_at_once(): void
+    {
+        Notification::fake();
+
+        $author = $this->brandManager();
+        $site   = $this->plainSite();
+        $first  = $this->submitFor($author, $site, 'BULKDEL-1');
+        $second = $this->submitFor($author, $site, 'BULKDEL-2');
+        $kept   = $this->submitFor($author, $site, 'BULKDEL-3');
+
+        $admin = User::create([
+            'name' => 'Root', 'email' => 'root-bulk@example.test', 'password' => 'password',
+            'is_active' => true, 'is_super_admin' => true,
+        ]);
+
+        $this->actingAs($admin)->get(route('product-requests.list'))
+            ->assertOk()
+            ->assertSee('Delete permanently');
+
+        $this->actingAs($admin)->post(route('product-requests.bulk'), [
+            'action' => 'delete',
+            'ids'    => [$first->id, $second->id],
+        ])->assertRedirect()->assertSessionHas('success', '2 requests deleted.');
+
+        $this->assertDatabaseMissing('product_requests', ['id' => $first->id]);
+        $this->assertDatabaseMissing('product_requests', ['id' => $second->id]);
+        $this->assertDatabaseMissing('product_request_skus', ['product_request_id' => $first->id]);
+        $this->assertDatabaseHas('product_requests', ['id' => $kept->id]);
+    }
+
+    public function test_only_a_super_admin_can_bulk_delete(): void
+    {
+        Notification::fake();
+
+        $author  = $this->brandManager();
+        $request = $this->submitFor($author, $this->plainSite(), 'BULKDEL-X');
+
+        $this->actingAs($author)->get(route('product-requests.list'))
+            ->assertOk()
+            ->assertDontSee('Delete permanently');
+
+        $this->actingAs($author)->post(route('product-requests.bulk'), [
+            'action' => 'delete',
+            'ids'    => [$request->id],
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('product_requests', ['id' => $request->id]);
     }
 
     // ── Going ahead with the mapped SKUs, then the rest ──────────────────────

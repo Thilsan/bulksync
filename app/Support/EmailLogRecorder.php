@@ -40,7 +40,7 @@ class EmailLogRecorder
             $class    = $event->data['__laravel_notification'] ?? null;
 
             // Every product request email names its reference in the subject.
-            $requestId = preg_match('/\[(PCR-\d{4}-\d+)\]/', $subject, $m)
+            $requestId = preg_match('/\[(PCR-(?:\d{4}-)?\d+)\]/', $subject, $m)   // PCR-001, or a sheet-era PCR-2026-00335
                 ? ProductRequest::where('reference', $m[1])->value('id')
                 : null;
 

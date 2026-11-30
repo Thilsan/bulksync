@@ -1030,28 +1030,60 @@ class ProductRequest extends Model
         return $this->awaitingContentSheet() && $this->needsContentCount() > 0;
     }
 
+    /**
+     * Delete this request for good, with everything that hangs off it.
+     *
+     * The child rows cascade in the database; the files on disk and the
+     * notifications do not — notifications carry the request id in their
+     * payload rather than a foreign key — so they are cleared here first.
+     */
+    public function purge(): void
+    {
+        foreach ($this->attachments as $attachment) {
+            $path = storage_path("app/{$attachment->path}");
+
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+
+        @rmdir(storage_path("app/product-requests/{$this->id}"));
+
+        DB::table('notifications')
+            ->where('data', 'like', '%"request_id":' . $this->id . ',%')
+            ->delete();
+
+        $this->delete();
+    }
+
     // ── Reference generation ─────────────────────────────────────────────────
 
     /**
-     * PCR-<year>-<5 digit sequence>. Locks the year's rows so two concurrent
-     * submissions can't claim the same number — the unique index would reject
-     * the loser and lose the user's whole form otherwise.
+     * PCR-001, PCR-002, … — one running number, no year, padded to three
+     * digits (it simply grows past PCR-999).
+     *
+     * The numbering started over at 001 when the tracking sheet was retired.
+     * The sheet's own requests keep their PCR-<year>-<n> references, so the
+     * two formats never collide on the unique index, and only the new format
+     * counts towards the next number.
+     *
+     * Locks the latest row so two concurrent submissions can't claim the same
+     * number — the unique index would reject the loser and lose the user's
+     * whole form otherwise.
      */
     public static function nextReference(): string
     {
-        $year = now()->format('Y');
-
-        return DB::transaction(function () use ($year) {
-            // Hidden sheet requests hold references too, so they count here.
+        return DB::transaction(function () {
             $last = static::withoutGlobalScope(self::SCOPE_HIDE_SHEET)
-                ->where('reference', 'like', "PCR-{$year}-%")
+                ->where('reference', 'like', 'PCR-%')
+                ->where('reference', 'not like', 'PCR-%-%')   // not the sheet's PCR-<year>-<n>
                 ->lockForUpdate()
                 ->orderByDesc('id')
                 ->value('reference');
 
-            $seq = $last ? ((int) substr($last, -5)) + 1 : 1;
+            $seq = $last ? ((int) substr($last, 4)) + 1 : 1;
 
-            return sprintf('PCR-%s-%05d', $year, $seq);
+            return sprintf('PCR-%03d', $seq);
         });
     }
 

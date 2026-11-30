@@ -32,7 +32,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 use Illuminate\Validation\Rule;
@@ -259,7 +258,7 @@ class ProductRequestController extends Controller implements HasMiddleware
     public function bulk(Request $request, #[CurrentUser] User $user): RedirectResponse
     {
         $data = $request->validate([
-            'action'    => 'required|in:assign,priority,status',
+            'action'    => 'required|in:assign,priority,status,delete',
             'ids'       => 'required|array|min:1',
             'ids.*'     => 'integer',
             'field'     => 'required_if:action,assign|nullable|in:' . implode(',', array_keys(ProductRequest::ASSIGNMENT_ROLES)),
@@ -276,6 +275,20 @@ class ProductRequestController extends Controller implements HasMiddleware
             ->onMyDesk($user)
             ->whereIn('id', $data['ids'])
             ->get();
+
+        // Same rule as deleting one request from its page.
+        if ($data['action'] === 'delete') {
+            abort_unless($user->is_super_admin, 403, 'Only a super admin can delete a request.');
+
+            foreach ($requests as $productRequest) {
+                $productRequest->purge();
+            }
+
+            $references = $requests->pluck('reference')->implode(', ');
+            Log::warning("ProductRequests {$references} deleted by {$user->email}.");
+
+            return back()->with('success', $requests->count() . ' ' . str('request')->plural($requests->count()) . ' deleted.');
+        }
 
         $done = 0;
         $skipped = 0;
@@ -1155,24 +1168,7 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         $reference = $productRequest->reference;
 
-        // The rows cascade; the files on disk do not.
-        foreach ($productRequest->attachments as $attachment) {
-            $path = storage_path("app/{$attachment->path}");
-
-            if (is_file($path)) {
-                @unlink($path);
-            }
-        }
-
-        @rmdir(storage_path("app/product-requests/{$productRequest->id}"));
-
-        // Notifications carry the request id in their payload rather than a
-        // foreign key, so nothing else would ever clean them up.
-        DB::table('notifications')
-            ->where('data', 'like', '%"request_id":' . $productRequest->id . ',%')
-            ->delete();
-
-        $productRequest->delete();
+        $productRequest->purge();
 
         Log::warning("ProductRequest {$reference} deleted by {$user->email}.");
 

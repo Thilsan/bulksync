@@ -11,7 +11,7 @@
         <form method="GET" action="{{ route('super-admin.emails.index') }}" class="flex flex-wrap items-end gap-4">
             <div class="flex-1 min-w-[16rem]">
                 <label class="block text-xs font-medium text-gray-500 mb-1">Recipient, subject or request reference</label>
-                <input type="search" name="q" value="{{ request('q') }}" placeholder="nada.rezeg@… or PCR-2026-00335"
+                <input type="search" name="q" value="{{ request('q') }}" placeholder="nada.rezeg@… or PCR-001"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent">
             </div>
             <div>

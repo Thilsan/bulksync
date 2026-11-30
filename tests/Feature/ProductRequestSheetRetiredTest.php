@@ -96,12 +96,25 @@ class ProductRequestSheetRetiredTest extends TestCase
         $this->actingAs($this->user)->get(route('product-requests.show', $sheet->id))->assertNotFound();
     }
 
-    public function test_a_new_reference_never_reuses_a_hidden_ones(): void
+    public function test_requests_raised_here_are_numbered_from_001(): void
     {
+        // A sheet-era request, still holding its PCR-<year>-<n> reference.
         $sheet = $this->request('SHEETBRAND', fromSheet: true);
-        $form  = $this->request('FORMBRAND', fromSheet: false);
+        $sheet->update(['reference' => 'PCR-2026-00627']);
 
-        $this->assertNotSame($sheet->reference, $form->reference);
+        $first  = $this->request('FIRST', fromSheet: false);
+        $second = $this->request('SECOND', fromSheet: false);
+
+        $this->assertSame('PCR-001', $first->reference);
+        $this->assertSame('PCR-002', $second->reference);
+    }
+
+    public function test_the_numbering_grows_past_three_digits(): void
+    {
+        $last = $this->request('LAST', fromSheet: false);
+        $last->update(['reference' => 'PCR-999']);
+
+        $this->assertSame('PCR-1000', $this->request('NEXT', fromSheet: false)->reference);
     }
 
     public function test_the_sync_is_gone_from_the_page_the_routes_and_the_schedule(): void

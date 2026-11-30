@@ -36,7 +36,9 @@
          class="sticky top-2 z-30 bg-white rounded-xl border-2 border-brand-300 shadow-lg px-5 py-3">
         <form method="POST" action="{{ route('product-requests.bulk') }}"
               x-data="{ action: 'assign' }"
-              @submit="if (!confirm(`Apply this to ${picked.length} request(s)?`)) $event.preventDefault()">
+              @submit="if (!confirm(action === 'delete'
+                  ? `Permanently delete ${picked.length} request(s)?\n\nTheir SKUs, activity trail, assignments and attachments go with them. This cannot be undone.`
+                  : `Apply this to ${picked.length} request(s)?`)) $event.preventDefault()">
             @csrf
             <template x-for="id in picked" :key="id">
                 <input type="hidden" name="ids[]" :value="id">
@@ -55,6 +57,9 @@
                         <option value="assign">Assign someone</option>
                         <option value="priority">Set priority</option>
                         <option value="status">Move stage</option>
+                        @if(auth()->user()->is_super_admin)
+                            <option value="delete">Delete permanently</option>
+                        @endif
                     </select>
                 </div>
 
@@ -103,12 +108,18 @@
                     </div>
                 </div>
 
+                <p x-show="action === 'delete'" x-cloak class="text-sm text-red-600 self-center">
+                    Deletes the selected requests and everything attached to them. This can't be undone.
+                </p>
+
                 <div class="flex-1"></div>
 
                 <button type="button" @click="picked = []; allOnPage = false"
                         class="text-xs text-gray-500 hover:text-gray-700 px-3 py-2">Clear</button>
                 <button type="submit"
-                        class="bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+                        :class="action === 'delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-brand-600 hover:bg-brand-700'"
+                        class="text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+                        x-text="action === 'delete' ? 'Delete' : 'Apply'">
                     Apply
                 </button>
             </div>
@@ -412,7 +423,8 @@
                         </td>
 
                         {{-- Deleting is a super admin's job: everyone else cancels,
-                             which keeps the history. Quiet until you hover the row. --}}
+                             which keeps the history. Several at once: tick them and
+                             pick Delete in the bar above. --}}
                         @if(auth()->user()->is_super_admin)
                             <td class="px-3 py-3.5 text-right">
                                 <form method="POST" action="{{ route('product-requests.destroy', $item) }}"
@@ -420,7 +432,7 @@
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" title="Delete this request"
-                                            class="opacity-0 group-hover:opacity-100 focus:opacity-100 text-gray-300 hover:text-red-600 transition">
+                                            class="text-gray-400 hover:text-red-600 transition">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                 d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>

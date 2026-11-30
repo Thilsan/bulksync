@@ -337,7 +337,9 @@ Schedule::job(new RecheckProductRequestMappingsJob, 'maintenance')
 $pruneProductRequestData = function () {
     $cutoff = now()->subDays(90);
 
+    // Hidden sheet-era requests too — their files take disk space all the same.
     ProductRequestAttachment::whereHas('productRequest', fn ($q) => $q
+        ->withoutGlobalScope(ProductRequest::SCOPE_HIDE_SHEET)
         ->whereIn('status', ProductRequest::CLOSED_STATUSES)
         ->where('updated_at', '<', $cutoff))
         ->chunkById(200, function ($attachments) {

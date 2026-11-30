@@ -56,6 +56,16 @@ class EmailLogTest extends TestCase
         };
     }
 
+    public function test_an_email_for_a_newly_numbered_request_is_linked_to_it(): void
+    {
+        $request = $this->request();
+        $request->update(['reference' => 'PCR-001']);
+
+        $this->user('Nada Rezeg')->notify($this->notification('[PCR-001] BMW Fragrances — balance mapped'));
+
+        $this->assertSame($request->id, EmailLog::sole()->product_request_id);
+    }
+
     public function test_every_email_is_logged_with_who_what_and_which_request(): void
     {
         $request = $this->request();
