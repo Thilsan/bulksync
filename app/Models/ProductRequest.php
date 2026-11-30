@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,6 +24,22 @@ class ProductRequest extends Model
     public const PUBLISHED            = 'published';
     public const COMPLETED            = 'completed';
     public const CANCELLED            = 'cancelled';
+
+    /** Name of the global scope that leaves out what the tracking sheet created. */
+    public const SCOPE_HIDE_SHEET = 'hide_sheet_imports';
+
+    /**
+     * Requests are raised only through the New Request form now. The ones the
+     * retired tracking-sheet sync created are kept in the database but never
+     * shown: every query, relation and route binding leaves them out. Reach
+     * them deliberately with withoutGlobalScope(self::SCOPE_HIDE_SHEET).
+     */
+    protected static function booted(): void
+    {
+        static::addGlobalScope(self::SCOPE_HIDE_SHEET, function (Builder $query) {
+            $query->where($query->qualifyColumn('from_sheet'), false);
+        });
+    }
 
     /**
      * Publishing ends a request. There is no separate completion step: the person
@@ -640,6 +657,7 @@ class ProductRequest extends Model
         'sheet_request_date',
         'sheet_requested_by',
         'sheet_snapshot',
+        'from_sheet',
         'name',
         'user_id',
         'store_id',
@@ -690,6 +708,7 @@ class ProductRequest extends Model
     {
         return [
             'sheet_snapshot'            => 'array',
+            'from_sheet'                => 'boolean',
             'sheet_request_date'        => 'date',
             // [{sku, reason: not_mapped|unticked}] — what the upload asked for but did not go in.
             'left_out_skus'             => 'array',
@@ -1023,7 +1042,9 @@ class ProductRequest extends Model
         $year = now()->format('Y');
 
         return DB::transaction(function () use ($year) {
-            $last = static::where('reference', 'like', "PCR-{$year}-%")
+            // Hidden sheet requests hold references too, so they count here.
+            $last = static::withoutGlobalScope(self::SCOPE_HIDE_SHEET)
+                ->where('reference', 'like', "PCR-{$year}-%")
                 ->lockForUpdate()
                 ->orderByDesc('id')
                 ->value('reference');

@@ -22,7 +22,6 @@ use App\Services\ProductRequestDraftBuilder;
 use App\Services\ProductRequestDraftCsv;
 use App\Services\ProductRequestDraftPusher;
 use App\Services\ProductRequestFollowUp;
-use App\Services\ProductRequestSheetSyncService;
 use App\Services\ProductRequestWorkflow;
 use App\Services\SkuMappingService;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -33,7 +32,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
@@ -84,7 +82,6 @@ class ProductRequestController extends Controller implements HasMiddleware
     public function __construct(
         private readonly ProductRequestWorkflow $workflow,
         private readonly SkuMappingService $mapping,
-        private readonly ProductRequestSheetSyncService $sheetSync,
         private readonly ProductRequestDraftBuilder $draftBuilder,
         private readonly ProductRequestDraftPusher $draftPusher,
         private readonly ProductRequestFollowUp $followUp,
@@ -164,12 +161,8 @@ class ProductRequestController extends Controller implements HasMiddleware
         $stores        = Store::selectableFor($user);
         $activeStoreId = Store::getActive($user->id)?->id;
 
-        // Sheet rows the sync could not bring in. Fixing them means editing the
-        // tracking sheet or the sync's config, which is a super admin's job.
-        $notSynced = $user->is_super_admin ? $this->sheetSync->notSynced() : null;
-
         return view('product-requests.index', compact(
-            'stats', 'breakdown', 'recent', 'deadlines', 'topBrands', 'activity', 'stores', 'activeStoreId', 'notSynced'
+            'stats', 'breakdown', 'recent', 'deadlines', 'topBrands', 'activity', 'stores', 'activeStoreId'
         ));
     }
 
@@ -311,50 +304,6 @@ class ProductRequestController extends Controller implements HasMiddleware
         }
 
         return back()->with($done > 0 ? 'success' : 'warning', $message);
-    }
-
-    /**
-     * Pulls new rows from the shared tracking sheet and creates matching
-     * requests — the UI equivalent of `php artisan product-requests:sync-sheet
-     * --commit`. Anyone on the module can run it: the sheet is the team's own
-     * record, and waiting for a super admin to press a button is not a control,
-     * it is a delay.
-     *
-     * One run at a time, though. It reads several large worksheets and takes
-     * minutes, so two people pressing it together would only read the same
-     * sheet twice — the ledger already stops that from creating anything twice.
-     */
-    public function syncSheet(#[CurrentUser] User $user): RedirectResponse
-    {
-        set_time_limit(300); // several large worksheets to read on a slow connection
-
-        $lock = Cache::lock('product-request-sheet-sync', 600);
-
-        if (!$lock->get()) {
-            return back()->with('warning', 'A sync is already running — give it a minute and refresh.');
-        }
-
-        try {
-            $result = $this->sheetSync->run(commit: true);
-        } catch (\Throwable $e) {
-            Log::error('Product request sheet sync failed: ' . $e->getMessage());
-            return back()->with('warning', 'Sync failed: ' . $e->getMessage());
-        } finally {
-            $lock->release();
-        }
-
-        $message = "{$result['created']} request(s) created.";
-
-        if ($result['backfilled'] > 0) {
-            $message .= " {$result['backfilled']} existing request(s) updated from the sheet.";
-        }
-
-        $flagged = $result['unmatched_department'] + $result['unmatched_store'] + $result['unmatched_skus'] + $result['errors'];
-        if ($flagged > 0) {
-            $message .= " {$flagged} row(s) need manual review (unmatched department/store/SKUs or errors).";
-        }
-
-        return back()->with($result['created'] + $result['backfilled'] > 0 ? 'success' : 'warning', $message);
     }
 
     private function bulkPriority(ProductRequest $productRequest, string $priority, User $actor): bool

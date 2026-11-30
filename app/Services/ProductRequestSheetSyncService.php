@@ -86,6 +86,12 @@ class ProductRequestSheetSyncService
      */
     public function run(bool $commit = false): array
     {
+        // Retired. Requests are raised only through the New Request form now,
+        // and the ones the sheet created earlier are kept but hidden (see
+        // ProductRequest's from_sheet scope). Anything run from here would
+        // also miss those hidden requests and create duplicates of them.
+        throw new \RuntimeException('The tracking sheet sync is retired — raise requests through the New Request form.');
+
         // Who owns the requests this creates when the sheet names nobody we know.
         $syncUser = User::where('email', config('product_request_sync.sync_user_email'))->firstOrFail();
 
@@ -1217,6 +1223,7 @@ class ProductRequestSheetSyncService
             // What the sheet said now, so a later edit can be told apart from
             // somebody changing the request here.
             'sheet_snapshot'            => $this->sheetValues($data),
+            'from_sheet'                => true,
         ]);
 
         $this->mapping->syncSkus($productRequest, $skus);

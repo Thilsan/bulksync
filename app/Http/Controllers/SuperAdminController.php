@@ -132,6 +132,7 @@ class SuperAdminController extends Controller
             ]);
 
         $moves = ProductRequestActivity::with(['user:id,name', 'productRequest:id,reference'])
+            ->whereHas('productRequest') // not the hidden sheet imports
             ->whereNotNull('user_id')
             ->where('user_id', '!=', $viewerId)
             ->where('created_at', '>=', $since)

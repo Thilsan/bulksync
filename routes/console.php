@@ -2,7 +2,6 @@
 
 use App\Jobs\MeasureSeoImpactJob;
 use App\Jobs\RecheckProductRequestMappingsJob;
-use App\Jobs\SyncProductRequestsFromSheetJob;
 use App\Models\BarcodeImageSession;
 use App\Models\PhotoEditItem;
 use App\Models\PhotoEditSession;
@@ -328,15 +327,9 @@ Schedule::job(new RecheckProductRequestMappingsJob, 'maintenance')
     ->name('recheck-product-request-mappings')
     ->withoutOverlapping();
 
-// New rows on the shared tracking sheet become requests on their own, every two
-// hours. The "Sync from Sheet" button stays for anyone who has just filed a row
-// and wants it now, but the sheet should not sit unread because nobody thought
-// to press it. On 'maintenance': the run reads every category tab and takes
-// minutes, which must not sit in front of a user's upload.
-Schedule::job(new SyncProductRequestsFromSheetJob, 'maintenance')
-    ->everyTwoHours()
-    ->name('sync-product-requests-from-sheet')
-    ->withoutOverlapping();
+// The tracking-sheet sync is retired: product requests are raised only through
+// the New Request form now. Requests the sheet created earlier stay in the
+// database (flagged from_sheet) but are hidden from the app.
 
 // Reference images and read notifications are never deleted otherwise. Attachments
 // for requests closed over 90 days ago, and read notifications older than 60 days,

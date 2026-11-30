@@ -31,7 +31,7 @@ return new class extends Migration
 
         // Existing requests that need a shoot get a state that matches where they
         // already are, so the room is not empty on the day it ships.
-        ProductRequest::query()
+        ProductRequest::withoutGlobalScopes()
             ->where('photoshoot_required', true)
             ->orWhere('image_source', ProductRequest::IMG_PHOTOSHOOT)
             ->chunkById(200, function ($requests) {
