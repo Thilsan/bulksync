@@ -40,7 +40,7 @@ class PhotoshootSetupCommandTest extends TestCase
             '--bucket'   => 'aistudio',
             '--endpoint' => 'https://abc123.r2.cloudflarestorage.com/',
         ])
-            ->expectsQuestion('Secret access key', '"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"')
+            ->expectsQuestion('Secret access key', '"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ' . "\u{200B}")
             ->expectsQuestion('Region', 'auto')
             ->expectsOutput('Secret received: 64 characters.')
             ->expectsOutput('Saved to .env.')

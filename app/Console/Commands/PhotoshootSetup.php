@@ -111,6 +111,14 @@ class PhotoshootSetup extends Command
             return null;
         }
 
+        // R2 keys are plain hex. A paste into a hidden prompt can bring along a
+        // space, a quote or an invisible character nobody can see to remove,
+        // so for R2 everything that is not hex is dropped before measuring.
+        if ($isR2) {
+            $values['key']    = preg_replace('/[^0-9a-f]/i', '', $values['key']);
+            $values['secret'] = preg_replace('/[^0-9a-f]/i', '', $values['secret']);
+        }
+
         // The secret is typed blind, so say what arrived: a paste that went in
         // twice is otherwise only discovered as "Access Denied" from the bucket.
         $this->line('Secret received: ' . strlen($values['secret']) . ' characters.');
