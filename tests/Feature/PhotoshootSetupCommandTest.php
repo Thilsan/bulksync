@@ -1,0 +1,97 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\PhotoUpload;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/** `php artisan photoshoot:setup` — the bucket keys go into .env without hand-editing it. */
+class PhotoshootSetupCommandTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dir = sys_get_temp_dir() . '/photoshoot-setup-' . uniqid();
+        mkdir($this->dir);
+        file_put_contents("{$this->dir}/.env", "APP_NAME=Studio\nPHOTOSHOOT_S3_KEY=old-key\nAPP_URL=https://studio.test\n");
+        $this->app->useEnvironmentPath($this->dir);
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink("{$this->dir}/.env");
+        @rmdir($this->dir);
+
+        parent::tearDown();
+    }
+
+    public function test_it_writes_the_bucket_settings_into_env_and_keeps_everything_else(): void
+    {
+        $this->artisan('photoshoot:setup', [
+            '--no-check' => true,
+            '--key'      => 'new-key',
+            '--bucket'   => 'aistudio',
+            '--endpoint' => 'https://abc123.r2.cloudflarestorage.com/',
+        ])
+            ->expectsQuestion('Secret access key', 's3cr3t')
+            ->expectsQuestion('Region', 'auto')
+            ->expectsOutput('Saved to .env.')
+            ->assertSuccessful();
+
+        $env = file_get_contents("{$this->dir}/.env");
+
+        $this->assertStringContainsString("APP_NAME=Studio\nPHOTOSHOOT_S3_KEY=new-key\nAPP_URL=https://studio.test\n", $env);
+        $this->assertSame(1, substr_count($env, 'PHOTOSHOOT_S3_KEY='));
+        $this->assertStringContainsString('PHOTOSHOOT_S3_SECRET=s3cr3t', $env);
+        $this->assertStringContainsString('PHOTOSHOOT_S3_BUCKET=aistudio', $env);
+        $this->assertStringContainsString('PHOTOSHOOT_S3_ENDPOINT=https://abc123.r2.cloudflarestorage.com' . "\n", $env);
+        $this->assertStringContainsString('PHOTOSHOOT_S3_REGION=auto', $env);
+        $this->assertStringContainsString('PHOTOSHOOT_S3_PATH_STYLE=true', $env);   // an R2 endpoint
+    }
+
+    public function test_it_refuses_an_endpoint_that_is_not_https_and_saves_nothing(): void
+    {
+        $this->artisan('photoshoot:setup', [
+            '--no-check' => true, '--key' => 'k', '--bucket' => 'b', '--endpoint' => 'abc.r2.cloudflarestorage.com', '--region' => 'auto',
+        ])
+            ->expectsQuestion('Secret access key', 's')
+            ->assertFailed();
+
+        $this->assertStringNotContainsString('PHOTOSHOOT_S3_SECRET', file_get_contents("{$this->dir}/.env"));
+    }
+
+    public function test_check_writes_lists_and_deletes_then_explains_cors_if_the_key_cannot_set_it(): void
+    {
+        config([
+            'filesystems.disks.photoshoots.key'    => 'k',
+            'filesystems.disks.photoshoots.secret' => 's',
+            'filesystems.disks.photoshoots.bucket' => 'aistudio',
+            'app.url'                              => 'https://studio.test',
+        ]);
+        Storage::fake(PhotoUpload::DISK);   // a local disk: no S3 client, so CORS cannot be set
+
+        $this->artisan('photoshoot:setup', ['--check' => true])
+            ->expectsOutput('✓ Write')
+            ->expectsOutput('✓ List')
+            ->expectsOutput('✓ Delete')
+            ->expectsOutputToContain('Settings → CORS Policy')
+            ->expectsOutputToContain('"https://studio.test"')
+            ->assertSuccessful();
+
+        Storage::disk(PhotoUpload::DISK)->assertMissing('photoshoots/_connection-test.txt');
+    }
+
+    public function test_check_fails_when_nothing_is_configured(): void
+    {
+        config(['filesystems.disks.photoshoots.bucket' => null, 'filesystems.disks.photoshoots.key' => null]);
+
+        $this->artisan('photoshoot:setup', ['--check' => true])->assertFailed();
+    }
+}

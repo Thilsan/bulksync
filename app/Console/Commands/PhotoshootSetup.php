@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\PhotoUpload;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Storage;
+
+/**
+ * Connect Photoshoot Upload to its bucket, from the server's shell.
+ *
+ * Asks for the bucket's details, writes them into .env, then proves the
+ * connection end to end: a test file written and deleted, a listing (the
+ * upload check needs it), and the CORS rule browsers need before they may PUT
+ * photos straight into the bucket.
+ *
+ * The secret is asked for hidden, so it never appears on screen or in shell
+ * history. Run it again to swap in a new key; press Enter on any question to
+ * keep what is there.
+ *
+ *   php artisan photoshoot:setup            ask, write .env, check
+ *   php artisan photoshoot:setup --check    only check what is configured
+ */
+class PhotoshootSetup extends Command
+{
+    protected $signature = 'photoshoot:setup
+        {--check : Only test the bucket that is already configured}
+        {--no-check : Write .env without testing the bucket}
+        {--key= : Access key ID}
+        {--bucket= : Bucket name}
+        {--endpoint= : S3 endpoint URL (for Cloudflare R2: https://<account id>.r2.cloudflarestorage.com)}
+        {--region= : Region (Cloudflare R2 uses "auto")}
+        {--path-style= : true or false (true for Cloudflare R2)}
+        {--origin= : Site address allowed to upload (defaults to APP_URL)}';
+
+    protected $description = 'Connect Photoshoot Upload to its S3 / Cloudflare R2 bucket and set the CORS rule';
+
+    private const ENV = [
+        'key'        => 'PHOTOSHOOT_S3_KEY',
+        'secret'     => 'PHOTOSHOOT_S3_SECRET',
+        'bucket'     => 'PHOTOSHOOT_S3_BUCKET',
+        'endpoint'   => 'PHOTOSHOOT_S3_ENDPOINT',
+        'region'     => 'PHOTOSHOOT_S3_REGION',
+        'path_style' => 'PHOTOSHOOT_S3_PATH_STYLE',
+    ];
+
+    public function handle(): int
+    {
+        if (!$this->option('check')) {
+            $values = $this->askForValues();
+
+            if ($values === null) {
+                return self::FAILURE;
+            }
+
+            $this->writeEnv($values);
+            $this->info('Saved to .env.');
+
+            $this->call('config:clear');
+            $this->useNow($values);
+        }
+
+        if ($this->option('no-check')) {
+            return self::SUCCESS;
+        }
+
+        return $this->checkBucket() ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** @return array<string, string>|null */
+    private function askForValues(): ?array
+    {
+        $current = config('filesystems.disks.' . PhotoUpload::DISK);
+
+        $key = $this->option('key') ?? $this->ask('Access key ID', $current['key'] ?: null);
+
+        // Hidden. Enter keeps the secret already in .env.
+        $secret = $this->secret('Secret access key' . ($current['secret'] ? ' (press Enter to keep the current one)' : ''))
+            ?: $current['secret'];
+
+        $bucket   = $this->option('bucket')   ?? $this->ask('Bucket name', $current['bucket'] ?: null);
+        $endpoint = $this->option('endpoint') ?? $this->ask('Endpoint URL (https://…)', $current['endpoint'] ?: null);
+
+        $isR2   = str_contains((string) $endpoint, 'r2.cloudflarestorage.com');
+        $region = $this->option('region') ?? $this->ask('Region', $isR2 ? 'auto' : ($current['region'] ?: 'us-east-1'));
+
+        $pathStyle = $this->option('path-style') !== null
+            ? filter_var($this->option('path-style'), FILTER_VALIDATE_BOOL)
+            : ($isR2 || (bool) $current['use_path_style_endpoint']);
+
+        $values = [
+            'key'        => trim((string) $key),
+            'secret'     => trim((string) $secret),
+            'bucket'     => trim((string) $bucket),
+            'endpoint'   => rtrim(trim((string) $endpoint), '/'),
+            'region'     => trim((string) $region),
+            'path_style' => $pathStyle ? 'true' : 'false',
+        ];
+
+        foreach ($values as $name => $value) {
+            if ($value === '') {
+                $this->error("No {$name} given — nothing was saved.");
+
+                return null;
+            }
+        }
+
+        if (!str_starts_with($values['endpoint'], 'https://')) {
+            $this->error('The endpoint must start with https:// — nothing was saved.');
+
+            return null;
+        }
+
+        return $values;
+    }
+
+    /** Replace each line if it is there, add it at the end if not. Everything else in .env is left alone. */
+    private function writeEnv(array $values): void
+    {
+        $path = app()->environmentFilePath();
+        $env  = is_file($path) ? (string) file_get_contents($path) : '';
+
+        $added = [];
+        foreach (self::ENV as $name => $var) {
+            $line = $var . '=' . $values[$name];
+            $pattern = '/^' . preg_quote($var, '/') . '=.*$/m';
+
+            if (preg_match($pattern, $env)) {
+                $env = preg_replace_callback($pattern, fn () => $line, $env);
+            } else {
+                $added[] = $line;
+            }
+        }
+
+        if ($added) {
+            $env = rtrim($env, "\n") . "\n\n# Photoshoot Upload bucket\n" . implode("\n", $added) . "\n";
+        }
+
+        file_put_contents($path, $env);
+    }
+
+    /** The values just written, for the check that follows in this same run. */
+    private function useNow(array $values): void
+    {
+        config(['filesystems.disks.' . PhotoUpload::DISK => array_merge(config('filesystems.disks.' . PhotoUpload::DISK), [
+            'key'                     => $values['key'],
+            'secret'                  => $values['secret'],
+            'bucket'                  => $values['bucket'],
+            'endpoint'                => $values['endpoint'],
+            'region'                  => $values['region'],
+            'use_path_style_endpoint' => $values['path_style'] === 'true',
+        ])]);
+
+        Storage::forgetDisk(PhotoUpload::DISK);
+    }
+
+    private function checkBucket(): bool
+    {
+        $config = config('filesystems.disks.' . PhotoUpload::DISK);
+        $origin = rtrim((string) ($this->option('origin') ?: config('app.url')), '/');
+
+        $this->newLine();
+        $this->line("Bucket <info>{$config['bucket']}</info> at <info>{$config['endpoint']}</info>, uploads allowed from <info>{$origin}</info>");
+
+        if (!$config['bucket'] || !$config['key'] || !$config['secret']) {
+            $this->error('The PHOTOSHOOT_S3_* settings are not filled in. Run: php artisan photoshoot:setup');
+
+            return false;
+        }
+
+        if (!str_starts_with($origin, 'https://')) {
+            $this->warn("The site address ({$origin}) is not https — set APP_URL in .env to the real site, or pass --origin=https://…");
+        }
+
+        $disk = Storage::disk(PhotoUpload::DISK);
+        $test = PhotoUpload::ROOT . '/_connection-test.txt';
+
+        try {
+            $disk->put($test, 'ok');
+            $this->info('✓ Write');
+            iterator_to_array($disk->listContents(PhotoUpload::ROOT, false));
+            $this->info('✓ List');
+            $disk->delete($test);
+            $this->info('✓ Delete');
+        } catch (\Throwable $e) {
+            $this->error('✗ Could not use the bucket: ' . $e->getMessage());
+            $this->line('Check the key, secret, bucket name and endpoint, and that the key can read and write this bucket.');
+
+            return false;
+        }
+
+        $rule = [
+            'AllowedOrigins' => [$origin],
+            'AllowedMethods' => ['PUT', 'GET', 'HEAD'],
+            'AllowedHeaders' => ['content-type'],
+            'MaxAgeSeconds'  => 3000,
+        ];
+
+        try {
+            $client = $disk->getClient();
+            $client->putBucketCors(['Bucket' => $config['bucket'], 'CORSConfiguration' => ['CORSRules' => [$rule]]]);
+            $this->info('✓ CORS rule set — browsers on that site may now upload');
+        } catch (\Throwable $e) {
+            // Usually a key that may touch files but not bucket settings
+            // (a Cloudflare R2 "Object Read & Write" token, for one).
+            $this->warn('✗ Could not set the CORS rule with this key: ' . strtok($e->getMessage(), "\n"));
+            $this->line('Set it by hand instead — Cloudflare: R2 → ' . $config['bucket'] . ' → Settings → CORS Policy — with:');
+            $this->line(json_encode([$rule], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            $this->line('Files are reachable; only browser uploads wait on this rule.');
+        }
+
+        return true;
+    }
+}
