@@ -96,7 +96,7 @@ class GenerateLifestyleImageJob implements ShouldQueue
         $edits = $item->resolvedEdits();
 
         try {
-            $raw = $oneDrive->downloadFileById(
+            $raw = $source->bucketOriginal() ?? $oneDrive->downloadFileById(
                 $source->onedrive_drive_id,
                 $source->onedrive_item_id,
                 $source->onedrive_download_url ?? '',

@@ -127,6 +127,9 @@ class EditPhotoItemJob implements ShouldQueue
              */
             if (filled($item->source_url)) {
                 $raw = $this->downloadFromUrl($item->source_url);
+            } elseif (filled($item->bucket_key)) {
+                // A photographer's upload, read from the photoshoot bucket.
+                $raw = $item->bucketOriginal();
             } elseif (filled($item->onedrive_drive_id) && filled($item->onedrive_item_id)) {
                 $raw = $oneDrive->downloadFileById(
                     $item->onedrive_drive_id,

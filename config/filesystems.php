@@ -60,6 +60,24 @@ return [
             'report' => false,
         ],
 
+        // The Cloudways bucket the photographer's shoots go to. Its own disk, not
+        // the generic 's3', so the photoshoot keys can never be picked up by some
+        // other feature that happens to read AWS_*. Browsers upload to it
+        // directly with signed links, so the bucket needs a CORS rule allowing
+        // PUT from APP_URL — see PhotoUploadController.
+        'photoshoots' => [
+            'driver' => 's3',
+            'key' => env('PHOTOSHOOT_S3_KEY'),
+            'secret' => env('PHOTOSHOOT_S3_SECRET'),
+            'region' => env('PHOTOSHOOT_S3_REGION', 'us-east-1'),
+            'bucket' => env('PHOTOSHOOT_S3_BUCKET'),
+            'endpoint' => env('PHOTOSHOOT_S3_ENDPOINT'),
+            'use_path_style_endpoint' => env('PHOTOSHOOT_S3_PATH_STYLE', false),
+            'visibility' => 'private',
+            'throw' => true,
+            'report' => false,
+        ],
+
     ],
 
     /*

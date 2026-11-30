@@ -766,6 +766,7 @@
                             ['label' => 'Edit History', 'url' => route('photo-editor.history'), 'on' => request()->routeIs('photo-editor.history')],
                         ],
                     ],
+                    ['label' => 'Photoshoot Upload', 'url' => route('photo-uploads.index'), 'icon' => 'upload', 'on' => request()->routeIs('photo-uploads.*'), 'show' => \App\Http\Controllers\PhotoUploadController::canView($u)],
                     ['label' => 'Image Audit', 'url' => route('image-audit.index'), 'icon' => 'photo', 'on' => request()->routeIs('image-audit.*'), 'show' => $u->hasFeature('image_audit')],
                     [
                         'label' => 'SEO Audit',

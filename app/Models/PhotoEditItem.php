@@ -26,6 +26,7 @@ class PhotoEditItem extends Model
         'onedrive_item_id',
         'onedrive_download_url',
         'source_url',
+        'bucket_key',
         'original_thumb_path',
         'edited_thumb_path',
         'edited_path',
@@ -156,6 +157,20 @@ class PhotoEditItem extends Model
     public function isCloseup(): bool
     {
         return $this->kind === 'closeup';
+    }
+
+    /**
+     * The original from the photoshoot bucket, for rows that came from a
+     * photographer's upload. Null for OneDrive and Shopify rows, so callers
+     * can try this first and fall through to the source they already know.
+     */
+    public function bucketOriginal(): ?string
+    {
+        if (blank($this->bucket_key)) {
+            return null;
+        }
+
+        return \Illuminate\Support\Facades\Storage::disk(PhotoUpload::DISK)->get($this->bucket_key);
     }
 
     public function session(): BelongsTo

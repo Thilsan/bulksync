@@ -68,7 +68,7 @@ class CopyOriginalPhotoJob implements ShouldQueue
         }
 
         try {
-            $raw = $oneDrive->downloadFileById(
+            $raw = $item->bucketOriginal() ?? $oneDrive->downloadFileById(
                 $item->onedrive_drive_id,
                 $item->onedrive_item_id,
                 $item->onedrive_download_url ?? '',

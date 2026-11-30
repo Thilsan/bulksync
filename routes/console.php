@@ -499,3 +499,15 @@ Schedule::command('horizon:snapshot')->everyFiveMinutes();
 // nothing that is already in the queue.
 Schedule::call(fn () => \App\Support\PhotoLane::feedAll())
     ->everyMinute()->name('photo-lane-feed')->withoutOverlapping();
+
+// Photoshoot uploads write one row per image. A folder that was picked and then
+// abandoned before a single file reached the bucket leaves rows with nothing
+// behind them; those go after a week. Completed uploads are kept — they are the
+// index of what is in the bucket. The images themselves are never on this server.
+Schedule::call(function () {
+    $deleted = \App\Models\PhotoUpload::pruneAbandoned();
+
+    if ($deleted > 0) {
+        \Illuminate\Support\Facades\Log::info('Pruned abandoned photoshoot uploads', ['uploads' => $deleted]);
+    }
+})->daily()->name('prune-abandoned-photo-uploads')->withoutOverlapping();

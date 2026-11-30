@@ -272,6 +272,7 @@ class SuperAdminController extends Controller
             'perm_metafield_update' => $request->boolean('perm_metafield_update'),
             'perm_product_request'  => $request->boolean('perm_product_request'),
             'perm_photo_editor'     => $request->boolean('perm_photo_editor'),
+            'perm_photo_upload'     => $request->boolean('perm_photo_upload'),
             'perm_orders_dashboard' => $request->boolean('perm_orders_dashboard'),
             'perm_barcode_images'   => $request->boolean('perm_barcode_images'),
             'perm_seo_audit'        => $request->boolean('perm_seo_audit'),

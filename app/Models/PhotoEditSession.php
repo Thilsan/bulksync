@@ -17,6 +17,7 @@ class PhotoEditSession extends Model
         'name',
         'onedrive_link',
         'source',
+        'photo_upload_id',
         'matching_mode',
         'edits',
         'status',
@@ -39,6 +40,12 @@ class PhotoEditSession extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The photographer's upload this run edits, when it came from one. */
+    public function photoUpload(): BelongsTo
+    {
+        return $this->belongsTo(PhotoUpload::class);
     }
 
     public function store(): BelongsTo

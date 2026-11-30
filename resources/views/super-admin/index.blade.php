@@ -168,6 +168,7 @@
                                     'metafield_update' => 'Metafield Update',
                                     'product_request'  => 'Product Creation',
                                     'photo_editor'     => 'Photo Editor (Photoroom)',
+                                    'photo_upload'     => 'Photoshoot Upload (photographer)',
                                     'orders_dashboard' => 'Management Dashboard (company revenue)',
                                     'barcode_images'   => 'Barcode Image Grabber',
                                     'seo_audit'        => 'SEO Audit',

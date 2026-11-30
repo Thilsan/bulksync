@@ -19,6 +19,10 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
+            // The photoshoot upload page talks to its routes with fetch(); a
+            // validation error there has to come back as JSON the page can show,
+            // not as a redirect to an HTML page.
+            fn (Request $request) => $request->is('api/*')
+                || ($request->is('photo-uploads', 'photo-uploads/*') && $request->expectsJson()),
         );
     })->create();

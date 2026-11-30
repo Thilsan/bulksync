@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Jobs\EditPhotoItemJob;
 use App\Jobs\PushEditedPhotoJob;
 use App\Jobs\ScanPhotoEditFolderJob;
+use App\Jobs\ScanPhotoUploadJob;
 use App\Jobs\ScanShopifySkusJob;
 use App\Models\PhotoEditGroup;
 use App\Models\PhotoEditItem;
 use App\Models\PhotoEditSession;
+use App\Models\PhotoUpload;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\OneDriveService;
@@ -70,11 +72,20 @@ class PhotoEditorController extends Controller implements HasMiddleware
 
     // ── Views ──────────────────────────────────────────────────────────────
 
-    public function index(): View
+    public function index(Request $request): View
     {
         $user = auth()->user();
 
+        // Arrived from a photoshoot upload's "Edit" button: that shoot is the
+        // source, in place of a OneDrive link.
+        $photoUpload = $request->filled('photo_upload')
+            ? PhotoUpload::find($request->integer('photo_upload'))
+            : null;
+
         return view('photo-editor.index', [
+            'photoUpload'          => $photoUpload,
+            'photoUploadEditable'  => $photoUpload?->editableCount() ?? 0,
+
             'onedriveConfigured'   => !empty($user->onedrive_access_token),
             'photoroomConfigured'  => $this->photoroom->isConfigured(),
             'isSandbox'            => $this->photoroom->isSandbox(),
@@ -256,7 +267,9 @@ class PhotoEditorController extends Controller implements HasMiddleware
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'onedrive_link'    => ['required', 'string', 'max:2048'],
+            // A photographer's upload stands in for the folder link.
+            'photo_upload_id'  => ['nullable', 'integer', 'exists:photo_uploads,id'],
+            'onedrive_link'    => ['required_without:photo_upload_id', 'nullable', 'string', 'max:2048'],
             'name'             => ['nullable', 'string', 'max:120'],
             'matching_mode'    => ['required', 'in:sku_barcode,style_code'],
 
@@ -296,11 +309,26 @@ class PhotoEditorController extends Controller implements HasMiddleware
         $edits['rotate_wide_only'] = in_array($rotation, ['right', 'left'], true)
             && !empty($validated['rotate_wide_only']);
 
+        $upload = filled($validated['photo_upload_id'] ?? null)
+            ? PhotoUpload::find($validated['photo_upload_id'])
+            : null;
+
+        if ($upload && $upload->editableCount() === 0) {
+            return back()->withInput()->withErrors([
+                'photo_upload_id' => 'That shoot has no photos the editor can open yet (JPG, PNG, WebP or TIFF in the bucket).',
+            ]);
+        }
+
         $session = PhotoEditSession::create([
             'user_id'       => auth()->id(),
             'store_id'      => Store::getActive()?->id,
-            'name'          => ($validated['name'] ?? null) ?: 'Edit ' . now()->format('Y-m-d H:i'),
-            'onedrive_link' => $validated['onedrive_link'],
+            'name'          => ($validated['name'] ?? null)
+                ?: ($upload
+                    ? "{$upload->brand} · {$upload->category} · {$upload->shoot_date->format('d M Y')}"
+                    : 'Edit ' . now()->format('Y-m-d H:i')),
+            'onedrive_link'   => $upload ? '' : $validated['onedrive_link'],
+            'source'          => $upload ? 'photoshoot' : 'onedrive',
+            'photo_upload_id' => $upload?->id,
             'matching_mode' => $validated['matching_mode'],
 
             // Followed by every SKU group unless one is set to differ.
@@ -325,7 +353,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
          * scan no longer waits on anyone's uploads or AI content, and edits are
          * released at Photoroom's pace, so it isn't far behind other runs either.
          */
-        ScanPhotoEditFolderJob::dispatch($session->id)
+        ($upload ? ScanPhotoUploadJob::dispatch($session->id) : ScanPhotoEditFolderJob::dispatch($session->id))
             ->onQueue(config('services.photo_editor.scan_queue', Queues::PHOTOS));
 
         return redirect()->route('photo-editor.configure', $session)
@@ -569,6 +597,15 @@ class PhotoEditorController extends Controller implements HasMiddleware
             return redirect()->away($item->source_url);
         }
 
+        // A photographer's upload: a short-lived link to the original in the
+        // photoshoot bucket, for the same reason Shopify rows redirect.
+        if (filled($item->bucket_key)) {
+            return redirect()->away(
+                \Illuminate\Support\Facades\Storage::disk(\App\Models\PhotoUpload::DISK)
+                    ->temporaryUrl($item->bucket_key, now()->addHour())
+            );
+        }
+
         /*
          * A Shopify row with no URL has no thumbnail to show.
          *
@@ -659,6 +696,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
                 'onedrive_drive_id'     => $source->onedrive_drive_id,
                 'onedrive_item_id'      => $source->onedrive_item_id,
                 'onedrive_download_url' => $source->onedrive_download_url,
+                'bucket_key'            => $source->bucket_key,
             ]);
 
             $lane[] = $item->id;

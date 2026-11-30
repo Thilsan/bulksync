@@ -1,0 +1,274 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\PhotoUpload;
+use App\Models\PhotoUploadFile;
+use App\Models\ProductRequest;
+use App\Models\User;
+use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
+use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+/**
+ * Photoshoot Upload: the photographer sends a whole folder from a shoot to the
+ * Cloudways bucket, tagged with the shoot date, category and brand.
+ *
+ * The files never touch this server. The page asks here for a signed PUT link
+ * per file and the browser sends each one straight to the bucket — a 4 GB
+ * server with a disk that has filled before is no place to stage a shoot.
+ * That needs one thing set up on the bucket: a CORS rule allowing PUT from
+ * this app's URL. Without it every upload fails in the browser with a CORS
+ * error, and nothing on this side can tell you why.
+ *
+ *   1. store()  — the form and the folder's file list; makes the rows.
+ *   2. sign()   — signed links for a batch of those files.
+ *   3. verify() — lists the bucket and records what actually arrived.
+ */
+class PhotoUploadController extends Controller implements HasMiddleware
+{
+    /** How long a signed link lasts. Checked when the PUT starts, not when it ends. */
+    private const LINK_MINUTES = 60;
+
+    /** Links per request, so a 3,000-file folder isn't signed in one go. */
+    private const SIGN_BATCH = 100;
+
+    public static function middleware(): array
+    {
+        return [
+            // The editors see the shoots too — they are the ones who pick a
+            // shoot up and edit it — but only the photographer sends files.
+            new Middleware(function (Request $request, \Closure $next) {
+                abort_unless(self::canView($request->user()), 403, 'You do not have access to Photoshoot Upload.');
+                return $next($request);
+            }),
+            new Middleware(function (Request $request, \Closure $next) {
+                abort_unless($request->user()?->hasFeature('photo_upload'), 403, 'Only the photographer can upload shoots.');
+                return $next($request);
+            }, only: ['store', 'sign']),
+        ];
+    }
+
+    public static function canView(?User $user): bool
+    {
+        return (bool) $user && ($user->hasFeature('photo_upload') || $user->hasFeature('photo_editor'));
+    }
+
+    public static function configured(): bool
+    {
+        return filled(config('filesystems.disks.' . PhotoUpload::DISK . '.bucket'))
+            && filled(config('filesystems.disks.' . PhotoUpload::DISK . '.key'));
+    }
+
+    public function index(Request $request): View
+    {
+        $uploads = PhotoUpload::query()
+            ->with('user:id,name')
+            ->withEditStatus()
+            ->when($request->query('brand'), fn ($q, $brand) => $q->where('brand', User::normalizeBrand($brand)))
+            ->latest()
+            ->paginate(20)
+            ->withQueryString();
+
+        return view('photo-uploads.index', [
+            'uploads'    => $uploads,
+            'categories' => ProductRequest::CATEGORIES,
+            'brands'     => collect(ProductRequest::knownBrands())
+                ->merge(PhotoUpload::query()->distinct()->pluck('brand'))
+                ->unique()->sort()->values(),
+            'extensions' => array_keys(PhotoUpload::EXTENSIONS),
+            'configured' => self::configured(),
+            'canUpload'  => $request->user()->hasFeature('photo_upload'),
+        ]);
+    }
+
+    /** The shoot details and the folder's file list. Nothing is uploaded yet. */
+    public function store(Request $request, #[CurrentUser] User $user): JsonResponse
+    {
+        abort_unless(self::configured(), 503, 'The photoshoot bucket is not set up yet — ask IT to add the PHOTOSHOOT_S3_* settings.');
+
+        $data = $request->validate([
+            'shoot_date'   => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'category'     => ['required', Rule::in(ProductRequest::CATEGORIES)],
+            'brand'        => ['required', 'string', 'max:100'],
+            'folder_name'  => ['required', 'string', 'max:200'],
+            'files'        => ['required', 'array', 'min:1', 'max:' . PhotoUpload::MAX_FILES],
+            'files.*.path' => ['required', 'string', 'max:900'],
+            'files.*.size' => ['required', 'integer', 'min:1', 'max:' . PhotoUpload::MAX_FILE_BYTES],
+        ], [
+            'shoot_date.before_or_equal' => 'The shoot date cannot be in the future.',
+            'files.max'                  => 'A folder can hold at most ' . number_format(PhotoUpload::MAX_FILES) . ' images — split it into smaller folders.',
+            'files.*.size.max'           => 'One of the files is larger than ' . (PhotoUpload::MAX_FILE_BYTES / 1024 / 1024) . ' MB.',
+        ]);
+
+        $brand  = User::normalizeBrand($data['brand']);
+        $prefix = PhotoUpload::prefixFor($data['shoot_date'], $brand, $data['category'], $data['folder_name']);
+
+        // Work out every key before writing anything, so a bad file refuses the
+        // whole folder rather than leaving half an upload behind.
+        $rows = [];
+        $seen = [];
+        foreach ($data['files'] as $i => $file) {
+            $type  = PhotoUpload::contentTypeFor($file['path']);
+            $clean = PhotoUpload::cleanRelativePath($file['path']);
+
+            if (!$type || !$clean) {
+                throw ValidationException::withMessages(["files.$i.path" => "“{$file['path']}” is not an image this upload accepts."]);
+            }
+
+            // "IMG 1.jpg" and "IMG-1.jpg" clean to the same key; keep both.
+            $key = "$prefix/$clean";
+            for ($n = 2; isset($seen[$key]); $n++) {
+                $info = pathinfo($clean);
+                $dir  = ($info['dirname'] ?? '.') === '.' ? '' : $info['dirname'] . '/';
+                $key  = "$prefix/{$dir}{$info['filename']}-$n." . ($info['extension'] ?? '');
+            }
+            $seen[$key] = true;
+
+            $rows[] = [
+                'relative_path' => mb_substr($file['path'], 0, 1000),
+                'object_key'    => $key,
+                'size'          => (int) $file['size'],
+                'content_type'  => $type,
+            ];
+        }
+
+        $upload = DB::transaction(function () use ($user, $data, $brand, $prefix, $rows) {
+            $upload = PhotoUpload::create([
+                'user_id'     => $user->id,
+                'shoot_date'  => $data['shoot_date'],
+                'category'    => $data['category'],
+                'brand'       => $brand,
+                'folder_name' => mb_substr($data['folder_name'], 0, 200),
+                'prefix'      => $prefix,
+                'status'      => PhotoUpload::UPLOADING,
+                'file_count'  => count($rows),
+                'total_bytes' => array_sum(array_column($rows, 'size')),
+            ]);
+
+            $now = now();
+            foreach (array_chunk($rows, 500) as $chunk) {
+                PhotoUploadFile::insert(array_map(fn ($r) => $r + [
+                    'photo_upload_id' => $upload->id,
+                    'status'          => PhotoUploadFile::PENDING,
+                    'created_at'      => $now,
+                    'updated_at'      => $now,
+                ], $chunk));
+            }
+
+            return $upload;
+        });
+
+        // Inserted in order on one connection, so ids rise in the order the
+        // files were sent: the n-th id is the n-th file in the browser's list.
+        $ids = $upload->files()->orderBy('id')->pluck('id');
+
+        return response()->json([
+            'id'         => $upload->id,
+            'prefix'     => $prefix,
+            'file_ids'   => $ids,
+            'sign_url'   => route('photo-uploads.sign', $upload),
+            'verify_url' => route('photo-uploads.verify', $upload),
+            'show_url'   => route('photo-uploads.show', $upload),
+        ], 201);
+    }
+
+    /** Signed PUT links for some of this upload's files. */
+    public function sign(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): JsonResponse
+    {
+        $this->authorizeOwner($upload, $user);
+
+        $data = $request->validate([
+            'file_ids'   => ['required', 'array', 'min:1', 'max:' . self::SIGN_BATCH],
+            'file_ids.*' => ['integer'],
+        ]);
+
+        $disk    = Storage::disk(PhotoUpload::DISK);
+        $expires = now()->addMinutes(self::LINK_MINUTES);
+
+        $links = $upload->files()
+            ->whereIn('id', $data['file_ids'])
+            ->where('status', PhotoUploadFile::PENDING)
+            ->get()
+            ->map(function (PhotoUploadFile $file) use ($disk, $expires) {
+                $signed = $disk->temporaryUploadUrl($file->object_key, $expires, ['ContentType' => $file->content_type]);
+
+                // Browsers set Host themselves and refuse to be told it. The
+                // signature does not cover Content-Type, so it is sent alongside:
+                // otherwise a .CR3 is stored as whatever the browser guesses.
+                $headers = collect($signed['headers'])
+                    ->reject(fn ($v, $name) => strtolower($name) === 'host')
+                    ->map(fn ($v) => is_array($v) ? implode(', ', $v) : $v)
+                    ->put('Content-Type', $file->content_type);
+
+                return ['id' => $file->id, 'url' => $signed['url'], 'headers' => $headers];
+            });
+
+        return response()->json(['links' => $links->values()]);
+    }
+
+    /** Check the bucket and record what is really there. */
+    public function verify(Request $request, PhotoUpload $upload): JsonResponse|RedirectResponse
+    {
+        try {
+            $upload->verify();
+        } catch (\Throwable $e) {
+            Log::warning('Photoshoot upload: bucket check failed', ['upload' => $upload->id, 'error' => $e->getMessage()]);
+
+            $message = 'Could not reach the photoshoot bucket to check the files. Try again in a minute.';
+
+            return $request->expectsJson()
+                ? response()->json(['message' => $message], 502)
+                : back()->with('error', $message);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status'         => $upload->status,
+                'uploaded_count' => $upload->uploaded_count,
+                'file_count'     => $upload->file_count,
+            ]);
+        }
+
+        return back()->with('success', $upload->isFinished()
+            ? 'All ' . number_format($upload->file_count) . ' files are in the bucket.'
+            : number_format($upload->file_count - $upload->uploaded_count) . ' files are still missing from the bucket.');
+    }
+
+    public function show(PhotoUpload $upload): View
+    {
+        $files = $upload->files()
+            ->orderByRaw('status = ? desc', [PhotoUploadFile::PENDING])     // missing ones first
+            ->orderBy('relative_path')
+            ->paginate(100);
+
+        $disk = Storage::disk(PhotoUpload::DISK);
+
+        return view('photo-uploads.show', [
+            'upload'     => $upload->load('user:id,name')->loadMissing(['latestEditSession' => fn ($q) => $q
+                ->with('user:id,name')
+                ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
+            ]),
+            'editable'   => $upload->editableCount(),
+            'files'      => $files,
+            // Signing is local maths — no request to the bucket per row.
+            'linkFor'    => fn (PhotoUploadFile $f) => self::configured() && $f->status === PhotoUploadFile::UPLOADED
+                ? $disk->temporaryUrl($f->object_key, now()->addMinutes(30))
+                : null,
+        ]);
+    }
+
+    private function authorizeOwner(PhotoUpload $upload, User $user): void
+    {
+        abort_unless($upload->user_id === $user->id || $user->is_super_admin, 403, 'Only the person who started this upload can send its files.');
+    }
+}

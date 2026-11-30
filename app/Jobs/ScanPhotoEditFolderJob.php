@@ -218,7 +218,7 @@ class ScanPhotoEditFolderJob implements ShouldQueue
         ])->all());
     }
 
-    private function normalizeIdentifier(string $raw): string
+    public static function normalizeIdentifier(string $raw): string
     {
         $name = trim($raw);
         $cut  = strcspn($name, '_-.');

@@ -94,6 +94,7 @@
                      and a picture on a product page has been named and
                      straightened once already. So the blocks swap rather than
                      sitting side by side with half of each greyed out. --}}
+                @unless ($photoUpload)
                 <div class="mb-4 inline-flex rounded-lg border border-gray-200 p-0.5">
                     @foreach ([
                         'onedrive' => 'A OneDrive folder',
@@ -108,6 +109,7 @@
                         </button>
                     @endforeach
                 </div>
+                @endunless
 
                 <input type="hidden" name="source" :value="source">
 
@@ -135,6 +137,27 @@
 
                 <div class="space-y-4" x-show="source === 'onedrive'" x-cloak>
                     <div class="grid gap-4 2xl:grid-cols-2">
+                        @if ($photoUpload)
+                        {{-- Came from a photoshoot upload: the shoot is the
+                             folder, read from the bucket instead of OneDrive. --}}
+                        <div>
+                            <input type="hidden" name="photo_upload_id" value="{{ $photoUpload->id }}">
+                            <div class="rounded-lg border border-brand-200 bg-brand-50/60 px-4 py-3">
+                                <p class="text-xs font-semibold uppercase tracking-wide text-brand-700">Photoshoot upload</p>
+                                <p class="mt-1 text-sm font-semibold text-gray-900">{{ $photoUpload->brand }} · {{ $photoUpload->category }}</p>
+                                <p class="text-xs text-gray-600">
+                                    Shot {{ $photoUpload->shoot_date->format('d M Y') }} · {{ $photoUpload->folder_name }} ·
+                                    {{ number_format($photoUploadEditable) }} {{ Str::plural('photo', $photoUploadEditable) }} to edit
+                                </p>
+                            </div>
+                            <p class="mt-1.5 text-xs text-gray-400">
+                                <a href="{{ route('photo-editor.index') }}" class="underline hover:text-gray-600">Use a OneDrive folder instead</a>
+                            </p>
+                            @error('photo_upload_id')
+                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        @else
                         <div>
                             <input id="onedrive_link" name="onedrive_link" type="url"
                                    :required="source === 'onedrive'"
@@ -145,6 +168,7 @@
                                 Shared as <strong class="font-semibold text-gray-500">anyone with the link can view</strong>.
                             </p>
                         </div>
+                        @endif
 
                         <div>
                             <input id="name" name="name" type="text" value="{{ old('name') }}"
@@ -276,7 +300,7 @@ function photoEditForm() {
          * same configure screen, the same push — so they share a form and swap
          * only the block that asks where to look and the action it posts to.
          */
-        source: '{{ old('source', 'onedrive') }}',
+        source: '{{ $photoUpload ? 'onedrive' : old('source', 'onedrive') }}',
 
         matchingMode: '{{ old('matching_mode', 'sku_barcode') }}',
 

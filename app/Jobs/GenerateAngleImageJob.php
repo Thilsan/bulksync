@@ -86,7 +86,7 @@ class GenerateAngleImageJob implements ShouldQueue
 
             $raw = filled($source->source_url)
                 ? (string) Http::timeout(60)->get($source->source_url)->body()
-                : $oneDrive->downloadFileById(
+                : $source->bucketOriginal() ?? $oneDrive->downloadFileById(
                     $source->onedrive_drive_id,
                     $source->onedrive_item_id,
                     $source->onedrive_download_url ?? '',

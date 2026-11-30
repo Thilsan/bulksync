@@ -133,7 +133,11 @@ class ProductRequestSheetRetiredTest extends TestCase
 
     public function test_the_migration_flags_every_request_the_sync_left_a_trace_on(): void
     {
-        $this->artisan('migrate:rollback', ['--step' => 1])->assertSuccessful();
+        // Roll back this one migration by name — "--step 1" would undo whichever
+        // migration happens to be newest, and later ones keep arriving.
+        $this->artisan('migrate:rollback', [
+            '--path' => 'database/migrations/2026_11_30_100000_flag_sheet_imported_product_requests.php',
+        ])->assertSuccessful();
 
         $row = fn (string $ref, array $extra = []) => DB::table('product_requests')->insertGetId($extra + [
             'reference' => $ref, 'user_id' => $this->user->id, 'store_id' => $this->store->id,
