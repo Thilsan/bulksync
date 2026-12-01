@@ -308,6 +308,7 @@ Route::middleware('auth')->group(function () {
 
         // The Photoshoot Room: one calendar everyone reads, one person edits.
         Route::get('/photoshoot-room',                          [PhotoshootRoomController::class, 'index'])->name('photoshoot-room');
+        Route::put('/photoshoot-room/email-settings',            [PhotoshootRoomController::class, 'updateEmailSettings'])->name('photoshoot-room.email-settings');
         Route::put('/photoshoot-room/{productRequest}',          [PhotoshootRoomController::class, 'update'])->name('photoshoot-room.update');
 
         Route::get('/notifications',           [ProductRequestController::class, 'notifications'])->name('notifications');

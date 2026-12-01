@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\ProductRequestItSupportMapping;
 use App\Services\MailConfigurator;
 use App\Services\ProductRequestWorkflow;
+use App\Support\PhotoshootEmailSettings;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -54,6 +55,7 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
         $shoots = ProductRequest::query()
             ->withPhotoshoot()
             ->with(['store', 'currentAssignments.user'])
+            ->withCount('skus')
             ->orderByRaw('photoshoot_scheduled_at is null')      // undated first: they need a date
             ->orderBy('photoshoot_scheduled_at')
             ->get();
@@ -70,7 +72,29 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             'stats'      => $this->stats($shoots),
             'canEdit'    => $this->canEdit($user),
             'coordinator' => User::photoshootCoordinator(),
+            'emailSettings' => PhotoshootEmailSettings::load(),
+            'emailTokens'   => PhotoshootEmailSettings::TOKENS,
         ]);
+    }
+
+    /** The per-category recipients and message wording used to pre-fill the shoot email. */
+    public function updateEmailSettings(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        abort_unless($this->canEdit($user), 403, 'Only the photoshoot coordinator can change the email setup.');
+
+        $error = PhotoshootEmailSettings::save($request->validate([
+            'subject'                    => 'nullable|string|max:255',
+            'body'                       => 'nullable|string|max:5000',
+            'categories'                 => 'nullable|array',
+            'categories.*.to'            => 'nullable|string|max:500',
+            'categories.*.cc'            => 'nullable|string|max:500',
+            'categories.*.subject'       => 'nullable|string|max:255',
+            'categories.*.body'          => 'nullable|string|max:5000',
+        ]));
+
+        return $error
+            ? back()->withInput()->withErrors(['email_setup' => $error])
+            : back()->with('success', 'Photoshoot email setup saved.');
     }
 
     /**
@@ -91,6 +115,7 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             'photoshoot_notes'        => 'nullable|string|max:2000',
             // The optional email to the team, written (and edited) in the drawer.
             'shoot_email_send'        => 'nullable|boolean',
+            'shoot_email_skus'        => 'nullable|boolean',
             'shoot_email_to'          => 'nullable|string|max:500',
             'shoot_email_cc'          => 'nullable|string|max:500',
             'shoot_email_subject'     => 'nullable|string|max:255',
@@ -147,13 +172,17 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
                 senderName:  $user->name,
                 senderEmail: $user->email,
                 reference:   $productRequest->reference,
+                skus:        $request->boolean('shoot_email_skus')
+                    ? $productRequest->skus()->orderBy('id')->pluck('sku')->all()
+                    : [],
             ));
 
             $this->workflow->log(
                 request:     $productRequest,
                 action:      'photoshoot_emailed',
                 description: 'Emailed ' . implode(', ', $email['to'])
-                    . ($email['cc'] ? ' (cc ' . implode(', ', $email['cc']) . ')' : '') . ' about the photoshoot',
+                    . ($email['cc'] ? ' (cc ' . implode(', ', $email['cc']) . ')' : '') . ' about the photoshoot'
+                    . ($request->boolean('shoot_email_skus') ? ', SKU list attached' : ''),
                 actor:       $user,
                 remarks:     $email['subject'],
             );

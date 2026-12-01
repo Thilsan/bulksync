@@ -12,7 +12,10 @@
     // The room is one Alpine component: the calendar, the list and the drawer all
     // read the same selected shoot, so clicking a day and clicking a table row
     // open exactly the same panel.
-    $payload = $shoots->mapWithKeys(fn ($r) => [$r->id => [
+    $payload = $shoots->mapWithKeys(fn ($r) => [$r->id => (function () use ($r, $emailSettings) {
+        $setup = \App\Support\PhotoshootEmailSettings::forCategory($r->category, $emailSettings);
+
+        return [
         'id'        => $r->id,
         'reference' => $r->reference,
         'name'      => $r->displayName(),
@@ -35,17 +38,24 @@
         // coordinator adds the rest (an assistant, say) and edits the text.
         'mail'      => [
             'on'      => false,
-            'to'      => '',
-            'cc'      => $r->ownerFor('brand_manager_id')?->email ?? '',
+            'to'      => $setup['to'],
+            'cc'      => \App\Support\PhotoshootEmailSettings::merge($setup['cc'], $r->ownerFor('brand_manager_id')?->email ?? ''),
             'subject' => '',
             'body'    => '',
+            'skus'    => $r->skus_count > 0,
         ],
-    ]]);
+        // This category's wording, with {tokens} the drawer fills in.
+        'tpl'       => ['subject' => $setup['subject'], 'body' => $setup['body']],
+        'skuRows'   => $r->skus_count,
+    ];
+    })()]);
 @endphp
 
 <div class="space-y-5"
      x-data="{
         selected: null,
+        setup: {{ $errors->has('email_setup') ? 'true' : 'false' }},
+        setupOpen: null,
         // A status tile opens the list on that tab; otherwise the last view used.
         view: {{ $filter ? "'list'" : "(() => { try { return localStorage.getItem('photoshootView') || 'calendar'; } catch (e) { return 'calendar'; } })()" }},
         tab: @js($filter ?: 'all'),
@@ -58,22 +68,19 @@
         fill(form) {
             const s = this.selected, m = s.mail;
             const at = form.photoshoot_scheduled_at.value ? new Date(form.photoshoot_scheduled_at.value) : null;
-            const studio = form.photoshoot_studio.value.trim();
-            const notes = form.photoshoot_notes.value.trim();
-            const day = at ? at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : null;
-            const time = at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null;
-            m.subject = `Photoshoot scheduled: ${s.name} (${s.reference})`;
-            m.body = ['Hello,', '',
-                `The photoshoot for ${s.name} (${s.reference}) has been scheduled.`, '',
-                `Brand: ${s.brand} / ${s.category}`,
-                `SKUs: ${s.skus}`,
-                day ? `Date: ${day}` : null,
-                time ? `Time: ${time}` : null,
-                studio ? `Location: ${studio}` : null,
-                s.launch ? `Online launch: ${s.launch}` : null,
-                notes ? '' : null, notes ? `Notes: ${notes}` : null,
-                '', 'Please let me know if anything needs to change.', '', 'Regards,', this.me,
-            ].filter(l => l !== null).join('\n');
+            const v = {
+                name: s.name, reference: s.reference, brand: s.brand, category: s.category, skus: s.skus,
+                date: at ? at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '',
+                time: at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
+                location: form.photoshoot_studio.value.trim(), launch: s.launch || '',
+                notes: form.photoshoot_notes.value.trim(), sender: this.me,
+            };
+            // A line whose {token} has nothing to fill in is dropped, not left half-empty.
+            const render = (text) => text.split('\n').filter(line =>
+                [...line.matchAll(/\{(\w+)\}/g)].every(t => !(t[1] in v) || String(v[t[1]] ?? '') !== '')
+            ).join('\n').replace(/\{(\w+)\}/g, (all, k) => k in v ? v[k] : all).replace(/\n{3,}/g, '\n\n');
+            m.subject = render(s.tpl.subject);
+            m.body = render(s.tpl.body);
         },
         pick(form, key) {
             this.selected.status = key;
@@ -102,13 +109,24 @@
                 @endif
             </p>
         </div>
+        <div class="flex items-center gap-2 shrink-0">
+        @if($canEdit)
+            <button type="button" @click="setup = true"
+                    class="inline-flex items-center gap-2 border border-gray-300 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.9 5.3a2 2 0 002.2 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                </svg>
+                Email setup
+            </button>
+        @endif
         <a href="{{ route('product-requests.index') }}"
-           class="inline-flex items-center gap-2 border border-gray-300 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors shrink-0">
+           class="inline-flex items-center gap-2 border border-gray-300 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg hover:bg-gray-50 transition-colors">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/>
             </svg>
             Back to Dashboard
         </a>
+        </div>
     </div>
 
     {{-- Dashboard --}}
@@ -431,6 +449,13 @@
                                                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y"></textarea>
                                             <p class="text-xs text-gray-400 mt-1">Edit freely — this is exactly what is sent. Replies come to you.</p>
                                         </div>
+                                        <label class="flex items-center gap-2 text-sm text-gray-700" :class="selected.skuRows ? 'cursor-pointer' : 'opacity-50'">
+                                            <input type="checkbox" name="shoot_email_skus" value="1" x-model="selected.mail.skus" :disabled="!selected.skuRows"
+                                                   class="rounded text-brand-600 focus:ring-brand-500">
+                                            <span>Attach the SKU list as a CSV
+                                                <span class="text-gray-400" x-text="selected.skuRows ? '(' + selected.skuRows + ' SKUs)' : '(this request has no SKUs)'"></span>
+                                            </span>
+                                        </label>
                                     </div>
                                 </div>
 
@@ -475,5 +500,74 @@
             </template>
         </div>
     </div>
+    {{-- Email setup: who each category's shoot email goes to, and what it says --}}
+    @if($canEdit)
+    <div x-show="setup" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" @keydown.escape.window="setup = false">
+        <div class="absolute inset-0 bg-black/40" @click="setup = false"></div>
+        <form method="POST" action="{{ route('product-requests.photoshoot-room.email-settings') }}"
+              class="relative bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col">
+            @csrf
+            @method('PUT')
+
+            <div class="px-6 py-4 border-b border-gray-200 flex items-start justify-between gap-4">
+                <div>
+                    <h3 class="text-base font-semibold text-gray-900">Photoshoot email setup</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Set who each category's shoot email goes to and what it says. The shoot drawer starts from this; you can still change it for any one email.</p>
+                </div>
+                <button type="button" @click="setup = false" class="text-gray-400 hover:text-gray-600">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+                <div class="space-y-3">
+                    <h4 class="text-sm font-semibold text-gray-800">Default message</h4>
+                    <input type="text" name="subject" value="{{ old('subject', $emailSettings['subject']) }}" maxlength="255"
+                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <textarea name="body" rows="12" maxlength="5000"
+                              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y">{{ old('body', $emailSettings['body']) }}</textarea>
+                    <p class="text-xs text-gray-500">
+                        Fill-ins:
+                        @foreach($emailTokens as $token)<code class="bg-gray-100 rounded px-1 mr-1">{{ $token }}</code>@endforeach
+                        A line whose fill-in is empty (no location, say) is left out of the email.
+                    </p>
+                </div>
+
+                <div class="space-y-2">
+                    <h4 class="text-sm font-semibold text-gray-800">Recipients by category</h4>
+                    <p class="text-xs text-gray-500">"Every category" addresses are always used; a category adds to the CC and replaces the To. The request's brand manager is added to CC on its own. Several addresses: separate with commas.</p>
+
+                    @foreach($emailSettings['categories'] as $category => $row)
+                        @php $label = $category === \App\Support\PhotoshootEmailSettings::ALL ? 'Every category' : $category; @endphp
+                        <div class="rounded-lg border border-gray-200 p-3 space-y-2">
+                            <p class="text-sm font-medium text-gray-800">{{ $label }}</p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input type="text" name="categories[{{ $category }}][to]" value="{{ old("categories.$category.to", $row['to']) }}" maxlength="500" placeholder="To"
+                                       class="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                <input type="text" name="categories[{{ $category }}][cc]" value="{{ old("categories.$category.cc", $row['cc']) }}" maxlength="500" placeholder="CC"
+                                       class="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            </div>
+                            <div x-data="{ own: {{ filled($row['subject']) || filled($row['body']) ? 'true' : 'false' }} }">
+                                <button type="button" @click="own = !own" class="text-xs text-brand-600 hover:text-brand-700"
+                                        x-text="own ? 'Use the default message' : 'Write a message for this category'"></button>
+                                <div x-show="own" x-cloak class="space-y-2 mt-2">
+                                    <input type="text" name="categories[{{ $category }}][subject]" value="{{ old("categories.$category.subject", $row['subject']) }}" maxlength="255" placeholder="Subject (blank = default)"
+                                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                    <textarea name="categories[{{ $category }}][body]" rows="8" maxlength="5000" placeholder="Message (blank = default)"
+                                              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y">{{ old("categories.$category.body", $row['body']) }}</textarea>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="px-6 py-3 border-t border-gray-200 flex gap-3 justify-end">
+                <button type="button" @click="setup = false" class="border border-gray-300 text-gray-700 text-sm font-medium px-4 py-2 rounded-lg hover:bg-gray-100">Cancel</button>
+                <button type="submit" class="text-white text-sm font-medium px-5 py-2 rounded-lg bg-brand-600 hover:bg-brand-700">Save setup</button>
+            </div>
+        </form>
+    </div>
+    @endif
 </div>
 @endsection

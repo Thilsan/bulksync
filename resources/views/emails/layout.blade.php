@@ -47,7 +47,7 @@
                                 AI E-Commerce Studio
                             </div>
                             <div style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; color:#9ca3af; margin-top:4px;">
-                                Product Creation Request
+                                @yield('tagline', 'Product Creation Request')
                             </div>
                         </td>
                     </tr>

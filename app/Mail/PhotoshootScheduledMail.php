@@ -7,6 +7,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Address;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -34,6 +35,8 @@ class PhotoshootScheduledMail extends Mailable implements ShouldQueue
         public readonly string $senderName,
         public readonly string $senderEmail,
         public readonly string $reference,
+        /** SKUs to attach as a CSV; empty means no attachment. @var list<string> */
+        public readonly array  $skus = [],
     ) {
         $this->onQueue(Queues::PRODUCT_REQUESTS);
     }
@@ -57,8 +60,21 @@ class PhotoshootScheduledMail extends Mailable implements ShouldQueue
                 'body'       => $this->body,
                 'senderName' => $this->senderName,
                 'reference'  => $this->reference,
+                'skuCount'   => count($this->skus),
                 'preheader'  => "Photoshoot {$this->reference} has been scheduled.",
             ],
         );
+    }
+
+    /** @return list<Attachment> */
+    public function attachments(): array
+    {
+        if (!$this->skus) {
+            return [];
+        }
+
+        $csv = "SKU\n" . implode("\n", $this->skus) . "\n";
+
+        return [Attachment::fromData(fn () => $csv, "{$this->reference}-skus.csv")->withMime('text/csv')];
     }
 }
