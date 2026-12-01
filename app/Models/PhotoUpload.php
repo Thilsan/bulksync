@@ -53,7 +53,7 @@ class PhotoUpload extends Model
     public const ABANDONED_AFTER_DAYS = 7;
 
     protected $fillable = [
-        'user_id', 'shoot_date', 'category', 'brand', 'folder_name', 'prefix', 'status',
+        'user_id', 'shoot_date', 'category', 'brand', 'quantity', 'folder_name', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
     ];
 
@@ -149,6 +149,34 @@ class PhotoUpload extends Model
             $run->status === 'completed'                             => self::EDIT_COMPLETED,
             default                                                  => self::EDIT_EDITING,
         };
+    }
+
+    /**
+     * editStatus() as a query, for filtering a list by it. The same rules in
+     * the same order, so a filter never shows a row whose badge says otherwise
+     * (PhotoUploadListTest checks the two agree).
+     */
+    public function scopeWhereEditStatus($query, string $status)
+    {
+        if ($status === self::EDIT_NOT_STARTED) {
+            return $query->whereDoesntHave('editSessions');
+        }
+
+        $pushing = fn ($q) => $q->whereHas('items', fn ($i) => $i->where('status', 'pushing'));
+        $empty   = fn ($q) => $q->where('status', 'completed')->where('total_files', 0);
+
+        return $query->whereHas('latestEditSession', function ($run) use ($status, $pushing, $empty) {
+            match ($status) {
+                self::EDIT_FAILED    => $run->where(fn ($q) => $q->where('status', 'failed')->orWhere($empty)),
+                self::EDIT_PUSHING   => $run->where('status', '!=', 'failed')->whereNot($empty)->where($pushing),
+                self::EDIT_SHOPIFY   => $run->where('status', '!=', 'failed')->whereNot($empty)->whereNot($pushing)
+                    ->where('pushed_files', '>', 0),
+                self::EDIT_COMPLETED => $run->where('status', 'completed')->where('total_files', '>', 0)
+                    ->whereNot($pushing)->where('pushed_files', 0),
+                default              => $run->whereNotIn('status', ['completed', 'failed'])
+                    ->whereNot($pushing)->where('pushed_files', 0),
+            };
+        });
     }
 
     /** Eager-load what editStatus() reads, so a list of shoots is not a query per row. */

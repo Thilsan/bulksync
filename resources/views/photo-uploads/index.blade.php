@@ -67,6 +67,13 @@
                         @endforeach
                     </datalist>
                 </label>
+
+                <label class="block">
+                    <span class="mb-1 block text-sm font-medium text-gray-700">Qty</span>
+                    <input type="number" x-model="quantity" min="1" max="100000" step="1" inputmode="numeric" required placeholder="Number of products shot"
+                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <span class="mt-1 block text-xs text-gray-400">How many products are in this shoot — the photo count is worked out from the folder.</span>
+                </label>
             </fieldset>
 
             {{-- Step 2: the folder --}}
@@ -129,7 +136,7 @@
                        class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">View upload</a>
                     <button type="button" x-show="phase === 'done'" @click="reset()"
                             class="text-sm font-medium text-gray-500 hover:text-gray-800">Send another folder</button>
-                    <p x-show="phase === 'pick' && files.length && !ready()" class="text-xs text-gray-500">Fill in the date, category and brand first.</p>
+                    <p x-show="phase === 'pick' && files.length && !ready()" class="text-xs text-gray-500">Fill in the date, category, brand and Qty first.</p>
                 </div>
             </div>
         </div>
@@ -137,51 +144,17 @@
 
     @endif
 
-    {{-- ── History ───────────────────────────────────────────────────────── --}}
-    <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
+    {{-- ── Latest uploads ────────────────────────────────────────────────
+         Refreshed in place when an upload finishes (see refreshList), so a
+         folder just sent appears here without reloading the page. --}}
+    <div id="recent-uploads" class="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div class="flex items-center justify-between border-b border-gray-100 px-5 py-3">
-            <h2 class="text-sm font-semibold text-gray-900">Uploaded shoots</h2>
-            @if (request('brand'))
-                <a href="{{ route('photo-uploads.index') }}" class="text-xs text-brand-600 hover:underline">Showing {{ strtoupper(request('brand')) }} — show all</a>
-            @endif
+            <h2 class="text-sm font-semibold text-gray-900">Latest uploads</h2>
+            <a href="{{ route('photo-uploads.history') }}" class="text-xs font-medium text-brand-600 hover:underline">
+                View all{{ $total ? ' ' . number_format($total) : '' }} →
+            </a>
         </div>
-        <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-100 text-sm">
-            <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
-                <tr>
-                    <th class="px-5 py-2.5">Shoot date</th>
-                    <th class="px-5 py-2.5">Brand</th>
-                    <th class="px-5 py-2.5">Category</th>
-                    <th class="px-5 py-2.5">Folder</th>
-                    <th class="px-5 py-2.5 text-right">Photos</th>
-                    <th class="px-5 py-2.5">Upload</th>
-                    <th class="px-5 py-2.5">Edit status</th>
-                    <th class="px-5 py-2.5">By</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-                @forelse ($uploads as $up)
-                <tr class="hover:bg-gray-50">
-                    <td class="whitespace-nowrap px-5 py-2.5 text-gray-700">{{ $up->shoot_date->format('d M Y') }}</td>
-                    <td class="px-5 py-2.5"><a href="{{ route('photo-uploads.index', ['brand' => $up->brand]) }}" class="font-medium text-gray-800 hover:text-brand-600">{{ $up->brand }}</a></td>
-                    <td class="px-5 py-2.5 text-gray-600">{{ $up->category }}</td>
-                    <td class="px-5 py-2.5"><a href="{{ route('photo-uploads.show', $up) }}" class="text-brand-600 hover:underline">{{ $up->folder_name }}</a></td>
-                    <td class="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-gray-700">
-                        {{ number_format($up->uploaded_count) }}@if ($up->uploaded_count !== $up->file_count)<span class="text-gray-400"> / {{ number_format($up->file_count) }}</span>@endif
-                    </td>
-                    <td class="px-5 py-2.5">@include('photo-uploads.partials.status', ['upload' => $up])</td>
-                    <td class="px-5 py-2.5">@include('photo-uploads.partials.edit', ['upload' => $up, 'compact' => true])</td>
-                    <td class="whitespace-nowrap px-5 py-2.5 text-gray-500">{{ $up->user?->name }}</td>
-                </tr>
-                @empty
-                <tr><td colspan="8" class="px-5 py-8 text-center text-gray-400">No shoots uploaded yet.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-        </div>
-        @if ($uploads->hasPages())
-            <div class="border-t border-gray-100 px-5 py-3">{{ $uploads->links() }}</div>
-        @endif
+        @include('photo-uploads.partials.table', ['uploads' => $uploads])
     </div>
 </div>
 
@@ -200,13 +173,14 @@ function photoshootUpload(cfg) {
     const guard = e => { e.preventDefault(); e.returnValue = ''; };
 
     return {
-        today: cfg.today, shootDate: cfg.today, category: '', brand: '',
+        today: cfg.today, shootDate: cfg.today, category: '', brand: '', quantity: '',
         phase: 'pick', dragging: false, error: '',
         folderName: '', files: [], skipped: [], totalBytes: 0,
         showUrl: null, signUrl: null, verifyUrl: null, verifyNote: '', verified: false,
 
         ready() {
-            return this.files.length && this.shootDate && this.category && this.brand.trim();
+            return this.files.length && this.shootDate && this.category && this.brand.trim()
+                && Number.isInteger(Number(this.quantity)) && Number(this.quantity) >= 1;
         },
 
         // ── choosing the folder ────────────────────────────────────────────
@@ -282,6 +256,7 @@ function photoshootUpload(cfg) {
             try {
                 res = await this.post(cfg.storeUrl, {
                     shoot_date: this.shootDate, category: this.category, brand: this.brand.trim(),
+                    quantity: Number(this.quantity),
                     folder_name: this.folderName,
                     files: this.files.map(f => ({ path: f.path, size: f.file.size })),
                 });
@@ -382,6 +357,18 @@ function photoshootUpload(cfg) {
             }
             this.phase = 'done';
             window.removeEventListener('beforeunload', guard);
+            this.refreshList();
+        },
+
+        // Swap in the server's latest list, so the shoot just sent appears
+        // beneath the form. A failure here only means the list is a step behind.
+        async refreshList() {
+            try {
+                const html = await (await fetch(window.location.pathname, { headers: { 'Accept': 'text/html' } })).text();
+                const fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('recent-uploads');
+                const list = document.getElementById('recent-uploads');
+                if (fresh && list) list.innerHTML = fresh.innerHTML;
+            } catch (e) { /* the next page load will show it */ }
         },
 
         reset() {

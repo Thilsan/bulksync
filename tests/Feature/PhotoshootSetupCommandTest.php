@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\PhotoUpload;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -82,7 +83,7 @@ class PhotoshootSetupCommandTest extends TestCase
         $this->assertStringNotContainsString('PHOTOSHOOT_S3_SECRET', file_get_contents("{$this->dir}/.env"));
     }
 
-    public function test_check_writes_lists_and_deletes_then_explains_cors_if_the_key_cannot_set_it(): void
+    private function configuredFakeBucket(): void
     {
         config([
             'filesystems.disks.photoshoots.key'    => 'k',
@@ -90,17 +91,46 @@ class PhotoshootSetupCommandTest extends TestCase
             'filesystems.disks.photoshoots.bucket' => 'aistudio',
             'app.url'                              => 'https://studio.test',
         ]);
-        Storage::fake(PhotoUpload::DISK);   // a local disk: no S3 client, so CORS cannot be set
+
+        // A local disk: no S3 client, so the rule cannot be written with this
+        // "key" — the same position as an Object Read & Write R2 token.
+        Storage::fake(PhotoUpload::DISK)->buildTemporaryUploadUrlsUsing(
+            fn ($path) => ['url' => "https://bucket.test/aistudio/{$path}?X-Amz-Signature=x", 'headers' => []],
+        );
+    }
+
+    public function test_check_fails_and_gives_the_rule_when_the_bucket_refuses_the_site(): void
+    {
+        $this->configuredFakeBucket();
+        Http::fake(['bucket.test/*' => Http::response('', 403)]);
 
         $this->artisan('photoshoot:setup', ['--check' => true])
             ->expectsOutput('✓ Write')
             ->expectsOutput('✓ List')
             ->expectsOutput('✓ Delete')
+            ->expectsOutputToContain('✗ CORS')
             ->expectsOutputToContain('Settings → CORS Policy')
             ->expectsOutputToContain('"https://studio.test"')
-            ->assertSuccessful();
+            ->assertFailed();
 
         Storage::disk(PhotoUpload::DISK)->assertMissing('photoshoots/_connection-test.txt');
+
+        // Asked the way a browser asks, at the signed link's address without its signature.
+        Http::assertSent(fn ($r) => $r->method() === 'OPTIONS'
+            && $r->url() === 'https://bucket.test/aistudio/photoshoots/_connection-test.txt'
+            && $r->header('Origin') === ['https://studio.test']
+            && $r->header('Access-Control-Request-Method') === ['PUT']);
+    }
+
+    public function test_check_passes_when_a_rule_set_by_hand_lets_the_site_upload(): void
+    {
+        $this->configuredFakeBucket();
+        Http::fake(['bucket.test/*' => Http::response('', 200, ['Access-Control-Allow-Origin' => 'https://studio.test'])]);
+
+        $this->artisan('photoshoot:setup', ['--check' => true])
+            ->expectsOutputToContain('checking for a rule set by hand')
+            ->expectsOutput('✓ CORS — browsers on https://studio.test may upload')
+            ->assertSuccessful();
     }
 
     public function test_check_fails_when_nothing_is_configured(): void

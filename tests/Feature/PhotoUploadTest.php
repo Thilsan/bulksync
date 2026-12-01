@@ -48,6 +48,7 @@ class PhotoUploadTest extends TestCase
             'shoot_date'  => now()->toDateString(),
             'category'    => "Men's Fashion",
             'brand'       => ' Cole Haan ',
+            'quantity'    => 12,
             'folder_name' => 'Cole Haan Nov',
             'files'       => [
                 ['path' => 'IMG_0001.CR3', 'size' => 1000],
@@ -69,6 +70,7 @@ class PhotoUploadTest extends TestCase
             ->get(route('photo-uploads.index'))
             ->assertOk()
             ->assertSee('Photoshoot date')
+            ->assertSee('Number of products shot')
             ->assertSee('Leather Goods')
             ->assertSee(route('photo-uploads.index'), false);
     }
@@ -83,6 +85,7 @@ class PhotoUploadTest extends TestCase
         $date = now()->toDateString();
 
         $this->assertSame('COLE HAAN', $upload->brand);
+        $this->assertSame(12, (int) $upload->quantity);
         $this->assertSame("photoshoots/{$date}/cole-haan/mens-fashion/cole-haan-nov", $upload->prefix);
         $this->assertSame($user->id, $upload->user_id);
         $this->assertSame(2, $upload->file_count);
@@ -131,6 +134,12 @@ class PhotoUploadTest extends TestCase
             ->assertJsonValidationErrors('brand');
         $this->postJson(route('photo-uploads.store'), $this->payload(['category' => 'Cars']))
             ->assertJsonValidationErrors('category');
+        $this->postJson(route('photo-uploads.store'), $this->payload(['quantity' => null]))
+            ->assertJsonValidationErrors(['quantity' => 'how many products']);
+        $this->postJson(route('photo-uploads.store'), $this->payload(['quantity' => 0]))
+            ->assertJsonValidationErrors('quantity');
+        $this->postJson(route('photo-uploads.store'), $this->payload(['quantity' => 2.5]))
+            ->assertJsonValidationErrors('quantity');
         $this->postJson(route('photo-uploads.store'), $this->payload(['files' => [['path' => 'notes.txt', 'size' => 5]]]))
             ->assertJsonValidationErrors('files.0.path');
 
@@ -210,6 +219,7 @@ class PhotoUploadTest extends TestCase
         $this->get(route('photo-uploads.show', $upload))
             ->assertOk()
             ->assertSee('COLE HAAN')
+            ->assertSeeInOrder(['Qty', '12'])
             ->assertSee('Looks/Look 2/IMG_0002.jpg')
             ->assertSee("https://bucket.test/{$first->object_key}?get", false)
             ->assertSee('Incomplete');

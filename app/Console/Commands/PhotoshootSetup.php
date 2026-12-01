@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\PhotoUpload;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -223,19 +224,52 @@ class PhotoshootSetup extends Command
             'MaxAgeSeconds'  => 3000,
         ];
 
+        // Try to set the rule. A key that may touch files but not bucket
+        // settings (a Cloudflare R2 "Object Read & Write" token) is refused
+        // here, and that is fine if someone has set the rule by hand.
         try {
-            $client = $disk->getClient();
-            $client->putBucketCors(['Bucket' => $config['bucket'], 'CORSConfiguration' => ['CORSRules' => [$rule]]]);
-            $this->info('✓ CORS rule set — browsers on that site may now upload');
-        } catch (\Throwable $e) {
-            // Usually a key that may touch files but not bucket settings
-            // (a Cloudflare R2 "Object Read & Write" token, for one).
-            $this->warn('✗ Could not set the CORS rule with this key: ' . strtok($e->getMessage(), "\n"));
-            $this->line('Set it by hand instead — Cloudflare: R2 → ' . $config['bucket'] . ' → Settings → CORS Policy — with:');
-            $this->line(json_encode([$rule], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-            $this->line('Files are reachable; only browser uploads wait on this rule.');
+            $disk->getClient()->putBucketCors(['Bucket' => $config['bucket'], 'CORSConfiguration' => ['CORSRules' => [$rule]]]);
+            $this->line('CORS rule written with this key.');
+        } catch (\Throwable) {
+            $this->line('This key cannot change bucket settings (normal for an Object Read & Write key) — checking for a rule set by hand.');
         }
 
-        return true;
+        // Whoever set it, ask the bucket what a browser on the site would ask
+        // before uploading. This is the answer that decides whether uploads work.
+        if ($this->browserMayUpload($disk, $test, $origin)) {
+            $this->info("✓ CORS — browsers on {$origin} may upload");
+
+            return true;
+        }
+
+        $this->error("✗ CORS — the bucket refuses uploads from {$origin}. Browser uploads will fail until this is fixed.");
+        $this->line('Set it in Cloudflare: R2 → ' . $config['bucket'] . ' → Settings → CORS Policy — with:');
+        $this->line(json_encode([$rule], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+
+        return false;
+    }
+
+    /** The browser's preflight: may this site PUT a photo with a Content-Type? */
+    private function browserMayUpload($disk, string $path, string $origin): bool
+    {
+        try {
+            // The signed link's address, so the check hits the same host and
+            // path style the browser will.
+            $url = strtok($disk->temporaryUploadUrl($path, now()->addMinutes(5))['url'], '?');
+
+            $response = Http::timeout(20)->withHeaders([
+                'Origin'                         => $origin,
+                'Access-Control-Request-Method'  => 'PUT',
+                'Access-Control-Request-Headers' => 'content-type',
+            ])->send('OPTIONS', $url);
+
+            $allowed = $response->header('Access-Control-Allow-Origin');
+
+            return $response->successful() && ($allowed === $origin || $allowed === '*');
+        } catch (\Throwable $e) {
+            $this->line('Could not run the browser check: ' . strtok($e->getMessage(), "\n"));
+
+            return false;
+        }
     }
 }

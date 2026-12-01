@@ -69,18 +69,17 @@ class PhotoUploadController extends Controller implements HasMiddleware
             && filled(config('filesystems.disks.' . PhotoUpload::DISK . '.key'));
     }
 
+    /** How many of the latest shoots the upload page shows under the form. */
+    private const RECENT = 10;
+
     public function index(Request $request): View
     {
-        $uploads = PhotoUpload::query()
-            ->with('user:id,name')
-            ->withEditStatus()
-            ->when($request->query('brand'), fn ($q, $brand) => $q->where('brand', User::normalizeBrand($brand)))
-            ->latest()
-            ->paginate(20)
-            ->withQueryString();
-
         return view('photo-uploads.index', [
-            'uploads'    => $uploads,
+            // The newest few, so a folder just sent shows up beneath the form.
+            // Everything else, with filters, is on the All Uploads page.
+            'uploads'    => PhotoUpload::query()->with('user:id,name')->withEditStatus()
+                ->latest()->limit(self::RECENT)->get(),
+            'total'      => PhotoUpload::count(),
             'categories' => ProductRequest::CATEGORIES,
             'brands'     => collect(ProductRequest::knownBrands())
                 ->merge(PhotoUpload::query()->distinct()->pluck('brand'))
@@ -88,6 +87,49 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'extensions' => array_keys(PhotoUpload::EXTENSIONS),
             'configured' => self::configured(),
             'canUpload'  => $request->user()->hasFeature('photo_upload'),
+        ]);
+    }
+
+    /** Every shoot, filtered and paged. */
+    public function history(Request $request): View
+    {
+        $filters = $request->validate([
+            'q'           => ['nullable', 'string', 'max:100'],
+            'brand'       => ['nullable', 'string', 'max:100'],
+            'category'    => ['nullable', Rule::in(ProductRequest::CATEGORIES)],
+            'status'      => ['nullable', Rule::in([PhotoUpload::UPLOADING, PhotoUpload::COMPLETED, PhotoUpload::INCOMPLETE])],
+            'edit_status' => ['nullable', Rule::in(array_keys(PhotoUpload::EDIT_STATUSES))],
+            'user'        => ['nullable', 'integer'],
+            'from'        => ['nullable', 'date_format:Y-m-d'],
+            'to'          => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $uploads = PhotoUpload::query()
+            ->with('user:id,name')
+            ->withEditStatus()
+            ->when($filters['q'] ?? null, fn ($q, $term) => $q->where(fn ($w) => $w
+                ->where('folder_name', 'like', "%{$term}%")
+                ->orWhere('brand', 'like', '%' . User::normalizeBrand($term) . '%')))
+            ->when($filters['brand'] ?? null, fn ($q, $brand) => $q->where('brand', User::normalizeBrand($brand)))
+            ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('category', $category))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when($filters['edit_status'] ?? null, fn ($q, $status) => $q->whereEditStatus($status))
+            ->when($filters['user'] ?? null, fn ($q, $id) => $q->where('user_id', $id))
+            ->when($filters['from'] ?? null, fn ($q, $from) => $q->whereDate('shoot_date', '>=', $from))
+            ->when($filters['to'] ?? null, fn ($q, $to) => $q->whereDate('shoot_date', '<=', $to))
+            ->latest()
+            ->paginate(25)
+            ->withQueryString();
+
+        return view('photo-uploads.history', [
+            'uploads'    => $uploads,
+            'filters'    => $filters,
+            'categories' => ProductRequest::CATEGORIES,
+            // Only what has actually been uploaded — a brand nobody has shot
+            // yet would be a filter that always comes back empty.
+            'brands'     => PhotoUpload::query()->distinct()->orderBy('brand')->pluck('brand'),
+            'uploaders'  => User::whereIn('id', PhotoUpload::query()->select('user_id')->distinct())
+                ->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -100,12 +142,14 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'shoot_date'   => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'category'     => ['required', Rule::in(ProductRequest::CATEGORIES)],
             'brand'        => ['required', 'string', 'max:100'],
+            'quantity'     => ['required', 'integer', 'min:1', 'max:100000'],
             'folder_name'  => ['required', 'string', 'max:200'],
             'files'        => ['required', 'array', 'min:1', 'max:' . PhotoUpload::MAX_FILES],
             'files.*.path' => ['required', 'string', 'max:900'],
             'files.*.size' => ['required', 'integer', 'min:1', 'max:' . PhotoUpload::MAX_FILE_BYTES],
         ], [
             'shoot_date.before_or_equal' => 'The shoot date cannot be in the future.',
+            'quantity.required'          => 'Enter how many products were shot (Qty).',
             'files.max'                  => 'A folder can hold at most ' . number_format(PhotoUpload::MAX_FILES) . ' images — split it into smaller folders.',
             'files.*.size.max'           => 'One of the files is larger than ' . (PhotoUpload::MAX_FILE_BYTES / 1024 / 1024) . ' MB.',
         ]);
@@ -148,6 +192,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
                 'shoot_date'  => $data['shoot_date'],
                 'category'    => $data['category'],
                 'brand'       => $brand,
+                'quantity'    => (int) $data['quantity'],
                 'folder_name' => mb_substr($data['folder_name'], 0, 200),
                 'prefix'      => $prefix,
                 'status'      => PhotoUpload::UPLOADING,

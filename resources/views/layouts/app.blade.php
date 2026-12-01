@@ -766,7 +766,18 @@
                             ['label' => 'Edit History', 'url' => route('photo-editor.history'), 'on' => request()->routeIs('photo-editor.history')],
                         ],
                     ],
-                    ['label' => 'Photoshoot Upload', 'url' => route('photo-uploads.index'), 'icon' => 'upload', 'on' => request()->routeIs('photo-uploads.*'), 'show' => \App\Http\Controllers\PhotoUploadController::canView($u)],
+                    [
+                        'label' => 'Photoshoot Upload',
+                        // The photographer lands on the upload form; editors,
+                        // who only pick shoots up, land on the list.
+                        'url'   => $u->hasFeature('photo_upload') ? route('photo-uploads.index') : route('photo-uploads.history'),
+                        'icon'  => 'upload',
+                        'on'    => request()->routeIs('photo-uploads.*'),
+                        'show'  => \App\Http\Controllers\PhotoUploadController::canView($u),
+                        'children' => [
+                            ['label' => 'All Uploads', 'url' => route('photo-uploads.history'), 'on' => request()->routeIs('photo-uploads.history')],
+                        ],
+                    ],
                     ['label' => 'Image Audit', 'url' => route('image-audit.index'), 'icon' => 'photo', 'on' => request()->routeIs('image-audit.*'), 'show' => $u->hasFeature('image_audit')],
                     [
                         'label' => 'SEO Audit',

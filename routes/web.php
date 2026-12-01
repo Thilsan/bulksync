@@ -219,6 +219,7 @@ Route::middleware('auth')->group(function () {
     // Photoshoot Upload — the photographer's folders go straight to the bucket.
     Route::get('/photo-uploads',                  [PhotoUploadController::class, 'index'])->name('photo-uploads.index');
     Route::post('/photo-uploads',                 [PhotoUploadController::class, 'store'])->name('photo-uploads.store');
+    Route::get('/photo-uploads/all',              [PhotoUploadController::class, 'history'])->name('photo-uploads.history');
     Route::get('/photo-uploads/{upload}',         [PhotoUploadController::class, 'show'])->name('photo-uploads.show');
     Route::post('/photo-uploads/{upload}/sign',   [PhotoUploadController::class, 'sign'])->name('photo-uploads.sign');
     Route::post('/photo-uploads/{upload}/verify', [PhotoUploadController::class, 'verify'])->name('photo-uploads.verify');
