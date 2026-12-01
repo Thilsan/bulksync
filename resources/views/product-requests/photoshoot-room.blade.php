@@ -31,6 +31,15 @@
         'overdue'   => $r->isShootOverdue(),
         'url'       => route('product-requests.show', $r),
         'action'    => route('product-requests.photoshoot-room.update', $r),
+        // Email form state. CC starts as the request's brand manager; the
+        // coordinator adds the rest (an assistant, say) and edits the text.
+        'mail'      => [
+            'on'      => false,
+            'to'      => '',
+            'cc'      => $r->ownerFor('brand_manager_id')?->email ?? '',
+            'subject' => '',
+            'body'    => '',
+        ],
     ]]);
 @endphp
 
@@ -43,6 +52,33 @@
         setView(v) { this.view = v; try { localStorage.setItem('photoshootView', v); } catch (e) {} },
         shoots: {{ Illuminate\Support\Js::from($payload) }},
         canEdit: {{ $canEdit ? 'true' : 'false' }},
+        me: @js(auth()->user()->name),
+        // Fills the email from the shoot as it is in the form right now, so a
+        // date changed a second ago is the date the email carries.
+        fill(form) {
+            const s = this.selected, m = s.mail;
+            const at = form.photoshoot_scheduled_at.value ? new Date(form.photoshoot_scheduled_at.value) : null;
+            const studio = form.photoshoot_studio.value.trim();
+            const notes = form.photoshoot_notes.value.trim();
+            const day = at ? at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : null;
+            const time = at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null;
+            m.subject = `Photoshoot scheduled: ${s.name} (${s.reference})`;
+            m.body = ['Hello,', '',
+                `The photoshoot for ${s.name} (${s.reference}) has been scheduled.`, '',
+                `Brand: ${s.brand} / ${s.category}`,
+                `SKUs: ${s.skus}`,
+                day ? `Date: ${day}` : null,
+                time ? `Time: ${time}` : null,
+                studio ? `Location: ${studio}` : null,
+                s.launch ? `Online launch: ${s.launch}` : null,
+                notes ? '' : null, notes ? `Notes: ${notes}` : null,
+                '', 'Please let me know if anything needs to change.', '', 'Regards,', this.me,
+            ].filter(l => l !== null).join('\n');
+        },
+        pick(form, key) {
+            this.selected.status = key;
+            if (key === 'scheduled' && !this.selected.mail.body) { this.fill(form); this.selected.mail.on = true; }
+        },
         open(id) { this.selected = this.shoots[id] ?? null; },
         close() { this.selected = null; },
      }"
@@ -326,6 +362,7 @@
                                                    :class="selected.status === '{{ $key }}' ? 'ring-2 ring-offset-1 ring-brand-400' : ''">
                                                 <input type="radio" name="photoshoot_status" value="{{ $key }}"
                                                        :checked="selected.status === '{{ $key }}'" required
+                                                       @change="pick($el.form, '{{ $key }}')"
                                                        class="text-brand-600 focus:ring-brand-500">
                                                 <span class="font-medium">{{ $label }}</span>
                                             </label>
@@ -353,6 +390,48 @@
                                               placeholder="Samples, models, props, anything the day depends on."
                                               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y"
                                               x-text="selected.notes"></textarea>
+                                </div>
+
+                                {{-- Email the team: off until asked for, switched on by Scheduled --}}
+                                <div class="rounded-lg border border-gray-200 p-4 space-y-3">
+                                    <label class="flex items-center gap-2 text-sm font-medium text-gray-800 cursor-pointer">
+                                        <input type="checkbox" name="shoot_email_send" value="1" x-model="selected.mail.on"
+                                               @change="if (selected.mail.on && !selected.mail.body) fill($el.form)"
+                                               class="rounded text-brand-600 focus:ring-brand-500">
+                                        Email this shoot when I save
+                                    </label>
+
+                                    <div x-show="selected.mail.on" x-cloak class="space-y-3">
+                                        <div>
+                                            <label class="block text-xs font-medium text-gray-600 mb-1">To</label>
+                                            <input type="text" name="shoot_email_to" x-model="selected.mail.to" maxlength="500"
+                                                   placeholder="name@company.com, another@company.com"
+                                                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-medium text-gray-600 mb-1">CC</label>
+                                            <input type="text" name="shoot_email_cc" x-model="selected.mail.cc" maxlength="500"
+                                                   placeholder="Brand manager, assistant…"
+                                                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                            <p class="text-xs text-gray-400 mt-1">The brand manager is added when the request has one. Add or remove anyone, separated by commas.</p>
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-medium text-gray-600 mb-1">Subject</label>
+                                            <input type="text" name="shoot_email_subject" x-model="selected.mail.subject" maxlength="255"
+                                                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                                        </div>
+                                        <div>
+                                            <div class="flex items-center justify-between mb-1">
+                                                <label class="block text-xs font-medium text-gray-600">Message</label>
+                                                <button type="button" @click="fill($el.closest('form'))" class="text-xs text-brand-600 hover:text-brand-700">
+                                                    Reset to template
+                                                </button>
+                                            </div>
+                                            <textarea name="shoot_email_body" x-model="selected.mail.body" rows="10" maxlength="5000"
+                                                      class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y"></textarea>
+                                            <p class="text-xs text-gray-400 mt-1">Edit freely — this is exactly what is sent. Replies come to you.</p>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <div class="flex gap-3 pt-1">

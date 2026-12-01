@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\PhotoshootScheduledMail;
 use App\Models\ProductRequest;
 use App\Models\User;
+use App\Notifications\ProductRequestItSupportMapping;
+use App\Services\MailConfigurator;
 use App\Services\ProductRequestWorkflow;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
@@ -11,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -85,7 +89,25 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             'photoshoot_scheduled_at' => 'nullable|date',
             'photoshoot_studio'       => 'nullable|string|max:255',
             'photoshoot_notes'        => 'nullable|string|max:2000',
+            // The optional email to the team, written (and edited) in the drawer.
+            'shoot_email_send'        => 'nullable|boolean',
+            'shoot_email_to'          => 'nullable|string|max:500',
+            'shoot_email_cc'          => 'nullable|string|max:500',
+            'shoot_email_subject'     => 'nullable|string|max:255',
+            'shoot_email_body'        => 'nullable|string|max:5000',
         ]);
+
+        // Checked before anything is saved, so a mistyped address does not
+        // leave the shoot booked with the email silently missing.
+        $email = null;
+
+        if ($request->boolean('shoot_email_send')) {
+            $email = $this->validatedEmail($data);
+
+            if ($email instanceof RedirectResponse) {
+                return $email;
+            }
+        }
 
         // A booking with no date is not a booking.
         if (in_array($data['photoshoot_status'], [ProductRequest::SHOOT_SCHEDULED, ProductRequest::SHOOT_IN_PROGRESS], true)
@@ -116,6 +138,27 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             remarks:     $this->changeRemark($wasDate, $productRequest->photoshoot_scheduled_at, $data['photoshoot_studio'] ?? null),
         );
 
+        if ($email) {
+            Mail::send(new PhotoshootScheduledMail(
+                recipients:  $email['to'],
+                copied:      $email['cc'],
+                mailSubject: $email['subject'],
+                body:        $email['body'],
+                senderName:  $user->name,
+                senderEmail: $user->email,
+                reference:   $productRequest->reference,
+            ));
+
+            $this->workflow->log(
+                request:     $productRequest,
+                action:      'photoshoot_emailed',
+                description: 'Emailed ' . implode(', ', $email['to'])
+                    . ($email['cc'] ? ' (cc ' . implode(', ', $email['cc']) . ')' : '') . ' about the photoshoot',
+                actor:       $user,
+                remarks:     $email['subject'],
+            );
+        }
+
         // Keep the request's own stage in step, but only inside the photoshoot
         // band — a request sitting at QA has moved past this and must not be
         // dragged back by a calendar tidy-up.
@@ -123,7 +166,51 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
 
         return back()->with('success', "Photoshoot for {$productRequest->reference} is now "
             . strtolower(ProductRequest::SHOOT_STATUSES[$data['photoshoot_status']]) . '.'
+            . ($email ? ' Email sent to ' . implode(', ', $email['to']) . '.' : '')
             . ($moved ? " The request moved to {$productRequest->fresh()->statusLabel()}." : ''));
+    }
+
+    /**
+     * The email's recipients and text, or the redirect that says what is wrong.
+     *
+     * @return array{to: list<string>, cc: list<string>, subject: string, body: string}|RedirectResponse
+     */
+    private function validatedEmail(array $data): array|RedirectResponse
+    {
+        $fail = fn (string $field, string $message) => back()->withInput()->withErrors([$field => $message]);
+
+        $to = ProductRequestItSupportMapping::addresses($data['shoot_email_to'] ?? null);
+
+        if (!$to) {
+            return $fail('shoot_email_to', 'Enter at least one valid email address to send to. Several can be separated by commas.');
+        }
+
+        $cc = [];
+
+        if (filled($data['shoot_email_cc'] ?? null)) {
+            $cc = ProductRequestItSupportMapping::addresses($data['shoot_email_cc']);
+
+            if ($cc === null) {
+                return $fail('shoot_email_cc', 'One of the CC addresses is not a valid email address.');
+            }
+        }
+
+        if (blank($data['shoot_email_subject'] ?? null) || blank($data['shoot_email_body'] ?? null)) {
+            return $fail('shoot_email_body', 'The email needs a subject and a message.');
+        }
+
+        // With the log mailer the email would only land in a log file while the
+        // page said it had gone.
+        if (!MailConfigurator::effective()['sending']) {
+            return $fail('shoot_email_to', 'Email is not set up on this server, so nothing was sent. An admin can turn it on in Settings → Mail.');
+        }
+
+        return [
+            'to'      => $to,
+            'cc'      => array_values(array_diff($cc, $to)),   // never in both lists
+            'subject' => $data['shoot_email_subject'],
+            'body'    => $data['shoot_email_body'],
+        ];
     }
 
     /** Only the coordinator books shoots; everyone else is reading the calendar. */
