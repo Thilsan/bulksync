@@ -184,4 +184,20 @@ class PhotoshootEmailTest extends TestCase
 
         $this->actingAs($other)->put(route('product-requests.photoshoot-room.email-settings'), [])->assertForbidden();
     }
+
+    public function test_the_two_default_cc_addresses_apply_to_every_category(): void
+    {
+        $migration = require base_path('database/migrations/2026_12_01_100000_cc_default_photoshoot_email_recipients.php');
+
+        // Someone already saved a CC: it is kept, and nothing is added twice.
+        \App\Support\PhotoshootEmailSettings::save(['categories' => ['*' => ['cc' => 'ghassen.aribi@bluesalon.com, keep@example.test']]]);
+        $migration->up();
+        $migration->up();
+
+        foreach (['Lingerie', 'Home', 'Beauty'] as $category) {
+            $cc = \App\Support\PhotoshootEmailSettings::forCategory($category)['cc'];
+
+            $this->assertSame('ghassen.aribi@bluesalon.com, keep@example.test, ahamed.ismalebbe@abuissa.com', $cc);
+        }
+    }
 }
