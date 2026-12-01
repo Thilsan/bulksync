@@ -391,8 +391,9 @@
                                 <div>
                                     <label class="block text-xs font-medium text-gray-600 mb-1.5">Date &amp; time</label>
                                     <input type="datetime-local" name="photoshoot_scheduled_at" :value="selected.at"
+                                           @change="if (selected.status === 'pending' && $el.value) pick($el.form, 'scheduled')"
                                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                                    <p class="text-xs text-gray-400 mt-1">Needed before a shoot can be scheduled or in progress.</p>
+                                    <p class="text-xs text-gray-400 mt-1">Needed before a shoot can be scheduled or in progress. Adding a date to a pending shoot schedules it.</p>
                                 </div>
 
                                 <div>

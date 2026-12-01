@@ -134,6 +134,12 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             }
         }
 
+        // A pending shoot that has been given a date is booked: nobody should
+        // have to also remember to flip the status.
+        if ($data['photoshoot_status'] === ProductRequest::SHOOT_PENDING && filled($data['photoshoot_scheduled_at'] ?? null)) {
+            $data['photoshoot_status'] = ProductRequest::SHOOT_SCHEDULED;
+        }
+
         // A booking with no date is not a booking.
         if (in_array($data['photoshoot_status'], [ProductRequest::SHOOT_SCHEDULED, ProductRequest::SHOOT_IN_PROGRESS], true)
             && blank($data['photoshoot_scheduled_at'] ?? null)) {

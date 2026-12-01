@@ -200,4 +200,18 @@ class PhotoshootEmailTest extends TestCase
             $this->assertSame('ghassen.aribi@bluesalon.com, keep@example.test, ahamed.ismalebbe@abuissa.com', $cc);
         }
     }
+
+    public function test_a_date_on_a_pending_shoot_schedules_it(): void
+    {
+        $this->save(['photoshoot_status' => ProductRequest::SHOOT_PENDING])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame(ProductRequest::SHOOT_SCHEDULED, $this->shoot->refresh()->photoshoot_status);
+    }
+
+    public function test_a_pending_shoot_without_a_date_stays_pending(): void
+    {
+        $this->save(['photoshoot_status' => ProductRequest::SHOOT_PENDING, 'photoshoot_scheduled_at' => ''])->assertRedirect();
+
+        $this->assertSame(ProductRequest::SHOOT_PENDING, $this->shoot->refresh()->photoshoot_status);
+    }
 }
