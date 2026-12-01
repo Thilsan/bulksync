@@ -77,7 +77,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
         return view('photo-uploads.index', [
             // The newest few, so a folder just sent shows up beneath the form.
             // Everything else, with filters, is on the All Uploads page.
-            'uploads'    => PhotoUpload::query()->with('user:id,name')->withEditStatus()
+            'uploads'    => PhotoUpload::query()->with(['user:id,name', 'liveStatusUser:id,name'])->withEditStatus()
                 ->latest()->limit(self::RECENT)->get(),
             'total'      => PhotoUpload::count(),
             'categories' => ProductRequest::CATEGORIES,
@@ -99,13 +99,14 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'category'    => ['nullable', Rule::in(ProductRequest::CATEGORIES)],
             'status'      => ['nullable', Rule::in([PhotoUpload::UPLOADING, PhotoUpload::COMPLETED, PhotoUpload::INCOMPLETE])],
             'edit_status' => ['nullable', Rule::in(array_keys(PhotoUpload::EDIT_STATUSES))],
+            'live_status' => ['nullable', Rule::in([...array_keys(PhotoUpload::LIVE_STATUSES), 'none'])],
             'user'        => ['nullable', 'integer'],
             'from'        => ['nullable', 'date_format:Y-m-d'],
             'to'          => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         $uploads = PhotoUpload::query()
-            ->with('user:id,name')
+            ->with(['user:id,name', 'liveStatusUser:id,name'])
             ->withEditStatus()
             ->when($filters['q'] ?? null, fn ($q, $term) => $q->where(fn ($w) => $w
                 ->where('folder_name', 'like', "%{$term}%")
@@ -114,6 +115,9 @@ class PhotoUploadController extends Controller implements HasMiddleware
             ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('category', $category))
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when($filters['edit_status'] ?? null, fn ($q, $status) => $q->whereEditStatus($status))
+            ->when($filters['live_status'] ?? null, fn ($q, $status) => $status === 'none'
+                ? $q->whereNull('live_status')
+                : $q->where('live_status', $status))
             ->when($filters['user'] ?? null, fn ($q, $id) => $q->where('user_id', $id))
             ->when($filters['from'] ?? null, fn ($q, $from) => $q->whereDate('shoot_date', '>=', $from))
             ->when($filters['to'] ?? null, fn ($q, $to) => $q->whereDate('shoot_date', '<=', $to))
@@ -292,7 +296,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
 
     public function show(PhotoUpload $upload): View
     {
-        $upload->load('user:id,name')->loadMissing(['editSessions' => fn ($q) => $q
+        $upload->load(['user:id,name', 'liveStatusUser:id,name'])->loadMissing(['editSessions' => fn ($q) => $q
             ->with('user:id,name')
             ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
         ]);
@@ -322,17 +326,52 @@ class PhotoUploadController extends Controller implements HasMiddleware
             ->sort(fn ($a, $b) => [$a->name === '', strnatcasecmp($a->name, $b->name)] <=> [$b->name === '', 0])
             ->values();
 
-        $disk = Storage::disk(PhotoUpload::DISK);
+        // Not built until the bucket is set up: the page still shows the shoot without it.
+        $disk = self::configured() ? Storage::disk(PhotoUpload::DISK) : null;
 
         return view('photo-uploads.show', [
             'upload'     => $upload,
             'editable'   => $folders->sum('editable'),
             'folders'    => $folders,
             // Signing is local maths — no request to the bucket per row.
-            'linkFor'    => fn (PhotoUploadFile $f) => self::configured() && $f->status === PhotoUploadFile::UPLOADED
+            'linkFor'    => fn (PhotoUploadFile $f) => $disk && $f->status === PhotoUploadFile::UPLOADED
                 ? $disk->temporaryUrl($f->object_key, now()->addMinutes(30))
                 : null,
         ]);
+    }
+
+    /** Set by hand after the edit: is the shoot's product actually live on the store? */
+    public function liveStatus(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): JsonResponse|RedirectResponse
+    {
+        abort_unless($user->hasFeature('photo_editor'), 403, 'Only the Photo Editor team can set the live status.');
+
+        $data = $request->validate([
+            'live_status' => ['nullable', Rule::in(array_keys(PhotoUpload::LIVE_STATUSES))],
+        ]);
+
+        $status = $data['live_status'] ?? null;
+
+        if ($status !== null && !$upload->liveStatusOpen()) {
+            $message = 'The live status can be set once the edit is completed.';
+
+            return $request->expectsJson()
+                ? response()->json(['message' => $message], 422)
+                : back()->with('error', $message);
+        }
+
+        $upload->update([
+            'live_status'    => $status,
+            'live_status_by' => $status ? $user->id : null,
+            'live_status_at' => $status ? now() : null,
+        ]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['live_status' => $upload->live_status]);
+        }
+
+        return back()->with('success', $status
+            ? "{$upload->brand} · {$upload->folder_name} marked " . PhotoUpload::LIVE_STATUSES[$status][0] . '.'
+            : "Live status cleared for {$upload->brand} · {$upload->folder_name}.");
     }
 
     private function authorizeOwner(PhotoUpload $upload, User $user): void

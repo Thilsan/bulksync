@@ -54,14 +54,16 @@ class PhotoUpload extends Model
     protected $fillable = [
         'user_id', 'shoot_date', 'category', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
+        'live_status', 'live_status_by', 'live_status_at',
     ];
 
     protected function casts(): array
     {
         return [
             'shoot_date'  => 'date',
-            'verified_at' => 'datetime',
-            'folders'     => 'array',
+            'verified_at'    => 'datetime',
+            'folders'        => 'array',
+            'live_status_at' => 'datetime',
         ];
     }
 
@@ -73,6 +75,38 @@ class PhotoUpload extends Model
     public function files(): HasMany
     {
         return $this->hasMany(PhotoUploadFile::class);
+    }
+
+    // ── Live on the store ────────────────────────────────────────────────────
+
+    public const LIVE_ONGOING   = 'ongoing';
+    public const LIVE_LIVE      = 'live';
+    public const LIVE_PARTIAL   = 'partially_live';
+    public const LIVE_UNMAPPED  = 'not_mapped';
+    public const LIVE_WRONG     = 'wrong_push';
+
+    /** Label and colour for each live status, set by hand once the edit is done. */
+    public const LIVE_STATUSES = [
+        self::LIVE_ONGOING  => ['Ongoing',        'bg-indigo-50 text-indigo-700 ring-indigo-200'],
+        self::LIVE_LIVE     => ['Live',           'bg-emerald-600 text-white ring-emerald-600'],
+        self::LIVE_PARTIAL  => ['Partially live', 'bg-amber-50 text-amber-800 ring-amber-300'],
+        self::LIVE_UNMAPPED => ['Not mapped',     'bg-gray-100 text-gray-700 ring-gray-300'],
+        self::LIVE_WRONG    => ['Wrong push',     'bg-red-50 text-red-700 ring-red-200'],
+    ];
+
+    public function liveStatusUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'live_status_by');
+    }
+
+    /**
+     * Live status is for after the edit: before that there is nothing on the
+     * store to check. One already set stays changeable whatever the edit does.
+     */
+    public function liveStatusOpen(): bool
+    {
+        return $this->live_status !== null
+            || in_array($this->editStatus(), [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY], true);
     }
 
     // ── Editing ──────────────────────────────────────────────────────────────

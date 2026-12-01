@@ -774,9 +774,13 @@
                         'icon'  => 'upload',
                         'on'    => request()->routeIs('photo-uploads.*'),
                         'show'  => \App\Http\Controllers\PhotoUploadController::canView($u),
-                        'children' => [
+                        'children' => array_values(array_filter([
+                            // Only the photographer sends shoots.
+                            $u->hasFeature('photo_upload')
+                                ? ['label' => 'New Upload', 'url' => route('photo-uploads.index'), 'on' => request()->routeIs('photo-uploads.index')]
+                                : null,
                             ['label' => 'All Uploads', 'url' => route('photo-uploads.history'), 'on' => request()->routeIs('photo-uploads.history')],
-                        ],
+                        ])),
                     ],
                     ['label' => 'Image Audit', 'url' => route('image-audit.index'), 'icon' => 'photo', 'on' => request()->routeIs('image-audit.*'), 'show' => $u->hasFeature('image_audit')],
                     [

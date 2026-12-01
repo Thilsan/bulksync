@@ -58,6 +58,14 @@
                 @endforeach
             </select>
 
+            <select name="live_status" onchange="this.form.submit()" class="{{ $field }} {{ $tone('live_status') }}">
+                <option value="">Any live status</option>
+                @foreach (\App\Models\PhotoUpload::LIVE_STATUSES as $key => [$label])
+                    <option value="{{ $key }}" @selected(($filters['live_status'] ?? '') === $key)>{{ $label }}</option>
+                @endforeach
+                <option value="none" @selected(($filters['live_status'] ?? '') === 'none')>Not set</option>
+            </select>
+
             <select name="status" onchange="this.form.submit()" class="{{ $field }} {{ $tone('status') }}">
                 <option value="">Any upload status</option>
                 @foreach ([\App\Models\PhotoUpload::COMPLETED => 'Complete', \App\Models\PhotoUpload::INCOMPLETE => 'Incomplete', \App\Models\PhotoUpload::UPLOADING => 'Uploading'] as $key => $label)

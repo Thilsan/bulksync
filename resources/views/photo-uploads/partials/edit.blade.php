@@ -75,7 +75,7 @@
         @if ($restart)
             @if ($canStart)
                 <a href="{{ $editUrl }}"
-                   class="inline-flex items-center gap-1 rounded-lg {{ $folder ? 'border border-brand-300 bg-white text-brand-700 hover:bg-brand-50' : 'bg-brand-600 text-white hover:bg-brand-700' }} px-2.5 py-1 text-xs font-semibold">
+                   class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg {{ $folder ? 'border border-brand-300 bg-white text-brand-700 hover:bg-brand-50' : ($compact ? 'border border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100' : 'bg-brand-600 text-white hover:bg-brand-700') }} px-2.5 py-1 text-xs font-semibold">
                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
                     {{ $status === PhotoUpload::EDIT_FAILED ? 'Edit again' : $startLabel }}
                 </a>

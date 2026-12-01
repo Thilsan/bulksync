@@ -70,6 +70,10 @@
             </div>
             @include('photo-uploads.partials.edit', ['upload' => $upload])
         </div>
+        <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-gray-100 pt-4">
+            <span class="text-xs font-semibold uppercase tracking-wide text-gray-400">Live status</span>
+            @include('photo-uploads.partials.live', ['upload' => $upload])
+        </div>
         @php $shared = $upload->sharedEditSession(); @endphp
         @if ($shared?->error_message && $upload->editStatus() === \App\Models\PhotoUpload::EDIT_FAILED)
             <p class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{{ $shared->error_message }}</p>

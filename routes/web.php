@@ -223,6 +223,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/photo-uploads/{upload}',         [PhotoUploadController::class, 'show'])->name('photo-uploads.show');
     Route::post('/photo-uploads/{upload}/sign',   [PhotoUploadController::class, 'sign'])->name('photo-uploads.sign');
     Route::post('/photo-uploads/{upload}/verify', [PhotoUploadController::class, 'verify'])->name('photo-uploads.verify');
+    Route::patch('/photo-uploads/{upload}/live-status', [PhotoUploadController::class, 'liveStatus'])->name('photo-uploads.live-status');
 
     // Settings
     Route::get('/settings',                [SettingsController::class, 'index'])->name('settings.index');

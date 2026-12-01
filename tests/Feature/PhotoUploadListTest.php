@@ -165,6 +165,18 @@ class PhotoUploadListTest extends TestCase
         $this->actingAs($this->user('Nobody'))->get(route('photo-uploads.history'))->assertForbidden();
     }
 
+    public function test_the_sidebar_offers_new_upload_to_the_photographer_only(): void
+    {
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
+            ->assertSee('All Uploads')
+            ->assertSee(route('photo-uploads.index'), false)
+            ->assertSee('New Upload');
+
+        $this->actingAs($this->user('Editor', ['perm_photo_editor' => true]))->get(route('photo-uploads.history'))
+            ->assertSee('All Uploads')
+            ->assertDontSee('New Upload');
+    }
+
     public function test_the_list_shows_qty_and_a_dash_for_older_shoots_without_one(): void
     {
         $this->shoot(['quantity' => 1250]);
@@ -182,5 +194,72 @@ class PhotoUploadListTest extends TestCase
         $this->actingAs($this->photographer)
             ->get(route('photo-uploads.history', ['edit_status' => 'nonsense']))
             ->assertSessionHasErrors('edit_status');
+    }
+    // ── Live status ──────────────────────────────────────────────────────────
+
+    public function test_an_editor_sets_the_live_status_once_the_edit_is_completed(): void
+    {
+        $editor = $this->user('Editor', ['perm_photo_editor' => true]);
+        $done   = $this->shoot();
+        $this->editRun($done, ['status' => 'completed', 'edited_files' => 3]);
+
+        $this->actingAs($editor)->get(route('photo-uploads.history'))
+            ->assertSee('Live status')
+            ->assertSee('Set live status…')
+            ->assertSee(route('photo-uploads.live-status', $done), false);
+
+        $this->actingAs($editor)->from(route('photo-uploads.history'))
+            ->patch(route('photo-uploads.live-status', $done), ['live_status' => PhotoUpload::LIVE_PARTIAL])
+            ->assertRedirect(route('photo-uploads.history'));
+
+        $done->refresh();
+        $this->assertSame(PhotoUpload::LIVE_PARTIAL, $done->live_status);
+        $this->assertSame($editor->id, $done->live_status_by);
+        $this->assertNotNull($done->live_status_at);
+
+        $this->actingAs($editor)->get(route('photo-uploads.show', $done))
+            ->assertSee('<option value="partially_live" selected', false)
+            ->assertSeeInOrder(['by', 'Editor', $done->live_status_at->format('d M, H:i')]);
+
+        $this->actingAs($editor)->get(route('photo-uploads.history'))
+            ->assertSeeInOrder(['Partially live', 'by', 'Editor']);
+
+        // Cleared again.
+        $this->actingAs($editor)->patch(route('photo-uploads.live-status', $done), ['live_status' => '']);
+        $this->assertNull($done->fresh()->live_status);
+        $this->assertNull($done->fresh()->live_status_by);
+    }
+
+    public function test_the_live_status_waits_for_the_edit_and_for_the_editor_team(): void
+    {
+        $editor = $this->user('Editor', ['perm_photo_editor' => true]);
+        $fresh  = $this->shoot();
+
+        $this->actingAs($editor)->patch(route('photo-uploads.live-status', $fresh), ['live_status' => PhotoUpload::LIVE_LIVE])
+            ->assertSessionHas('error');
+        $this->assertNull($fresh->fresh()->live_status);
+
+        $this->editRun($fresh, ['status' => 'completed', 'pushed_files' => 3]);
+
+        // The photographer sees it but does not set it.
+        $this->actingAs($this->photographer)->patch(route('photo-uploads.live-status', $fresh), ['live_status' => PhotoUpload::LIVE_LIVE])
+            ->assertForbidden();
+        $this->actingAs($editor)->patch(route('photo-uploads.live-status', $fresh), ['live_status' => 'nonsense'])
+            ->assertSessionHasErrors('live_status');
+
+        $this->actingAs($editor)->patch(route('photo-uploads.live-status', $fresh), ['live_status' => PhotoUpload::LIVE_LIVE]);
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
+            ->assertSee('Live')
+            ->assertDontSee('Set live status…');
+    }
+
+    public function test_all_uploads_filters_by_live_status(): void
+    {
+        $this->shoot(['live_status' => PhotoUpload::LIVE_WRONG]);     // Folder 1
+        $this->shoot(['live_status' => PhotoUpload::LIVE_LIVE]);      // Folder 2
+        $this->shoot();                                               // Folder 3
+
+        $this->assertSame(['Folder 1'], $this->folders(['live_status' => PhotoUpload::LIVE_WRONG]));
+        $this->assertSame(['Folder 3'], $this->folders(['live_status' => 'none']));
     }
 }
