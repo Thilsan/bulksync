@@ -227,6 +227,61 @@ class AiContentController extends Controller
             ->with('success', 'Arabic translation started.');
     }
 
+    /**
+     * Save the review form as a draft — edits, alt text and picked tags — without
+     * pushing anything, so a half-reviewed session survives a refresh.
+     */
+    public function save(Request $request, AiContentSession $aiContentSession)
+    {
+        abort_if($aiContentSession->user_id !== auth()->id(), 403);
+
+        $items = $aiContentSession->items()->with('images')->get();
+
+        foreach ($items as $item) {
+            $id = $item->id;
+
+            $update = [];
+            foreach ([
+                'ai_description' => 'description', 'ai_meta_title' => 'meta_title',
+                'ai_meta_description' => 'meta_description', 'ai_description_ar' => 'description_ar',
+                'ai_meta_title_ar' => 'meta_title_ar', 'ai_meta_description_ar' => 'meta_description_ar',
+                'ai_title' => 'title',
+            ] as $column => $key) {
+                if ($request->has("{$key}.{$id}")) {
+                    $update[$column] = $request->input("{$key}.{$id}");
+                }
+            }
+
+            if ($request->has("selected_tags.{$id}")) {
+                $tags = array_values(array_filter((array) $request->input("selected_tags.{$id}", [])));
+                $update['ai_new_tags'] = empty($tags) ? null : [
+                    'category' => (string) $request->input("tag_category.{$id}", ''),
+                    'type'     => (string) $request->input("tag_type.{$id}", ''),
+                    'tags'     => $tags,
+                ];
+            }
+
+            if ($update) {
+                $item->update($update);
+            }
+
+            foreach ($item->images as $image) {
+                $imageUpdate = [];
+                if ($request->has("image_alt.{$image->id}")) {
+                    $imageUpdate['ai_alt_text'] = $request->input("image_alt.{$image->id}");
+                }
+                if ($request->has("image_alt_ar.{$image->id}")) {
+                    $imageUpdate['ai_alt_text_ar'] = $request->input("image_alt_ar.{$image->id}");
+                }
+                if ($imageUpdate) {
+                    $image->update($imageUpdate);
+                }
+            }
+        }
+
+        return $this->respond($request, 'success', 'Progress saved.');
+    }
+
     public function push(Request $request, AiContentSession $aiContentSession)
     {
         abort_if($aiContentSession->user_id !== auth()->id(), 403);
@@ -280,6 +335,12 @@ class AiContentController extends Controller
             $tags = array_values(array_filter((array) $request->input("selected_tags.{$itemId}", [])));
             if (!empty($tags)) {
                 $selectedTags[$item->id] = $tags;
+                // Remember the pick so the page shows it again after a reload
+                $item->update(['ai_new_tags' => [
+                    'category' => (string) $request->input("tag_category.{$itemId}", ''),
+                    'type'     => (string) $request->input("tag_type.{$itemId}", ''),
+                    'tags'     => $tags,
+                ]]);
             }
         }
 

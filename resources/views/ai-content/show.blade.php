@@ -201,6 +201,11 @@
                                 class="w-4 h-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500">
                             Select All
                         </label>
+                        <button type="submit" formaction="{{ route('ai-content.save', $aiContentSession) }}"
+                            :disabled="submitting"
+                            class="inline-flex items-center gap-2 whitespace-nowrap bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 text-sm font-medium px-5 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span x-text="savedAt ? 'Saved ' + savedAt : 'Save progress'"></span>
+                        </button>
                         <button type="submit" formaction="{{ route('ai-content.translate', $aiContentSession) }}"
                             :disabled="submitting"
                             class="inline-flex items-center gap-2 whitespace-nowrap bg-white border border-brand-600 text-brand-700 hover:bg-brand-50 text-sm font-medium px-5 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
@@ -562,8 +567,13 @@
                 </div>
 
                 {{-- Bottom action bar --}}
-                <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end">
-                    <button type="submit"
+                <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+                    <button type="submit" formaction="{{ route('ai-content.save', $aiContentSession) }}"
+                            :disabled="submitting"
+                            class="inline-flex items-center gap-2 whitespace-nowrap bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 text-sm font-medium px-5 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span x-text="savedAt ? 'Saved ' + savedAt : 'Save progress'"></span>
+                        </button>
+                        <button type="submit"
                         :disabled="submitting"
                             class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium px-5 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -634,6 +644,7 @@ function aiContentShow(sessionId, initialStatus, tagTaxonomy, initialProgress = 
         itemsLoaded: false,
         submitting: false,
         submittingLabel: '',
+        savedAt: '',
 
         init() {
             if (['pending', 'processing', 'translating', 'pushing', 'rechecking'].includes(this.status)) {
@@ -686,9 +697,9 @@ function aiContentShow(sessionId, initialStatus, tagTaxonomy, initialProgress = 
                 ...i,
                 confirmed: i.is_confirmed,
                 overwrite_title: false,
-                tag_category: '',
-                tag_type: '',
-                selected_tags: [],
+                tag_category: i.ai_new_tags?.category || '',
+                tag_type: i.ai_new_tags?.type || '',
+                selected_tags: i.ai_new_tags?.tags || (Array.isArray(i.ai_new_tags) ? i.ai_new_tags : []),
             }));
         },
 
@@ -707,9 +718,10 @@ function aiContentShow(sessionId, initialStatus, tagTaxonomy, initialProgress = 
             const target    = event.submitter?.getAttribute('formaction') || form.getAttribute('action');
             const path      = new URL(target, window.location.href).pathname;
             const translate = path.endsWith('/translate');
+            const save      = path.endsWith('/save');
             const count     = this.items.filter(i => i.confirmed && (i.status === 'done' || i.status === 'pushed')).length;
 
-            this.submittingLabel = translate
+            this.submittingLabel = save ? 'Saving progress…' : translate
                 ? 'Starting Arabic translation…'
                 : `Sending ${count} product(s) to Shopify…`;
             this.submitting = true;
@@ -732,6 +744,8 @@ function aiContentShow(sessionId, initialStatus, tagTaxonomy, initialProgress = 
                 meta_description_ar: ids(i => i.ai_meta_description_ar),
                 overwrite_title:     ids(i => !!i.overwrite_title),
                 selected_tags:       ids(i => i.selected_tags),
+                tag_category:        ids(i => i.tag_category),
+                tag_type:            ids(i => i.tag_type),
                 image_alt:           images('ai_alt_text'),
                 image_alt_ar:        images('ai_alt_text_ar'),
             };
@@ -756,6 +770,12 @@ function aiContentShow(sessionId, initialStatus, tagTaxonomy, initialProgress = 
                         + (res.redirected ? ' after being redirected' : '')
                         + (body.message ? ` — ${body.message}` : '')
                     );
+                }
+
+                if (save) {
+                    this.submitting = false;
+                    this.savedAt    = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                    return;
                 }
 
                 window.location.reload();
