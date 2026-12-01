@@ -62,50 +62,108 @@
                         — RAW, HEIC and PSD files need exporting to JPG first.
                     @endif
                 </p>
+                @if ($upload->hasFolders())
+                    <p class="mt-1 text-xs text-gray-500">
+                        Edit each folder on its own below (for example mannequin and non-mannequin shots with different settings), or all of them together here.
+                    </p>
+                @endif
             </div>
             @include('photo-uploads.partials.edit', ['upload' => $upload])
         </div>
-        @if ($upload->latestEditSession?->error_message && $upload->editStatus() === \App\Models\PhotoUpload::EDIT_FAILED)
-            <p class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{{ $upload->latestEditSession->error_message }}</p>
+        @php $shared = $upload->sharedEditSession(); @endphp
+        @if ($shared?->error_message && $upload->editStatus() === \App\Models\PhotoUpload::EDIT_FAILED)
+            <p class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{{ $shared->error_message }}</p>
         @endif
     </div>
 
-    <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
-        <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-100 text-sm">
-            <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
-                <tr>
-                    <th class="px-5 py-2.5">File</th>
-                    <th class="px-5 py-2.5 text-right">Size</th>
-                    <th class="px-5 py-2.5">Status</th>
-                    <th class="px-5 py-2.5"></th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100">
-                @foreach ($files as $file)
-                <tr>
-                    <td class="px-5 py-2 font-mono text-xs text-gray-700">{{ $file->relative_path }}</td>
-                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-gray-500">{{ \Illuminate\Support\Number::fileSize($file->size, 1) }}</td>
-                    <td class="px-5 py-2">
-                        @if ($file->status === \App\Models\PhotoUploadFile::UPLOADED)
-                            <span class="text-xs font-medium text-green-700">In bucket</span>
-                        @else
-                            <span class="text-xs font-medium text-amber-700">Missing</span>
-                        @endif
-                    </td>
-                    <td class="px-5 py-2 text-right">
-                        @if ($url = $linkFor($file))
-                            <a href="{{ $url }}" target="_blank" rel="noopener" class="text-xs font-medium text-brand-600 hover:underline">Open</a>
-                        @endif
-                    </td>
-                </tr>
-                @endforeach
-            </tbody>
-        </table>
-        </div>
-        @if ($files->hasPages())
-            <div class="border-t border-gray-100 px-5 py-3">{{ $files->links() }}</div>
+    {{-- ── Folders, as the photographer laid them out ──────────────────── --}}
+    @php $several = $folders->count() > 1; @endphp
+    <div id="folders" class="space-y-3">
+        @if ($several)
+            <h2 class="text-sm font-semibold text-gray-900">{{ $folders->count() }} folders</h2>
         @endif
+
+        @foreach ($folders as $folder)
+        @php
+            $top = $folder->name === '';
+            // Inside the folder: the path below it, so "Mannequin/SKU1/a.jpg" lists as "SKU1/a.jpg".
+            $inside = fn ($f) => $top ? $f->relative_path : substr(str_replace('\\', '/', $f->relative_path), strlen($folder->name) + 1);
+            $dirOf  = fn ($path) => str_contains($path, '/') ? substr($path, 0, strrpos($path, '/')) : '';
+            $perDir = $folder->files->countBy(fn ($f) => $dirOf($inside($f)));
+        @endphp
+        <div class="overflow-hidden rounded-xl border {{ $folder->missing ? 'border-amber-200' : 'border-gray-200' }} bg-white"
+             x-data="{ open: {{ !$several || $folder->missing ? 'true' : 'false' }} }">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 {{ $several ? 'bg-gray-50' : '' }}">
+                <button type="button" @click="open = !open" class="flex min-w-0 items-center gap-2 text-left">
+                    <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform" :class="open && 'rotate-90'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                    <svg class="h-5 w-5 shrink-0 text-amber-400" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
+                    <span class="truncate font-mono text-sm font-semibold text-gray-800">{{ $top ? ($several ? 'Loose photos (not in a sub-folder)' : $upload->folder_name) : $folder->name }}</span>
+                    <span class="whitespace-nowrap text-xs text-gray-500">
+                        {{ number_format($folder->files->count()) }} {{ Str::plural('photo', $folder->files->count()) }}
+                        · {{ \Illuminate\Support\Number::fileSize($folder->bytes, 1) }}
+                        @if ($folder->missing)
+                            · <span class="font-medium text-amber-700">{{ number_format($folder->missing) }} missing</span>
+                        @endif
+                    </span>
+                </button>
+                {{-- Loose photos come in with the whole shoot; a lone folder is the whole shoot. --}}
+                @if ($several && !$top)
+                    @include('photo-uploads.partials.edit', ['upload' => $upload, 'folder' => $folder])
+                @endif
+            </div>
+
+            <div x-show="open" @if ($several && !$folder->missing) x-cloak @endif class="overflow-x-auto border-t border-gray-100">
+                <table class="min-w-full divide-y divide-gray-100 text-sm">
+                    <thead class="text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        <tr>
+                            <th class="px-5 py-2">File</th>
+                            <th class="px-5 py-2 text-right">Size</th>
+                            <th class="px-5 py-2">Status</th>
+                            <th class="px-5 py-2"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @php $lastDir = null; @endphp
+                        {{-- Loose files first, then each sub-folder together. --}}
+                        @foreach ($folder->files->sortBy(fn ($f) => $dirOf($inside($f)) . "\0" . $inside($f)) as $file)
+                        @php
+                            $path = $inside($file);
+                            $dir  = $dirOf($path);
+                        @endphp
+                        @if ($dir !== '' && $dir !== $lastDir)
+                            <tr class="bg-gray-50/70">
+                                <td colspan="4" class="px-5 py-1.5 font-mono text-xs font-semibold text-gray-600">
+                                    📁 {{ $dir }}
+                                    <span class="font-sans font-normal text-gray-400">· {{ number_format($perDir[$dir] ?? 0) }} photos</span>
+                                </td>
+                            </tr>
+                        @endif
+                        @php $lastDir = $dir; @endphp
+                        <tr>
+                            <td class="px-5 py-2 font-mono text-xs text-gray-700 {{ $dir !== '' ? 'pl-10' : '' }}">{{ $dir !== '' ? substr($path, strlen($dir) + 1) : $path }}</td>
+                            <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-gray-500">{{ \Illuminate\Support\Number::fileSize($file->size, 1) }}</td>
+                            <td class="px-5 py-2">
+                                @if ($file->status === \App\Models\PhotoUploadFile::UPLOADED)
+                                    <span class="text-xs font-medium text-green-700">In bucket</span>
+                                @else
+                                    <span class="text-xs font-medium text-amber-700">Missing</span>
+                                @endif
+                            </td>
+                            <td class="px-5 py-2 text-right">
+                                @if ($url = $linkFor($file))
+                                    <a href="{{ $url }}" target="_blank" rel="noopener" class="text-xs font-medium text-brand-600 hover:underline">Open</a>
+                                @endif
+                            </td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+                @if ($folder->run?->error_message && $folder->status === \App\Models\PhotoUpload::EDIT_FAILED && $several)
+                    <p class="border-t border-gray-100 bg-red-50 px-5 py-2 text-xs text-red-700">{{ $folder->run->error_message }}</p>
+                @endif
+            </div>
+        </div>
+        @endforeach
     </div>
 </div>
 @endsection

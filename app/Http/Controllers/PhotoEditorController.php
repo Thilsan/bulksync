@@ -82,9 +82,16 @@ class PhotoEditorController extends Controller implements HasMiddleware
             ? PhotoUpload::find($request->integer('photo_upload'))
             : null;
 
+        // …or from one folder of it, edited on its own.
+        $photoUploadFolder = $photoUpload && $request->filled('folder')
+            && in_array((string) $request->query('folder'), $photoUpload->folderKeys(), true)
+            ? (string) $request->query('folder')
+            : null;
+
         return view('photo-editor.index', [
             'photoUpload'          => $photoUpload,
-            'photoUploadEditable'  => $photoUpload?->editableCount() ?? 0,
+            'photoUploadFolder'    => $photoUploadFolder,
+            'photoUploadEditable'  => $photoUpload?->editableCount($photoUploadFolder) ?? 0,
 
             'onedriveConfigured'   => !empty($user->onedrive_access_token),
             'photoroomConfigured'  => $this->photoroom->isConfigured(),
@@ -269,6 +276,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
         $validated = $request->validate([
             // A photographer's upload stands in for the folder link.
             'photo_upload_id'  => ['nullable', 'integer', 'exists:photo_uploads,id'],
+            'photo_upload_folder' => ['nullable', 'string', 'max:500'],
             'onedrive_link'    => ['required_without:photo_upload_id', 'nullable', 'string', 'max:2048'],
             'name'             => ['nullable', 'string', 'max:120'],
             'matching_mode'    => ['required', 'in:sku_barcode,style_code'],
@@ -313,9 +321,20 @@ class PhotoEditorController extends Controller implements HasMiddleware
             ? PhotoUpload::find($validated['photo_upload_id'])
             : null;
 
-        if ($upload && $upload->editableCount() === 0) {
+        $folder = $upload && filled($validated['photo_upload_folder'] ?? null)
+            ? (string) $validated['photo_upload_folder']
+            : null;
+
+        if ($folder !== null && !in_array($folder, $upload->folderKeys(), true)) {
             return back()->withInput()->withErrors([
-                'photo_upload_id' => 'That shoot has no photos the editor can open yet (JPG, PNG, WebP or TIFF in the bucket).',
+                'photo_upload_id' => "That shoot has no folder called “{$folder}”.",
+            ]);
+        }
+
+        if ($upload && $upload->editableCount($folder) === 0) {
+            return back()->withInput()->withErrors([
+                'photo_upload_id' => ($folder !== null ? 'That folder has' : 'That shoot has')
+                    . ' no photos the editor can open yet (JPG, PNG, WebP or TIFF in the bucket).',
             ]);
         }
 
@@ -325,10 +344,12 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'name'          => ($validated['name'] ?? null)
                 ?: ($upload
                     ? "{$upload->brand} · {$upload->category} · {$upload->shoot_date->format('d M Y')}"
+                        . ($folder !== null ? " · {$folder}" : '')
                     : 'Edit ' . now()->format('Y-m-d H:i')),
             'onedrive_link'   => $upload ? '' : $validated['onedrive_link'],
             'source'          => $upload ? 'photoshoot' : 'onedrive',
             'photo_upload_id' => $upload?->id,
+            'photo_upload_folder' => $folder,
             'matching_mode' => $validated['matching_mode'],
 
             // Followed by every SKU group unless one is set to differ.

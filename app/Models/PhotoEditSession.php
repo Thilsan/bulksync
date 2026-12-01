@@ -17,7 +17,7 @@ class PhotoEditSession extends Model
         'name',
         'onedrive_link',
         'source',
-        'photo_upload_id',
+        'photo_upload_id', 'photo_upload_folder',
         'matching_mode',
         'edits',
         'status',

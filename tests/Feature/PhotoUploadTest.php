@@ -216,11 +216,15 @@ class PhotoUploadTest extends TestCase
         Storage::disk(PhotoUpload::DISK)->put($first->object_key, str_repeat('x', 1000));
         $upload->verify();
 
+        // The RAW file at the top cannot be edited, so only "Looks" counts as a folder.
+        $this->assertSame(['Looks'], $upload->folders);
+
         $this->get(route('photo-uploads.show', $upload))
             ->assertOk()
             ->assertSee('COLE HAAN')
             ->assertSeeInOrder(['Qty', '12'])
-            ->assertSee('Looks/Look 2/IMG_0002.jpg')
+            // Laid out by folder: "Looks", then "Look 2" inside it, then the photo.
+            ->assertSeeInOrder(['Looks', '📁 Look 2', 'IMG_0002.jpg'])
             ->assertSee("https://bucket.test/{$first->object_key}?get", false)
             ->assertSee('Incomplete');
     }

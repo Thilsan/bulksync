@@ -22,10 +22,16 @@ use Illuminate\Support\Facades\Log;
  * and checked it reached the bucket, so this only copies those rows across.
  * The originals are fetched one at a time when each is edited.
  *
+ * A run can take one sub-folder of the shoot instead of all of it
+ * (session.photo_upload_folder) — mannequin shots in one folder and flat-lays
+ * in another want different settings.
+ *
  * SKUs are read the way the OneDrive scan reads them, so a photographer who
  * lays a shoot out as one sub-folder per SKU gets the same result from either:
- * the first sub-folder's name, otherwise the filename up to the first "_", "-"
- * or ".".
+ * the sub-folder's name, otherwise the filename up to the first "_", "-" or ".".
+ * Folders are counted from the one being edited, and where they nest
+ * ("Mannequin/BRD202SHO00633/…") the one with a number in it is taken over a
+ * plain word like "Mannequin".
  */
 class ScanPhotoUploadJob implements ShouldQueue
 {
@@ -67,14 +73,16 @@ class ScanPhotoUploadJob implements ShouldQueue
                 throw new \RuntimeException('The photoshoot upload this run was started from no longer exists.');
             }
 
-            $total = 0;
+            $total  = 0;
+            $folder = $session->photo_upload_folder;
 
             $upload->files()
                 ->where('status', PhotoUploadFile::UPLOADED)
                 ->orderBy('relative_path')
-                ->chunkById(self::INSERT_CHUNK, function ($files) use ($session, &$total) {
+                ->chunkById(self::INSERT_CHUNK, function ($files) use ($session, $folder, &$total) {
                     $rows = $files
-                        ->filter(fn (PhotoUploadFile $f) => self::isEditable($f->relative_path))
+                        ->filter(fn (PhotoUploadFile $f) => self::isEditable($f->relative_path)
+                            && ($folder === null || PhotoUpload::folderOf($f->relative_path) === $folder))
                         ->map(fn (PhotoUploadFile $f) => $this->row($session, $f))
                         ->values()
                         ->all();
@@ -91,8 +99,8 @@ class ScanPhotoUploadJob implements ShouldQueue
             if ($total === 0) {
                 $session->update([
                     'status'        => 'completed',
-                    'error_message' => 'This upload has no photos the editor can open (JPG, PNG, WebP or TIFF). '
-                        . 'RAW and HEIC files need exporting first.',
+                    'error_message' => ($folder !== null ? "The folder “{$folder}” has" : 'This upload has')
+                        . ' no photos the editor can open (JPG, PNG, WebP or TIFF). RAW and HEIC files need exporting first.',
                 ]);
 
                 return;
@@ -131,7 +139,14 @@ class ScanPhotoUploadJob implements ShouldQueue
         $segments = explode('/', str_replace('\\', '/', $file->relative_path));
         $filename = array_pop($segments);
 
-        $identifier = $segments ? $segments[0] : pathinfo($filename, PATHINFO_FILENAME);
+        // Count folders from the one being edited, not from the top of the shoot.
+        if ($session->photo_upload_folder !== null && $segments) {
+            array_shift($segments);
+        }
+
+        $identifier = collect($segments)->first(fn ($s) => preg_match('/\d/', $s))
+            ?? $segments[0]
+            ?? pathinfo($filename, PATHINFO_FILENAME);
 
         return [
             'photo_edit_session_id' => $session->id,

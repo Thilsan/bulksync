@@ -5,7 +5,6 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -53,7 +52,7 @@ class PhotoUpload extends Model
     public const ABANDONED_AFTER_DAYS = 7;
 
     protected $fillable = [
-        'user_id', 'shoot_date', 'category', 'brand', 'quantity', 'folder_name', 'prefix', 'status',
+        'user_id', 'shoot_date', 'category', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
     ];
 
@@ -62,6 +61,7 @@ class PhotoUpload extends Model
         return [
             'shoot_date'  => 'date',
             'verified_at' => 'datetime',
+            'folders'     => 'array',
         ];
     }
 
@@ -94,45 +94,153 @@ class PhotoUpload extends Model
         self::EDIT_FAILED      => ['Edit failed',        'bg-red-50 text-red-700 ring-red-200'],
     ];
 
+    /**
+     * How far along each status is, for rolling folders up into one status
+     * for the shoot: the shoot is only as far as its least finished folder.
+     * A failed folder sits lowest — it is the one that needs someone.
+     */
+    private const EDIT_RANK = [
+        self::EDIT_FAILED      => 0,
+        self::EDIT_NOT_STARTED => 1,
+        self::EDIT_EDITING     => 2,
+        self::EDIT_COMPLETED   => 3,
+        self::EDIT_PUSHING     => 4,
+        self::EDIT_SHOPIFY     => 5,
+    ];
+
     public function editSessions(): HasMany
     {
         return $this->hasMany(PhotoEditSession::class);
     }
 
+    // ── Folders ──────────────────────────────────────────────────────────────
+
     /**
-     * The run that speaks for this shoot. A shoot can be edited more than once
-     * (a run abandoned, then started again); the newest is the one in play.
+     * The first-level sub-folder a file sits in, inside the folder that was
+     * uploaded: "Mannequin/SKU1/IMG_1.jpg" is in "Mannequin". "" for a photo
+     * loose at the top.
      */
-    public function latestEditSession(): HasOne
+    public static function folderOf(string $relativePath): string
     {
-        return $this->hasOne(PhotoEditSession::class)->latestOfMany();
+        $path = str_replace('\\', '/', $relativePath);
+
+        return str_contains($path, '/') ? (string) strstr($path, '/', true) : '';
     }
 
-    /** Photos in the bucket that the editor can open. RAW and HEIC are not among them. */
-    public function editableCount(): int
+    /**
+     * The folders that hold something the editor can open, in the order a
+     * person would sort them. A folder of only RAW files is left out: it can
+     * never be edited, so it must not hold the shoot back from Shopify Ready.
+     *
+     * @param  iterable<string>  $paths
+     * @return list<string>
+     */
+    public static function foldersFor(iterable $paths): array
+    {
+        $folders = [];
+        foreach ($paths as $path) {
+            if (\App\Jobs\ScanPhotoUploadJob::isEditable($path)) {
+                $folders[self::folderOf($path)] = true;
+            }
+        }
+
+        $folders = array_map('strval', array_keys($folders));    // "2024" would come back an int
+        usort($folders, fn ($a, $b) => [$a === '', strnatcasecmp($a, $b)] <=> [$b === '', 0]);
+
+        return $folders;
+    }
+
+    private ?array $folderKeysMemo = null;
+
+    /** @return list<string> */
+    public function folderKeys(): array
+    {
+        return $this->folderKeysMemo ??= $this->folders ?? self::foldersFor($this->files()->pluck('relative_path'));
+    }
+
+    /** True when the shoot has more than one folder, so each can be edited on its own. */
+    public function hasFolders(): bool
+    {
+        return count(array_filter($this->folderKeys(), fn ($f) => $f !== '')) > 1;
+    }
+
+    /**
+     * The run that speaks for each folder: the newest that edited either that
+     * folder or the whole shoot. A folder edited again after a whole-shoot run
+     * follows its own newer run; loose photos only ever come in with the
+     * whole shoot.
+     *
+     * @return array<string, PhotoEditSession|null>
+     */
+    public function folderRuns(): array
+    {
+        $runs = $this->editSessions->sortByDesc('id');
+        $out  = [];
+
+        foreach ($this->folderKeys() ?: [''] as $folder) {
+            $out[$folder] = $runs->first(fn (PhotoEditSession $run) => $run->photo_upload_folder === null
+                || ($folder !== '' && $run->photo_upload_folder === $folder));
+        }
+
+        return $out;
+    }
+
+    /**
+     * The one run behind every folder — a whole-shoot edit, or the only folder
+     * there is. Null before any edit, and null when folders were edited
+     * separately and are at different runs.
+     */
+    public function sharedEditSession(): ?PhotoEditSession
+    {
+        $ids = collect($this->folderRuns())->map(fn ($run) => $run?->id)->unique();
+
+        return $ids->count() === 1 && $ids->first() !== null
+            ? $this->editSessions->firstWhere('id', $ids->first())
+            : null;
+    }
+
+    /** Photos in the bucket that the editor can open, in one folder or the whole shoot. */
+    public function editableCount(?string $folder = null): int
     {
         return $this->files()
             ->where('status', PhotoUploadFile::UPLOADED)
             ->pluck('relative_path')
-            ->filter(fn ($path) => \App\Jobs\ScanPhotoUploadJob::isEditable($path))
+            ->filter(fn ($path) => \App\Jobs\ScanPhotoUploadJob::isEditable($path)
+                && ($folder === null || self::folderOf($path) === $folder))
             ->count();
     }
 
     /**
-     * How far the edit has got, read from the run itself rather than stored
-     * here — the editor already keeps those counts, and a second copy would
-     * only drift from them.
+     * How far the edit has got, read from the runs themselves rather than
+     * stored here — the editor already keeps those counts, and a second copy
+     * would only drift from them.
      *
      *   no run yet                          → Not edited
      *   reading / set-up / editing          → Editing
      *   every photo finished editing        → Completed
      *   photos on their way to Shopify      → Pushing to Shopify
      *   photos on Shopify, nothing in flight → Shopify Ready
+     *
+     * Edited folder by folder, the shoot is as far as its least finished
+     * folder — except that one folder under way while another waits is
+     * "Editing", not "Not edited".
      */
     public function editStatus(): string
     {
-        $run = $this->latestEditSession;
+        $statuses = array_unique(array_map(fn ($run) => self::statusOfRun($run), array_values($this->folderRuns())));
 
+        if (count($statuses) === 1) {
+            return reset($statuses);
+        }
+
+        usort($statuses, fn ($a, $b) => self::EDIT_RANK[$a] <=> self::EDIT_RANK[$b]);
+
+        return $statuses[0] === self::EDIT_NOT_STARTED ? self::EDIT_EDITING : $statuses[0];
+    }
+
+    /** Where one run has got. */
+    public static function statusOfRun(?PhotoEditSession $run): string
+    {
         if (!$run) {
             return self::EDIT_NOT_STARTED;
         }
@@ -152,37 +260,24 @@ class PhotoUpload extends Model
     }
 
     /**
-     * editStatus() as a query, for filtering a list by it. The same rules in
-     * the same order, so a filter never shows a row whose badge says otherwise
-     * (PhotoUploadListTest checks the two agree).
+     * editStatus() as a filter. Worked out with editStatus() itself rather
+     * than restated in SQL — folder-by-folder roll-up does not translate, and
+     * two versions of the rules would sooner or later disagree with the badge.
+     * Shoots number in the hundreds, not millions, so reading them is cheap.
      */
     public function scopeWhereEditStatus($query, string $status)
     {
-        if ($status === self::EDIT_NOT_STARTED) {
-            return $query->whereDoesntHave('editSessions');
-        }
+        $ids = (clone $query)->withEditStatus()->get()
+            ->filter(fn (self $upload) => $upload->editStatus() === $status)
+            ->modelKeys();
 
-        $pushing = fn ($q) => $q->whereHas('items', fn ($i) => $i->where('status', 'pushing'));
-        $empty   = fn ($q) => $q->where('status', 'completed')->where('total_files', 0);
-
-        return $query->whereHas('latestEditSession', function ($run) use ($status, $pushing, $empty) {
-            match ($status) {
-                self::EDIT_FAILED    => $run->where(fn ($q) => $q->where('status', 'failed')->orWhere($empty)),
-                self::EDIT_PUSHING   => $run->where('status', '!=', 'failed')->whereNot($empty)->where($pushing),
-                self::EDIT_SHOPIFY   => $run->where('status', '!=', 'failed')->whereNot($empty)->whereNot($pushing)
-                    ->where('pushed_files', '>', 0),
-                self::EDIT_COMPLETED => $run->where('status', 'completed')->where('total_files', '>', 0)
-                    ->whereNot($pushing)->where('pushed_files', 0),
-                default              => $run->whereNotIn('status', ['completed', 'failed'])
-                    ->whereNot($pushing)->where('pushed_files', 0),
-            };
-        });
+        return $query->whereKey($ids);
     }
 
     /** Eager-load what editStatus() reads, so a list of shoots is not a query per row. */
     public function scopeWithEditStatus($query)
     {
-        return $query->with(['latestEditSession' => fn ($q) => $q
+        return $query->with(['editSessions' => fn ($q) => $q
             ->with('user:id,name')
             ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
         ]);

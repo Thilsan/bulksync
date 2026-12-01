@@ -142,9 +142,15 @@
                              folder, read from the bucket instead of OneDrive. --}}
                         <div>
                             <input type="hidden" name="photo_upload_id" value="{{ $photoUpload->id }}">
+                            @if ($photoUploadFolder !== null)
+                                <input type="hidden" name="photo_upload_folder" value="{{ $photoUploadFolder }}">
+                            @endif
                             <div class="rounded-lg border border-brand-200 bg-brand-50/60 px-4 py-3">
                                 <p class="text-xs font-semibold uppercase tracking-wide text-brand-700">Photoshoot upload</p>
                                 <p class="mt-1 text-sm font-semibold text-gray-900">{{ $photoUpload->brand }} · {{ $photoUpload->category }}</p>
+                                @if ($photoUploadFolder !== null)
+                                    <p class="mt-0.5 text-sm text-gray-800">Folder: <span class="font-semibold">{{ $photoUploadFolder }}</span> only</p>
+                                @endif
                                 <p class="text-xs text-gray-600">
                                     Shot {{ $photoUpload->shoot_date->format('d M Y') }} · {{ $photoUpload->folder_name }} ·
                                     {{ number_format($photoUploadEditable) }} {{ Str::plural('photo', $photoUploadEditable) }} to edit

@@ -194,6 +194,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
                 'brand'       => $brand,
                 'quantity'    => (int) $data['quantity'],
                 'folder_name' => mb_substr($data['folder_name'], 0, 200),
+                'folders'     => PhotoUpload::foldersFor(array_column($rows, 'relative_path')),
                 'prefix'      => $prefix,
                 'status'      => PhotoUpload::UPLOADING,
                 'file_count'  => count($rows),
@@ -291,20 +292,42 @@ class PhotoUploadController extends Controller implements HasMiddleware
 
     public function show(PhotoUpload $upload): View
     {
-        $files = $upload->files()
-            ->orderByRaw('status = ? desc', [PhotoUploadFile::PENDING])     // missing ones first
-            ->orderBy('relative_path')
-            ->paginate(100);
+        $upload->load('user:id,name')->loadMissing(['editSessions' => fn ($q) => $q
+            ->with('user:id,name')
+            ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
+        ]);
+
+        // Laid out the way the photographer's folder was: one block per
+        // sub-folder (mannequin / no mannequin, or one per SKU), each with
+        // its own edit. A shoot is at most a few thousand rows.
+        $runs    = $upload->folderRuns();
+        $folders = $upload->files()->orderBy('relative_path')->get()
+            ->groupBy(fn (PhotoUploadFile $f) => PhotoUpload::folderOf($f->relative_path))
+            ->map(function ($files, $name) use ($runs) {
+                $name = (string) $name;
+                $run  = $runs[$name] ?? null;
+
+                return (object) [
+                    'name'     => $name,
+                    'files'    => $files,
+                    'bytes'    => $files->sum('size'),
+                    'missing'  => $files->where('status', PhotoUploadFile::PENDING)->count(),
+                    'editable' => $files->filter(fn ($f) => $f->status === PhotoUploadFile::UPLOADED
+                        && \App\Jobs\ScanPhotoUploadJob::isEditable($f->relative_path))->count(),
+                    'run'      => $run,
+                    'status'   => PhotoUpload::statusOfRun($run),
+                ];
+            })
+            // Natural order, loose photos last.
+            ->sort(fn ($a, $b) => [$a->name === '', strnatcasecmp($a->name, $b->name)] <=> [$b->name === '', 0])
+            ->values();
 
         $disk = Storage::disk(PhotoUpload::DISK);
 
         return view('photo-uploads.show', [
-            'upload'     => $upload->load('user:id,name')->loadMissing(['latestEditSession' => fn ($q) => $q
-                ->with('user:id,name')
-                ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
-            ]),
-            'editable'   => $upload->editableCount(),
-            'files'      => $files,
+            'upload'     => $upload,
+            'editable'   => $folders->sum('editable'),
+            'folders'    => $folders,
             // Signing is local maths — no request to the bucket per row.
             'linkFor'    => fn (PhotoUploadFile $f) => self::configured() && $f->status === PhotoUploadFile::UPLOADED
                 ? $disk->temporaryUrl($f->object_key, now()->addMinutes(30))

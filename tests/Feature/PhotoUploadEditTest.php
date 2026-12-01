@@ -290,4 +290,137 @@ class PhotoUploadEditTest extends TestCase
             ->get(route('photo-editor.onedrive-thumb', [$run, $item]))
             ->assertRedirect("https://bucket.test/{$key}?get");
     }
+    // ── Folder by folder ─────────────────────────────────────────────────────
+
+    /** A shoot split the way the photographer splits it: two looks, an SKU folder in each. */
+    private function foldered(): PhotoUpload
+    {
+        $upload = $this->upload([
+            'Mannequin/BRD202SHO00633/0_0.jpg'     => PhotoUploadFile::UPLOADED,
+            'Mannequin/BRD202SHO00633/1_0.jpg'     => PhotoUploadFile::UPLOADED,
+            'Mannequin/BRD202SHO00670/0_0.jpg'     => PhotoUploadFile::UPLOADED,
+            'No mannequin/BRD202SHO00720/0_0.jpg'  => PhotoUploadFile::UPLOADED,
+            'No mannequin/BRD202SHO00720/0_0.CR3'  => PhotoUploadFile::UPLOADED,
+            'RAW only/IMG_1.CR3'                   => PhotoUploadFile::UPLOADED,
+        ]);
+        $upload->update(['folders' => PhotoUpload::foldersFor($upload->files()->pluck('relative_path'))]);
+
+        return $upload->fresh();
+    }
+
+    public function test_folders_are_the_first_level_sub_folders_that_hold_editable_photos(): void
+    {
+        $this->assertSame(['Mannequin', 'No mannequin'], $this->foldered()->folders);
+        $this->assertSame(['Look 2', 'Look 10', ''], PhotoUpload::foldersFor(['Look 10/a.jpg', 'b.jpg', 'Look 2/c.png', 'Look 3/d.nef']));
+        $this->assertSame(['2024'], PhotoUpload::foldersFor(['2024/a.jpg']));
+    }
+
+    public function test_the_shoot_page_lays_the_photos_out_by_folder_with_an_edit_for_each(): void
+    {
+        $upload = $this->foldered();
+
+        $this->actingAs($this->editor())->get(route('photo-uploads.show', $upload))
+            ->assertOk()
+            ->assertSee('3 folders')
+            ->assertSeeInOrder(['Mannequin', '📁 BRD202SHO00633', '0_0.jpg', '1_0.jpg', '📁 BRD202SHO00670', 'No mannequin', '📁 BRD202SHO00720', 'RAW only'])
+            ->assertSee('Edit all folders together')
+            ->assertSee(e(route('photo-editor.index', ['photo_upload' => $upload->id, 'folder' => 'Mannequin'])), false)
+            ->assertSee(e(route('photo-editor.index', ['photo_upload' => $upload->id, 'folder' => 'No mannequin'])), false)
+            // Nothing in it the editor can open, so no button.
+            ->assertDontSee(e(route('photo-editor.index', ['photo_upload' => $upload->id, 'folder' => 'RAW only'])), false);
+    }
+
+    public function test_one_folder_opens_in_the_editor_on_its_own(): void
+    {
+        $upload = $this->foldered();
+
+        $this->actingAs($this->editor())
+            ->get(route('photo-editor.index', ['photo_upload' => $upload->id, 'folder' => 'Mannequin']))
+            ->assertOk()
+            ->assertSee('Folder: <span class="font-semibold">Mannequin</span> only', false)
+            ->assertSee('name="photo_upload_folder" value="Mannequin"', false)
+            ->assertSee('3 photos to edit');
+    }
+
+    public function test_starting_a_folder_edit_records_the_folder_and_refuses_one_that_is_not_there(): void
+    {
+        Queue::fake();
+        $upload = $this->foldered();
+        $editor = $this->editor();
+
+        $this->actingAs($editor)
+            ->post(route('photo-editor.store'), ['photo_upload_id' => $upload->id, 'photo_upload_folder' => 'No mannequin', 'matching_mode' => 'sku_barcode'])
+            ->assertRedirect();
+
+        $run = PhotoEditSession::sole();
+        $this->assertSame('No mannequin', $run->photo_upload_folder);
+        $this->assertSame("COLE HAAN · Men's Fashion · 28 Nov 2026 · No mannequin", $run->name);
+
+        foreach (['Elsewhere', 'RAW only'] as $folder) {
+            $this->actingAs($editor)
+                ->from(route('photo-editor.index', ['photo_upload' => $upload->id]))
+                ->post(route('photo-editor.store'), ['photo_upload_id' => $upload->id, 'photo_upload_folder' => $folder, 'matching_mode' => 'sku_barcode'])
+                ->assertSessionHasErrors('photo_upload_id');
+        }
+        $this->assertSame(1, PhotoEditSession::count());
+    }
+
+    public function test_a_folder_scan_takes_only_that_folder_and_reads_the_sku_from_below_it(): void
+    {
+        $upload = $this->foldered();
+        $run = $this->editRun($upload, $this->editor(), [
+            'photo_upload_folder' => 'Mannequin', 'status' => 'processing', 'scan_status' => 'pending', 'total_files' => 0,
+        ]);
+
+        (new ScanPhotoUploadJob($run->id))->handle();
+
+        $this->assertSame(3, $run->fresh()->total_files);
+        $this->assertEqualsCanonicalizing(
+            ['BRD202SHO00633', 'BRD202SHO00670'],
+            PhotoEditGroup::where('photo_edit_session_id', $run->id)->pluck('sku')->all(),
+        );
+        $this->assertSame(0, PhotoEditItem::where('photo_edit_session_id', $run->id)->where('bucket_key', 'like', '%No-mannequin%')->count());
+
+        // The whole shoot at once still finds the SKU folder under "Mannequin", not "Mannequin" itself.
+        $whole = $this->editRun($upload, $this->editor('Second'), ['status' => 'processing', 'scan_status' => 'pending', 'total_files' => 0]);
+        (new ScanPhotoUploadJob($whole->id))->handle();
+        $this->assertEqualsCanonicalizing(
+            ['BRD202SHO00633', 'BRD202SHO00670', 'BRD202SHO00720'],
+            PhotoEditGroup::where('photo_edit_session_id', $whole->id)->pluck('sku')->all(),
+        );
+    }
+
+    public function test_the_shoot_status_is_its_least_finished_folder(): void
+    {
+        $upload = $this->foldered();
+        $editor = $this->editor();
+
+        $this->editRun($upload, $editor, ['photo_upload_folder' => 'Mannequin', 'status' => 'completed', 'pushed_files' => 3]);
+        $upload = $upload->fresh();
+
+        // One folder on Shopify, the other not started: the shoot is being edited, not ready.
+        $this->assertSame(PhotoUpload::EDIT_EDITING, $upload->editStatus());
+        $this->assertNull($upload->sharedEditSession());
+        $this->assertSame([PhotoUpload::EDIT_EDITING], [PhotoUpload::whereEditStatus(PhotoUpload::EDIT_EDITING)->sole()->editStatus()]);
+        $this->assertSame(0, PhotoUpload::whereEditStatus(PhotoUpload::EDIT_SHOPIFY)->count());
+
+        $this->actingAs($editor)->get(route('photo-uploads.index'))
+            ->assertSee('1 of 2 folders Shopify Ready')
+            ->assertSee('See folders');
+
+        $this->editRun($upload, $editor, ['photo_upload_folder' => 'No mannequin', 'status' => 'completed', 'edited_files' => 1]);
+        $this->assertSame(PhotoUpload::EDIT_COMPLETED, $upload->fresh()->editStatus());
+
+        $this->editRun($upload, $editor, ['photo_upload_folder' => 'No mannequin', 'status' => 'failed']);
+        $this->assertSame(PhotoUpload::EDIT_FAILED, $upload->fresh()->editStatus());
+
+        $this->editRun($upload, $editor, ['photo_upload_folder' => 'No mannequin', 'status' => 'completed', 'pushed_files' => 1]);
+        $this->assertSame(PhotoUpload::EDIT_SHOPIFY, $upload->fresh()->editStatus());
+        $this->assertSame(1, PhotoUpload::whereEditStatus(PhotoUpload::EDIT_SHOPIFY)->count());
+
+        // A whole-shoot run afterwards speaks for every folder again.
+        $whole = $this->editRun($upload, $editor, ['status' => 'configuring']);
+        $this->assertSame(PhotoUpload::EDIT_EDITING, $upload->fresh()->editStatus());
+        $this->assertSame($whole->id, $upload->fresh()->sharedEditSession()?->id);
+    }
 }
