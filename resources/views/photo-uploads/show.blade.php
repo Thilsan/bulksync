@@ -110,18 +110,39 @@
         <div class="overflow-hidden rounded-xl border {{ $folder->missing ? 'border-amber-200' : 'border-gray-200' }} bg-white"
              x-data="{ open: {{ !$several || $folder->missing ? 'true' : 'false' }} }">
             <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 {{ $several ? 'bg-gray-50' : '' }}">
-                <button type="button" @click="open = !open" class="flex min-w-0 items-center gap-2 text-left">
-                    <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform" :class="open && 'rotate-90'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                    <svg class="h-5 w-5 shrink-0 text-amber-400" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
-                    <span class="truncate font-mono text-sm font-semibold text-gray-800">{{ $top ? ($several ? 'Loose photos (not in a sub-folder)' : $upload->folder_name) : $folder->name }}</span>
-                    <span class="whitespace-nowrap text-xs text-gray-500">
-                        {{ number_format($folder->files->count()) }} {{ Str::plural('photo', $folder->files->count()) }}
-                        · {{ \Illuminate\Support\Number::fileSize($folder->bytes, 1) }}
-                        @if ($folder->missing)
-                            · <span class="font-medium text-amber-700">{{ number_format($folder->missing) }} missing</span>
-                        @endif
-                    </span>
-                </button>
+                <div class="flex min-w-0 items-center gap-2" x-data="{ renaming: false, name: @js($folder->name) }">
+                    <button type="button" x-show="!renaming" @click="open = !open" class="flex min-w-0 items-center gap-2 text-left">
+                        <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform" :class="open && 'rotate-90'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        <svg class="h-5 w-5 shrink-0 text-amber-400" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
+                        <span class="truncate font-mono text-sm font-semibold text-gray-800">{{ $top ? ($several ? 'Loose photos (not in a sub-folder)' : $upload->folder_name) : $folder->name }}</span>
+                        <span class="whitespace-nowrap text-xs text-gray-500">
+                            {{ number_format($folder->files->count()) }} {{ Str::plural('photo', $folder->files->count()) }}
+                            · {{ \Illuminate\Support\Number::fileSize($folder->bytes, 1) }}
+                            @if ($folder->missing)
+                                · <span class="font-medium text-amber-700">{{ number_format($folder->missing) }} missing</span>
+                            @endif
+                        </span>
+                    </button>
+                    @unless ($top)
+                        <button type="button" x-show="!renaming" title="Rename this folder"
+                                @click="renaming = true; $nextTick(() => $refs.rename.select())"
+                                class="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-brand-600">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z"/></svg>
+                        </button>
+                        <form x-show="renaming" x-cloak method="POST" action="{{ route('photo-uploads.rename-folder', $upload) }}"
+                              class="flex flex-wrap items-center gap-2">
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="from" value="{{ $folder->name }}">
+                            <input type="text" name="to" x-ref="rename" x-model="name" required maxlength="200"
+                                   @keydown.escape.prevent="renaming = false; name = @js($folder->name)"
+                                   class="w-72 max-w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-mono text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30">
+                            <button class="rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700"
+                                    :disabled="!name.trim() || name.trim() === @js($folder->name)" :class="(!name.trim() || name.trim() === @js($folder->name)) && 'opacity-50'">Save</button>
+                            <button type="button" @click="renaming = false; name = @js($folder->name)" class="text-xs font-medium text-gray-500 hover:text-gray-800">Cancel</button>
+                        </form>
+                    @endunless
+                </div>
                 <div class="flex flex-wrap items-center gap-3">
                     {{-- Loose photos come in with the whole shoot; a lone folder is the whole shoot. --}}
                     @if ($several && !$top)

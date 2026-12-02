@@ -487,6 +487,75 @@ class PhotoUploadEditTest extends TestCase
             fn ($job) => collect($job->keys)->sort()->values()->all() === $keys);
     }
 
+    public function test_editing_a_folder_named_after_its_sku_reads_the_sku_from_the_folder(): void
+    {
+        $upload = $this->upload([
+            'CMI103DKW00114/0_0.jpg' => PhotoUploadFile::UPLOADED,
+            'CMI103DKW00114/1_0.jpg' => PhotoUploadFile::UPLOADED,
+            'CMI103DKW00212/0_0.jpg' => PhotoUploadFile::UPLOADED,
+        ]);
+        $run = $this->editRun($upload, $this->editor(), [
+            'status' => 'processing', 'scan_status' => 'pending', 'total_files' => 0, 'photo_upload_folder' => 'CMI103DKW00114',
+        ]);
+
+        (new ScanPhotoUploadJob($run->id))->handle();
+
+        $this->assertSame(['CMI103DKW00114', 'CMI103DKW00114'],
+            PhotoEditItem::where('photo_edit_session_id', $run->id)->pluck('sku_detected')->all());
+    }
+
+    public function test_a_folder_can_be_renamed_and_its_edit_follows_it(): void
+    {
+        $upload = $this->foldered();
+        $editor = $this->editor();
+        $run    = $this->editRun($upload, $editor, ['photo_upload_folder' => 'Mannequin', 'name' => 'COLE HAAN · Nov shoot · 28 Nov 2026 · Mannequin']);
+
+        $this->actingAs($editor)->get(route('photo-uploads.show', $upload))
+            ->assertSee('Rename this folder')
+            ->assertSee(route('photo-uploads.rename-folder', $upload), false);
+
+        $this->actingAs($editor)->from(route('photo-uploads.show', $upload))
+            ->patch(route('photo-uploads.rename-folder', $upload), ['from' => 'Mannequin', 'to' => '  With  mannequin '])
+            ->assertRedirect(route('photo-uploads.show', $upload))
+            ->assertSessionHas('success', 'Renamed “Mannequin” to “With mannequin”.');
+
+        $upload->refresh();
+        $this->assertSame(['No mannequin', 'With mannequin'], $upload->folders);
+        $this->assertEqualsCanonicalizing([
+            'With mannequin/BRD202SHO00633/0_0.jpg', 'With mannequin/BRD202SHO00633/1_0.jpg', 'With mannequin/BRD202SHO00670/0_0.jpg',
+            'No mannequin/BRD202SHO00720/0_0.jpg', 'No mannequin/BRD202SHO00720/0_0.CR3', 'RAW only/IMG_1.CR3',
+        ], $upload->files()->pluck('relative_path')->all());
+
+        // The photos stay put in the bucket.
+        $this->assertSame("{$upload->prefix}/Mannequin/BRD202SHO00633/0_0.jpg",
+            $upload->files()->where('relative_path', 'With mannequin/BRD202SHO00633/0_0.jpg')->value('object_key'));
+
+        $run->refresh();
+        $this->assertSame('With mannequin', $run->photo_upload_folder);
+        $this->assertSame('COLE HAAN · Nov shoot · 28 Nov 2026 · With mannequin', $run->name);
+    }
+
+    public function test_a_rename_cannot_clash_with_another_folder_or_hold_a_slash(): void
+    {
+        $upload = $this->foldered();
+        $this->actingAs($this->editor())->from(route('photo-uploads.show', $upload));
+
+        $this->patch(route('photo-uploads.rename-folder', $upload), ['from' => 'Mannequin', 'to' => 'no MANNEQUIN'])
+            ->assertSessionHas('error', 'There is already a folder called “no MANNEQUIN” in this shoot.');
+        $this->patch(route('photo-uploads.rename-folder', $upload), ['from' => 'Mannequin', 'to' => 'a/b'])
+            ->assertSessionHas('error');
+        $this->patch(route('photo-uploads.rename-folder', $upload), ['from' => 'Nope', 'to' => 'x'])
+            ->assertSessionHas('error');
+        $this->patch(route('photo-uploads.rename-folder', $upload), ['from' => '', 'to' => 'x'])
+            ->assertSessionHasErrors('from');
+
+        $this->assertSame(['Mannequin', 'No mannequin'], $upload->fresh()->folders);
+
+        $this->actingAs($this->user('Nobody'))
+            ->patch(route('photo-uploads.rename-folder', $upload), ['from' => 'Mannequin', 'to' => 'x'])
+            ->assertForbidden();
+    }
+
     public function test_the_delete_job_removes_only_the_given_keys(): void
     {
         $disk = Storage::disk(PhotoUpload::DISK);

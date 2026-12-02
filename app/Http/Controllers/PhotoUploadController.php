@@ -442,6 +442,77 @@ class PhotoUploadController extends Controller implements HasMiddleware
             . ' ' . \Illuminate\Support\Str::plural('file', count($keys)) . ' are being removed from the bucket.');
     }
 
+    /**
+     * Rename one of the shoot's sub-folders — usually to correct the SKU the
+     * folder is named after, which is what the Photo Editor reads.
+     *
+     * Only the names here change. The photos stay where they are in the
+     * bucket: moving them would mean copying every file, and nothing reads
+     * the bucket path back as a name. A ZIP download uses the new name.
+     */
+    public function renameFolder(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): RedirectResponse
+    {
+        $data = $request->validate([
+            'from' => ['required', 'string', 'max:500'],
+            'to'   => ['required', 'string', 'max:200'],
+        ]);
+
+        $from = (string) $data['from'];
+        $to   = trim(preg_replace('/\s+/u', ' ', (string) $data['to']));
+
+        $error = match (true) {
+            $to === '' || $to === '.' || $to === '..' => 'Enter a folder name.',
+            str_contains($to, '/') || str_contains($to, '\\') => 'A folder name cannot contain / or \\.',
+            default => null,
+        };
+        if ($error) {
+            return back()->with('error', $error);
+        }
+
+        $files  = $upload->files()->get(['id', 'relative_path']);
+        $inside = $files->filter(fn ($f) => $from !== '' && PhotoUpload::folderOf($f->relative_path) === $from);
+
+        if ($inside->isEmpty()) {
+            return back()->with('error', 'That folder is not in this shoot any more — reload the page.');
+        }
+        if ($to === $from) {
+            return back();
+        }
+
+        $taken = $files->map(fn ($f) => mb_strtolower(PhotoUpload::folderOf($f->relative_path)))
+            ->reject(fn ($name) => $name === mb_strtolower($from))
+            ->contains(mb_strtolower($to));
+        if ($taken) {
+            return back()->with('error', "There is already a folder called “{$to}” in this shoot.");
+        }
+
+        DB::transaction(function () use ($upload, $inside, $files, $from, $to) {
+            $renamed = [];
+            foreach ($inside as $file) {
+                $path = $to . substr(str_replace('\\', '/', $file->relative_path), strlen($from));
+                PhotoUploadFile::whereKey($file->id)->update(['relative_path' => mb_substr($path, 0, 1000)]);
+                $renamed[$file->id] = $path;
+            }
+
+            $upload->update([
+                'folders' => PhotoUpload::foldersFor($files->map(fn ($f) => $renamed[$f->id] ?? $f->relative_path)),
+            ]);
+
+            // Edits of this folder follow it, and a run named after it (" · old") is renamed with it.
+            $upload->editSessions()->where('photo_upload_folder', $from)->get()
+                ->each(fn ($run) => $run->update([
+                    'photo_upload_folder' => $to,
+                    'name' => str_ends_with($run->name, " · {$from}")
+                        ? substr($run->name, 0, -strlen($from)) . $to
+                        : $run->name,
+                ]));
+        });
+
+        Log::info('Photoshoot folder renamed', ['upload' => $upload->id, 'from' => $from, 'to' => $to, 'by' => $user->id]);
+
+        return back()->with('success', "Renamed “{$from}” to “{$to}”.");
+    }
+
     /** Set by hand after the edit: is the shoot's product actually live on the store? */
     public function liveStatus(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): JsonResponse|RedirectResponse
     {

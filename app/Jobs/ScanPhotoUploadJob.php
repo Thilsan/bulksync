@@ -139,13 +139,15 @@ class ScanPhotoUploadJob implements ShouldQueue
         $segments = explode('/', str_replace('\\', '/', $file->relative_path));
         $filename = array_pop($segments);
 
-        // Count folders from the one being edited, not from the top of the shoot.
-        if ($session->photo_upload_folder !== null && $segments) {
-            array_shift($segments);
-        }
+        // Count folders from the one being edited, not from the top of the
+        // shoot: in "Mannequin/SKU1/a.jpg" the SKU is SKU1, not Mannequin. But
+        // when the folder being edited is itself the SKU ("CMI103DKW00114/0_0.jpg")
+        // there is nothing below it, and the file name ("0_0") is no SKU.
+        $root = $session->photo_upload_folder !== null && $segments ? array_shift($segments) : null;
 
         $identifier = collect($segments)->first(fn ($s) => preg_match('/\d/', $s))
             ?? $segments[0]
+            ?? ($root !== null && preg_match('/\d/', $root) ? $root : null)
             ?? pathinfo($filename, PATHINFO_FILENAME);
 
         return [

@@ -226,6 +226,7 @@ Route::middleware('auth')->group(function () {
     Route::patch('/photo-uploads/{upload}/live-status', [PhotoUploadController::class, 'liveStatus'])->name('photo-uploads.live-status');
     Route::get('/photo-uploads/{upload}/download', [PhotoUploadController::class, 'downloadLinks'])->name('photo-uploads.download');
     Route::get('/photo-uploads/{upload}/thumbs',  [PhotoUploadController::class, 'thumbs'])->name('photo-uploads.thumbs');
+    Route::patch('/photo-uploads/{upload}/folders', [PhotoUploadController::class, 'renameFolder'])->name('photo-uploads.rename-folder');
     Route::delete('/photo-uploads/{upload}',      [PhotoUploadController::class, 'destroy'])->name('photo-uploads.destroy');
 
     // Settings
