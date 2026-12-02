@@ -14,7 +14,7 @@
 @once
 <div x-data="photoshootDownloader()" @photoshoot-download.window="start($event.detail)" x-cloak
      x-show="state !== 'idle'" x-transition.opacity
-     class="fixed bottom-5 right-5 z-50 w-[22rem] max-w-[calc(100vw-2.5rem)] rounded-xl border border-gray-200 bg-white p-4 shadow-xl">
+     class="fixed bottom-24 right-5 z-50 w-[22rem] max-w-[calc(100vw-2.5rem)] rounded-xl border border-gray-200 bg-white p-4 shadow-xl">
     <div class="flex items-start gap-3">
         <div class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
              :class="state === 'error' ? 'bg-red-50 text-red-600' : (state === 'done' ? 'bg-green-50 text-green-600' : 'bg-brand-50 text-brand-600')">
@@ -49,7 +49,13 @@
         </div>
     </template>
 
-    <p x-show="state === 'done'" class="mt-2 text-xs text-gray-500" x-text="`${count} photos · ${size(total)}`"></p>
+    <div x-show="state === 'done'" class="mt-2 space-y-1 text-xs text-gray-500">
+        <p x-text="`${count} photos · ${size(total)}`"></p>
+        {{-- The page is never told the folder's path, only which way it was saved. --}}
+        <p class="text-gray-700" x-text="inMemory
+            ? 'Saved to your Downloads folder.'
+            : 'Saved in the folder you chose in the Save box (Downloads unless you picked another).'"></p>
+    </div>
     <p x-show="state === 'error'" class="mt-2 text-xs text-red-700" x-text="error"></p>
 </div>
 
