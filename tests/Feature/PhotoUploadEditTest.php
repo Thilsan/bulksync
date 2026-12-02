@@ -222,7 +222,7 @@ class PhotoUploadEditTest extends TestCase
         $this->assertSame('photoshoot', $run->source);
         $this->assertSame($upload->id, $run->photo_upload_id);
         $this->assertSame($editor->id, $run->user_id);
-        $this->assertSame("COLE HAAN · Men's Fashion · 28 Nov 2026", $run->name);
+        $this->assertSame("COLE HAAN · Nov shoot · 28 Nov 2026", $run->name);
         Queue::assertPushed(ScanPhotoUploadJob::class, fn ($job) => $job->sessionId === $run->id);
         $this->assertSame(PhotoUpload::EDIT_EDITING, $upload->fresh()->editStatus());
     }
@@ -354,7 +354,7 @@ class PhotoUploadEditTest extends TestCase
 
         $run = PhotoEditSession::sole();
         $this->assertSame('No mannequin', $run->photo_upload_folder);
-        $this->assertSame("COLE HAAN · Men's Fashion · 28 Nov 2026 · No mannequin", $run->name);
+        $this->assertSame("COLE HAAN · Nov shoot · 28 Nov 2026 · No mannequin", $run->name);
 
         foreach (['Elsewhere', 'RAW only'] as $folder) {
             $this->actingAs($editor)

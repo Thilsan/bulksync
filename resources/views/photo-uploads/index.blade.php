@@ -20,7 +20,12 @@
     @endunless
 
     {{-- ── New upload ────────────────────────────────────────────────────── --}}
-    <div class="rounded-xl border border-gray-200 bg-white"
+    @php
+        $raw    = ['cr2', 'cr3', 'nef', 'arw', 'dng', 'raf', 'orf', 'rw2'];
+        $common = array_diff($extensions, $raw);
+        $check  = '<svg class="h-3 w-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+    @endphp
+    <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
          x-data="photoshootUpload({
             storeUrl: @js(route('photo-uploads.store')),
             extensions: @js($extensions),
@@ -29,91 +34,145 @@
             today: @js(now()->toDateString()),
          })">
 
-        <div class="border-b border-gray-100 px-5 py-4">
-            <h2 class="text-base font-semibold text-gray-900">Send a shoot folder</h2>
-            <p class="mt-0.5 text-sm text-gray-500">Fill in the shoot details, then choose the folder of photos. Sub-folders are kept as they are.</p>
+        <div class="flex items-center gap-4 border-b border-gray-100 px-6 py-5">
+            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-sm">
+                <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </div>
+            <div class="min-w-0">
+                <h2 class="text-base font-semibold text-gray-900">Send a shoot folder</h2>
+                <p class="mt-0.5 text-sm text-gray-500">Fill in the shoot details, then choose the folder. Sub-folders are kept as they are.</p>
+            </div>
         </div>
 
-        <div class="grid gap-6 p-5 lg:grid-cols-5">
+        <div class="grid lg:grid-cols-5">
 
             {{-- Step 1: shoot details --}}
-            <fieldset class="space-y-4 lg:col-span-2" :disabled="phase !== 'pick'">
-                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">1 · Shoot details</p>
+            <fieldset class="space-y-5 border-b border-gray-100 bg-gray-50/60 p-6 lg:col-span-2 lg:border-b-0 lg:border-r" :disabled="phase !== 'pick'">
+                <div class="flex items-center gap-2.5">
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition"
+                          :class="detailsDone() ? 'bg-green-500 text-white' : 'bg-brand-600 text-white'">
+                        <span x-show="!detailsDone()">1</span>
+                        <span x-show="detailsDone()" x-cloak>{!! $check !!}</span>
+                    </span>
+                    <p class="text-sm font-semibold text-gray-900">Shoot details</p>
+                </div>
 
-                <label class="block">
-                    <span class="mb-1 block text-sm font-medium text-gray-700">Photoshoot date</span>
-                    <input type="date" x-model="shootDate" :max="today" required
-                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                </label>
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="block">
+                        <span class="mb-1.5 block text-xs font-medium text-gray-600">Photoshoot date</span>
+                        <input type="date" x-model="shootDate" :max="today" required
+                               class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30">
+                    </label>
+                    <label class="block">
+                        <span class="mb-1.5 block text-xs font-medium text-gray-600">Qty <span class="font-normal text-gray-400">· products shot</span></span>
+                        <input type="number" x-model="quantity" min="1" max="100000" step="1" inputmode="numeric" required placeholder="e.g. 24"
+                               class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm tabular-nums shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30">
+                    </label>
+                </div>
 
-                <label class="block">
-                    <span class="mb-1 block text-sm font-medium text-gray-700">Category</span>
-                    <select x-model="category" required
-                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                        <option value="">Choose a category…</option>
+                <div>
+                    <div class="mb-2 flex items-baseline justify-between">
+                        <span class="text-xs font-medium text-gray-600">Categories <span class="font-normal text-gray-400">· pick one or more</span></span>
+                        <button type="button" x-show="categories.length" x-cloak @click="categories = []"
+                                class="text-xs font-medium text-gray-400 hover:text-gray-700">
+                            Clear <span x-text="categories.length"></span>
+                        </button>
+                    </div>
+                    <div class="flex flex-wrap gap-2" role="group" aria-label="Categories">
                         @foreach ($categories as $c)
-                            <option value="{{ $c }}">{{ $c }}</option>
+                            <button type="button" @click="toggleCategory(@js($c))"
+                                    :aria-pressed="categories.includes(@js($c))"
+                                    :class="categories.includes(@js($c))
+                                        ? 'border-brand-600 bg-brand-600 text-white shadow-sm'
+                                        : 'border-gray-200 bg-white text-gray-700 hover:border-brand-300 hover:text-brand-700'"
+                                    class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition">
+                                <span x-show="categories.includes(@js($c))" x-cloak>{!! $check !!}</span>
+                                {{ $c }}
+                            </button>
                         @endforeach
-                    </select>
-                </label>
+                    </div>
+                </div>
 
-                <label class="block">
-                    <span class="mb-1 block text-sm font-medium text-gray-700">Brand</span>
-                    <input type="text" x-model="brand" list="photoshoot-brands" maxlength="100" required placeholder="Start typing a brand…"
-                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-brand-500">
-                    <datalist id="photoshoot-brands">
-                        @foreach ($brands as $b)
-                            <option value="{{ $b }}">
-                        @endforeach
-                    </datalist>
-                </label>
-
-                <label class="block">
-                    <span class="mb-1 block text-sm font-medium text-gray-700">Qty</span>
-                    <input type="number" x-model="quantity" min="1" max="100000" step="1" inputmode="numeric" required placeholder="Number of products shot"
-                           class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                    <span class="mt-1 block text-xs text-gray-400">How many products are in this shoot — the photo count is worked out from the folder.</span>
-                </label>
+                <p class="text-xs leading-relaxed text-gray-400">Qty is how many products are in the shoot. The photo count comes from the folder.</p>
             </fieldset>
 
             {{-- Step 2: the folder --}}
-            <div class="space-y-3 lg:col-span-3">
-                <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">2 · Photo folder</p>
+            <div class="space-y-4 p-6 lg:col-span-3"
+                 @dragover.prevent="if (phase === 'pick') dragging = true" @dragleave.prevent="dragging = false"
+                 @drop.prevent="dragging = false; if (phase === 'pick') fromDrop($event)">
+                <div class="flex items-center gap-2.5">
+                    <span class="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition"
+                          :class="files.length ? 'bg-green-500 text-white' : 'bg-brand-600 text-white'">
+                        <span x-show="!files.length">2</span>
+                        <span x-show="files.length" x-cloak>{!! $check !!}</span>
+                    </span>
+                    <p class="text-sm font-semibold text-gray-900">Photo folder</p>
+                </div>
 
                 <input type="file" x-ref="folder" class="hidden" webkitdirectory directory multiple @change="fromInput($event)">
 
-                <div x-show="phase === 'pick'"
-                     @click="$refs.folder.click()"
-                     @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false"
-                     @drop.prevent="dragging = false; fromDrop($event)"
-                     :class="dragging ? 'border-brand-500 bg-brand-50' : 'border-gray-300 hover:border-brand-400 hover:bg-gray-50'"
-                     class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition">
-                    <svg class="h-10 w-10 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
-                    <p class="mt-3 text-sm font-medium text-gray-700" x-show="!files.length">Click to choose a folder, or drag it here</p>
-                    <p class="mt-3 text-sm font-medium text-gray-700" x-show="files.length">
-                        <span x-text="folderName"></span> — <span x-text="files.length.toLocaleString()"></span> photos,
-                        <span x-text="human(totalBytes)"></span>
-                        <span class="block text-xs font-normal text-gray-500">Click to choose a different folder</span>
-                    </p>
-                    <p class="mt-1 text-xs text-gray-400">{{ strtoupper(implode(', ', $extensions)) }}</p>
+                {{-- Nothing chosen yet --}}
+                <button type="button" x-show="phase === 'pick' && !files.length" @click="$refs.folder.click()"
+                        :class="dragging ? 'border-brand-500 bg-brand-50/70 ring-4 ring-brand-500/10' : 'border-gray-300 hover:border-brand-400 hover:bg-gray-50/80'"
+                        class="group flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition">
+                    <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 transition group-hover:scale-105">
+                        <svg class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0-6l-2.5 2.5M12 10l2.5 2.5"/></svg>
+                    </span>
+                    <span class="mt-4 text-sm font-semibold text-gray-800">
+                        <span x-text="dragging ? 'Drop it here' : 'Drag the shoot folder here'"></span>
+                    </span>
+                    <span class="mt-1 text-sm text-gray-500">or <span class="font-medium text-brand-600 group-hover:underline">click to choose it</span></span>
+                    <span class="mt-4 text-[11px] leading-relaxed text-gray-400">
+                        {{ strtoupper(implode(' · ', $common)) }}<br>
+                        RAW: {{ strtoupper(implode(' · ', $raw)) }}
+                    </span>
+                </button>
+
+                {{-- Chosen: what is about to go --}}
+                <div x-show="files.length" x-cloak class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+                    <div class="flex items-center gap-3">
+                        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500 ring-1 ring-amber-100">
+                            <svg class="h-6 w-6" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="truncate font-semibold text-gray-900" x-text="folderName" :title="folderName"></p>
+                            <p class="text-xs text-gray-500">
+                                <span class="tabular-nums" x-text="files.length.toLocaleString()"></span> photos
+                                · <span x-text="human(totalBytes)"></span>
+                            </p>
+                        </div>
+                        <button type="button" x-show="phase === 'pick'" @click="$refs.folder.click()"
+                                class="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                            Change
+                        </button>
+                    </div>
+                    <div x-show="subFolders().length > 1" class="mt-3 flex flex-wrap gap-1.5 border-t border-gray-100 pt-3">
+                        <template x-for="sub in subFolders()" :key="sub.name">
+                            <span class="inline-flex items-center gap-1.5 rounded-md bg-gray-50 px-2 py-1 text-xs text-gray-700 ring-1 ring-inset ring-gray-200">
+                                <svg class="h-3.5 w-3.5 text-amber-400" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
+                                <span class="max-w-[12rem] truncate font-medium" x-text="sub.name || 'Loose photos'"></span>
+                                <span class="tabular-nums text-gray-400" x-text="sub.count"></span>
+                            </span>
+                        </template>
+                    </div>
                 </div>
 
-                <p x-show="skipped.length" class="text-xs text-gray-500">
+                <p x-show="skipped.length" x-cloak class="text-xs text-gray-500">
                     Skipping <span x-text="skipped.length"></span> file(s) that are not photos:
                     <span x-text="skipped.slice(0, 5).join(', ') + (skipped.length > 5 ? '…' : '')"></span>
                 </p>
 
-                <p x-show="error" x-text="error" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"></p>
+                <p x-show="error" x-cloak x-text="error" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"></p>
 
                 {{-- Progress --}}
-                <div x-show="phase !== 'pick'" x-cloak class="space-y-3 rounded-xl border border-gray-200 p-4">
+                <div x-show="phase !== 'pick'" x-cloak class="space-y-3 rounded-xl border border-gray-200 bg-gray-50/50 p-4">
                     <div class="flex items-baseline justify-between text-sm">
                         <span class="font-medium text-gray-800" x-text="statusLine()"></span>
                         <span class="tabular-nums text-gray-500"><span x-text="human(sentBytes())"></span> / <span x-text="human(totalBytes)"></span></span>
                     </div>
-                    <div class="h-2.5 overflow-hidden rounded-full bg-gray-100">
+                    <div class="h-2.5 overflow-hidden rounded-full bg-gray-200/70">
                         <div class="h-full rounded-full transition-all duration-300"
-                             :class="failedCount() && phase === 'done' ? 'bg-amber-500' : 'bg-brand-600'"
+                             :class="failedCount() && phase === 'done' ? 'bg-amber-500' : (phase === 'done' ? 'bg-green-500' : 'bg-brand-600')"
                              :style="`width: ${percent()}%`"></div>
                     </div>
                     <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
@@ -124,20 +183,36 @@
                     <p x-show="verifyNote" x-text="verifyNote" class="text-sm"
                        :class="verified ? 'text-green-700' : 'text-amber-700'"></p>
                 </div>
+            </div>
+        </div>
 
-                <div class="flex flex-wrap items-center gap-3">
-                    <button type="button" x-show="phase === 'pick'" @click="start()" :disabled="!ready()"
-                            class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
-                        Upload <span x-text="files.length ? files.length.toLocaleString() + ' photos' : ''"></span>
-                    </button>
-                    <button type="button" x-show="phase === 'done' && failedCount()" @click="retryFailed()"
-                            class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Retry failed files</button>
-                    <a x-show="showUrl && phase === 'done'" :href="showUrl"
-                       class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">View upload</a>
-                    <button type="button" x-show="phase === 'done'" @click="reset()"
-                            class="text-sm font-medium text-gray-500 hover:text-gray-800">Send another folder</button>
-                    <p x-show="phase === 'pick' && files.length && !ready()" class="text-xs text-gray-500">Fill in the date, category, brand and Qty first.</p>
-                </div>
+        {{-- What is still missing, and the buttons --}}
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/60 px-6 py-4">
+            <ul x-show="phase === 'pick'" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                <template x-for="item in checklist()" :key="item.label">
+                    <li class="inline-flex items-center gap-1.5" :class="item.done ? 'text-gray-700' : 'text-gray-400'">
+                        <span class="flex h-4 w-4 items-center justify-center rounded-full"
+                              :class="item.done ? 'bg-green-500 text-white' : 'ring-1 ring-inset ring-gray-300'">
+                            <span x-show="item.done">{!! $check !!}</span>
+                        </span>
+                        <span x-text="item.label"></span>
+                    </li>
+                </template>
+            </ul>
+            <span x-show="phase !== 'pick'" x-cloak></span>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <button type="button" x-show="phase === 'done'" x-cloak @click="reset()"
+                        class="text-sm font-medium text-gray-500 hover:text-gray-800">Send another folder</button>
+                <a x-show="showUrl && phase === 'done'" x-cloak :href="showUrl"
+                   class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">View upload</a>
+                <button type="button" x-show="phase === 'done' && failedCount()" x-cloak @click="retryFailed()"
+                        class="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">Retry failed files</button>
+                <button type="button" x-show="phase === 'pick'" @click="start()" :disabled="!ready()"
+                        class="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:shadow-none">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 9l5-5 5 5M12 4v12"/></svg>
+                    Upload<span x-text="files.length ? ' ' + files.length.toLocaleString() + ' photos' : ''"></span>
+                </button>
             </div>
         </div>
     </div>
@@ -173,14 +248,39 @@ function photoshootUpload(cfg) {
     const guard = e => { e.preventDefault(); e.returnValue = ''; };
 
     return {
-        today: cfg.today, shootDate: cfg.today, category: '', brand: '', quantity: '',
+        today: cfg.today, shootDate: cfg.today, categories: [], quantity: '',
         phase: 'pick', dragging: false, error: '',
         folderName: '', files: [], skipped: [], totalBytes: 0,
         showUrl: null, signUrl: null, verifyUrl: null, verifyNote: '', verified: false,
 
-        ready() {
-            return this.files.length && this.shootDate && this.category && this.brand.trim()
-                && Number.isInteger(Number(this.quantity)) && Number(this.quantity) >= 1;
+        qtyOk() { return this.quantity !== '' && Number.isInteger(Number(this.quantity)) && Number(this.quantity) >= 1; },
+        detailsDone() { return !!this.shootDate && this.categories.length > 0 && this.qtyOk(); },
+        ready() { return this.files.length > 0 && this.detailsDone(); },
+
+        checklist() {
+            return [
+                { label: 'Date', done: !!this.shootDate },
+                { label: 'Qty', done: this.qtyOk() },
+                { label: 'Category', done: this.categories.length > 0 },
+                { label: 'Folder', done: this.files.length > 0 },
+            ];
+        },
+
+        toggleCategory(c) {
+            this.categories = this.categories.includes(c)
+                ? this.categories.filter(x => x !== c)
+                : [...this.categories, c];
+        },
+
+        // First-level sub-folders and how many photos each holds ("" = loose at the top).
+        subFolders() {
+            const counts = new Map();
+            for (const f of this.files) {
+                const name = f.path.includes('/') ? f.path.split('/')[0] : '';
+                counts.set(name, (counts.get(name) || 0) + 1);
+            }
+            return [...counts].map(([name, count]) => ({ name, count }))
+                .sort((a, b) => (a.name === '') - (b.name === '') || a.name.localeCompare(b.name, undefined, { numeric: true }));
         },
 
         // ── choosing the folder ────────────────────────────────────────────
@@ -255,7 +355,7 @@ function photoshootUpload(cfg) {
             let res;
             try {
                 res = await this.post(cfg.storeUrl, {
-                    shoot_date: this.shootDate, category: this.category, brand: this.brand.trim(),
+                    shoot_date: this.shootDate, categories: this.categories,
                     quantity: Number(this.quantity),
                     folder_name: this.folderName,
                     files: this.files.map(f => ({ path: f.path, size: f.file.size })),

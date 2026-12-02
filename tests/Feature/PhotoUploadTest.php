@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * The photographer sends a shoot folder straight to the Cloudways bucket,
- * tagged with the shoot date, category and brand.
+ * tagged with the shoot date and its categories.
  */
 class PhotoUploadTest extends TestCase
 {
@@ -46,8 +46,7 @@ class PhotoUploadTest extends TestCase
     {
         return array_merge([
             'shoot_date'  => now()->toDateString(),
-            'category'    => "Men's Fashion",
-            'brand'       => ' Cole Haan ',
+            'categories'  => ["Men's Fashion"],
             'quantity'    => 12,
             'folder_name' => 'Cole Haan Nov',
             'files'       => [
@@ -70,8 +69,10 @@ class PhotoUploadTest extends TestCase
             ->get(route('photo-uploads.index'))
             ->assertOk()
             ->assertSee('Photoshoot date')
-            ->assertSee('Number of products shot')
+            ->assertSee('products shot')
             ->assertSee('Leather Goods')
+            ->assertSee('pick one or more')
+            ->assertDontSee('Start typing a brand')
             ->assertSee(route('photo-uploads.index'), false);
     }
 
@@ -84,9 +85,11 @@ class PhotoUploadTest extends TestCase
         $upload = PhotoUpload::sole();
         $date = now()->toDateString();
 
-        $this->assertSame('COLE HAAN', $upload->brand);
+        $this->assertNull($upload->brand);
+        $this->assertSame(["Men's Fashion"], $upload->categories);
+        $this->assertSame("Men's Fashion", $upload->category);
         $this->assertSame(12, (int) $upload->quantity);
-        $this->assertSame("photoshoots/{$date}/cole-haan/mens-fashion/cole-haan-nov", $upload->prefix);
+        $this->assertSame("photoshoots/{$date}/mens-fashion/cole-haan-nov", $upload->prefix);
         $this->assertSame($user->id, $upload->user_id);
         $this->assertSame(2, $upload->file_count);
         $this->assertSame(3000, (int) $upload->total_bytes);
@@ -124,16 +127,30 @@ class PhotoUploadTest extends TestCase
         $this->assertStringEndsWith('IMG-1-copy-.jpg', $file->object_key);
     }
 
-    public function test_it_refuses_a_future_date_a_missing_brand_and_non_images(): void
+    public function test_a_shoot_can_have_several_categories_kept_in_the_list_order(): void
+    {
+        $this->actingAs($this->user())
+            ->postJson(route('photo-uploads.store'), $this->payload(['categories' => ['Lingerie', 'Beauty']]))
+            ->assertCreated();
+
+        $upload = PhotoUpload::sole();
+        $this->assertSame(['Beauty', 'Lingerie'], $upload->categories);
+        $this->assertSame('Beauty, Lingerie', $upload->category);
+        $this->assertStringContainsString('/beauty-lingerie/', $upload->prefix);
+    }
+
+    public function test_it_refuses_a_future_date_missing_or_unknown_categories_and_non_images(): void
     {
         $this->actingAs($this->user());
 
         $this->postJson(route('photo-uploads.store'), $this->payload(['shoot_date' => now()->addDay()->toDateString()]))
             ->assertJsonValidationErrors('shoot_date');
-        $this->postJson(route('photo-uploads.store'), $this->payload(['brand' => '']))
-            ->assertJsonValidationErrors('brand');
-        $this->postJson(route('photo-uploads.store'), $this->payload(['category' => 'Cars']))
-            ->assertJsonValidationErrors('category');
+        $this->postJson(route('photo-uploads.store'), $this->payload(['categories' => []]))
+            ->assertJsonValidationErrors(['categories' => 'at least one category']);
+        $this->postJson(route('photo-uploads.store'), $this->payload(['categories' => ['Beauty', 'Cars']]))
+            ->assertJsonValidationErrors('categories.1');
+        $this->postJson(route('photo-uploads.store'), $this->payload(['categories' => ['Beauty', 'Beauty']]))
+            ->assertJsonValidationErrors('categories.0');
         $this->postJson(route('photo-uploads.store'), $this->payload(['quantity' => null]))
             ->assertJsonValidationErrors(['quantity' => 'how many products']);
         $this->postJson(route('photo-uploads.store'), $this->payload(['quantity' => 0]))
@@ -221,7 +238,8 @@ class PhotoUploadTest extends TestCase
 
         $this->get(route('photo-uploads.show', $upload))
             ->assertOk()
-            ->assertSee('COLE HAAN')
+            ->assertSee('Cole Haan Nov')
+            ->assertSeeInOrder(['Category', "Men&#039;s Fashion"], false)
             ->assertSeeInOrder(['Qty', '12'])
             // Laid out by folder: "Looks", then "Look 2" inside it, then the photo.
             ->assertSeeInOrder(['Looks', '📁 Look 2', 'IMG_0002.jpg'])

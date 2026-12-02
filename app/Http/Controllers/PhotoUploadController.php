@@ -21,7 +21,7 @@ use Illuminate\View\View;
 
 /**
  * Photoshoot Upload: the photographer sends a whole folder from a shoot to the
- * Cloudways bucket, tagged with the shoot date, category and brand.
+ * Cloudways bucket, tagged with the shoot date and its categories.
  *
  * The files never touch this server. The page asks here for a signed PUT link
  * per file and the browser sends each one straight to the bucket — a 4 GB
@@ -81,9 +81,6 @@ class PhotoUploadController extends Controller implements HasMiddleware
                 ->latest()->limit(self::RECENT)->get(),
             'total'      => PhotoUpload::count(),
             'categories' => ProductRequest::CATEGORIES,
-            'brands'     => collect(ProductRequest::knownBrands())
-                ->merge(PhotoUpload::query()->distinct()->pluck('brand'))
-                ->unique()->sort()->values(),
             'extensions' => array_keys(PhotoUpload::EXTENSIONS),
             'configured' => self::configured(),
             'canUpload'  => $request->user()->hasFeature('photo_upload'),
@@ -112,7 +109,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
                 ->where('folder_name', 'like', "%{$term}%")
                 ->orWhere('brand', 'like', '%' . User::normalizeBrand($term) . '%')))
             ->when($filters['brand'] ?? null, fn ($q, $brand) => $q->where('brand', User::normalizeBrand($brand)))
-            ->when($filters['category'] ?? null, fn ($q, $category) => $q->where('category', $category))
+            ->when($filters['category'] ?? null, fn ($q, $category) => $q->whereJsonContains('categories', $category))
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when($filters['edit_status'] ?? null, fn ($q, $status) => $q->whereEditStatus($status))
             ->when($filters['live_status'] ?? null, fn ($q, $status) => $status === 'none'
@@ -129,9 +126,10 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'uploads'    => $uploads,
             'filters'    => $filters,
             'categories' => ProductRequest::CATEGORIES,
-            // Only what has actually been uploaded — a brand nobody has shot
-            // yet would be a filter that always comes back empty.
-            'brands'     => PhotoUpload::query()->distinct()->orderBy('brand')->pluck('brand'),
+            // Only shoots sent before brands were dropped from the form have
+            // one; once none are left the filter disappears with them.
+            'brands'     => PhotoUpload::query()->whereNotNull('brand')->where('brand', '!=', '')
+                ->distinct()->orderBy('brand')->pluck('brand'),
             'uploaders'  => User::whereIn('id', PhotoUpload::query()->select('user_id')->distinct())
                 ->orderBy('name')->get(['id', 'name']),
         ]);
@@ -144,8 +142,8 @@ class PhotoUploadController extends Controller implements HasMiddleware
 
         $data = $request->validate([
             'shoot_date'   => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-            'category'     => ['required', Rule::in(ProductRequest::CATEGORIES)],
-            'brand'        => ['required', 'string', 'max:100'],
+            'categories'   => ['required', 'array', 'min:1', 'max:' . count(ProductRequest::CATEGORIES)],
+            'categories.*' => ['required', 'distinct', Rule::in(ProductRequest::CATEGORIES)],
             'quantity'     => ['required', 'integer', 'min:1', 'max:100000'],
             'folder_name'  => ['required', 'string', 'max:200'],
             'files'        => ['required', 'array', 'min:1', 'max:' . PhotoUpload::MAX_FILES],
@@ -154,12 +152,15 @@ class PhotoUploadController extends Controller implements HasMiddleware
         ], [
             'shoot_date.before_or_equal' => 'The shoot date cannot be in the future.',
             'quantity.required'          => 'Enter how many products were shot (Qty).',
+            'categories.required'        => 'Choose at least one category.',
+            'categories.*.in'            => 'One of the categories is not on the list.',
             'files.max'                  => 'A folder can hold at most ' . number_format(PhotoUpload::MAX_FILES) . ' images — split it into smaller folders.',
             'files.*.size.max'           => 'One of the files is larger than ' . (PhotoUpload::MAX_FILE_BYTES / 1024 / 1024) . ' MB.',
         ]);
 
-        $brand  = User::normalizeBrand($data['brand']);
-        $prefix = PhotoUpload::prefixFor($data['shoot_date'], $brand, $data['category'], $data['folder_name']);
+        // In the list's order, whatever order they were ticked in.
+        $categories = array_values(array_intersect(ProductRequest::CATEGORIES, $data['categories']));
+        $prefix     = PhotoUpload::prefixFor($data['shoot_date'], $categories, $data['folder_name']);
 
         // Work out every key before writing anything, so a bad file refuses the
         // whole folder rather than leaving half an upload behind.
@@ -190,12 +191,11 @@ class PhotoUploadController extends Controller implements HasMiddleware
             ];
         }
 
-        $upload = DB::transaction(function () use ($user, $data, $brand, $prefix, $rows) {
+        $upload = DB::transaction(function () use ($user, $data, $categories, $prefix, $rows) {
             $upload = PhotoUpload::create([
                 'user_id'     => $user->id,
                 'shoot_date'  => $data['shoot_date'],
-                'category'    => $data['category'],
-                'brand'       => $brand,
+                'categories'  => $categories,
                 'quantity'    => (int) $data['quantity'],
                 'folder_name' => mb_substr($data['folder_name'], 0, 200),
                 'folders'     => PhotoUpload::foldersFor(array_column($rows, 'relative_path')),
@@ -385,7 +385,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
         abort_unless($user->is_super_admin, 403, 'Only a super admin can delete a shoot.');
 
         $keys  = $upload->files()->pluck('object_key')->all();
-        $label = "{$upload->brand} · {$upload->folder_name}";
+        $label = $upload->title();
 
         DB::transaction(fn () => $upload->delete());       // file rows cascade
 
@@ -433,8 +433,8 @@ class PhotoUploadController extends Controller implements HasMiddleware
         }
 
         return back()->with('success', $status
-            ? "{$upload->brand} · {$upload->folder_name} marked " . PhotoUpload::LIVE_STATUSES[$status][0] . '.'
-            : "Live status cleared for {$upload->brand} · {$upload->folder_name}.");
+            ? "{$upload->title()} marked " . PhotoUpload::LIVE_STATUSES[$status][0] . '.'
+            : "Live status cleared for {$upload->title()}.");
     }
 
     private function authorizeOwner(PhotoUpload $upload, User $user): void

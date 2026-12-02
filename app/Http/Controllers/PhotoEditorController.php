@@ -343,7 +343,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'store_id'      => Store::getActive()?->id,
             'name'          => ($validated['name'] ?? null)
                 ?: ($upload
-                    ? "{$upload->brand} · {$upload->category} · {$upload->shoot_date->format('d M Y')}"
+                    ? implode(' · ', array_filter([$upload->brand, $upload->folder_name, $upload->shoot_date->format('d M Y')]))
                         . ($folder !== null ? " · {$folder}" : '')
                     : 'Edit ' . now()->format('Y-m-d H:i')),
             'onedrive_link'   => $upload ? '' : $validated['onedrive_link'],

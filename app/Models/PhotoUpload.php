@@ -15,7 +15,10 @@ use Illuminate\Support\Str;
  * signed here, so a shoot of several gigabytes never passes through (or fills)
  * the app server. This row is the record of where they went:
  *
- *     photoshoots/{shoot date}/{brand}/{category}/{folder}/{path inside folder}
+ *     photoshoots/{shoot date}/{categories}/{folder}/{path inside folder}
+ *
+ * (Shoots sent before brands were dropped from the form have a {brand} level
+ * between the date and the category; the prefix is stored, never rebuilt.)
  *
  * Rows only grow with real shoots, so they are kept like the bucket is — except
  * uploads that never got a single file across, which `pruneAbandoned()` clears.
@@ -52,7 +55,7 @@ class PhotoUpload extends Model
     public const ABANDONED_AFTER_DAYS = 7;
 
     protected $fillable = [
-        'user_id', 'shoot_date', 'category', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
+        'user_id', 'shoot_date', 'category', 'categories', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
         'live_status', 'live_status_by', 'live_status_at',
     ];
@@ -60,11 +63,39 @@ class PhotoUpload extends Model
     protected function casts(): array
     {
         return [
-            'shoot_date'  => 'date',
+            'shoot_date'     => 'date',
+            'categories'     => 'array',
             'verified_at'    => 'datetime',
             'folders'        => 'array',
             'live_status_at' => 'datetime',
         ];
+    }
+
+    /**
+     * `categories` is the list; `category` the same list joined for anything
+     * that only shows a label. Whichever one was set, the other follows.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (self $upload) {
+            if ($upload->isDirty('categories') && $upload->categories) {
+                $upload->category = mb_substr(implode(', ', $upload->categories), 0, 255);
+            } elseif (!$upload->categories && filled($upload->category)) {
+                $upload->categories = [$upload->category];
+            }
+        });
+    }
+
+    /** @return list<string> */
+    public function categoryList(): array
+    {
+        return $this->categories ?: array_values(array_filter([$this->category]));
+    }
+
+    /** What to call the shoot in a heading or message: brand first on older shoots. */
+    public function title(): string
+    {
+        return $this->brand ? "{$this->brand} · {$this->folder_name}" : $this->folder_name;
     }
 
     public function user(): BelongsTo
@@ -327,13 +358,12 @@ class PhotoUpload extends Model
      * twice on the same day gets "-2", "-3"… rather than writing over the first
      * one, because camera file names (IMG_0001) repeat between shoots.
      */
-    public static function prefixFor(string $shootDate, string $brand, string $category, string $folder): string
+    public static function prefixFor(string $shootDate, array $categories, string $folder): string
     {
         $base = implode('/', [
             self::ROOT,
             $shootDate,
-            Str::slug($brand) ?: 'brand',
-            Str::slug($category) ?: 'category',
+            rtrim(Str::limit(Str::slug(implode(' ', $categories)), 80, ''), '-') ?: 'category',
             Str::slug($folder) ?: 'photos',
         ]);
 

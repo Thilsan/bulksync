@@ -23,6 +23,7 @@
                 default                             => ['Uploading',  'text-blue-700',  'bg-blue-500'],
             };
             $subFolders = count(array_filter($up->folderKeys(), fn ($f) => $f !== ''));
+            $cats       = $up->categoryList();
             $initials   = collect(preg_split('/\s+/', trim($up->user?->name ?? '?')))
                 ->map(fn ($part) => mb_strtoupper(mb_substr($part, 0, 1)))->take(2)->implode('');
         @endphp
@@ -36,10 +37,17 @@
                         <span class="mt-0.5 text-base font-bold tabular-nums text-gray-900">{{ $up->shoot_date->format('d') }}</span>
                     </div>
                     <div class="min-w-0">
-                        <a href="{{ route('photo-uploads.history', ['brand' => $up->brand]) }}"
-                           class="block max-w-[14rem] truncate font-semibold text-gray-900 hover:text-brand-600" title="All {{ $up->brand }} shoots">{{ $up->brand }}</a>
+                        @if ($cats)
+                            <p class="flex max-w-[15rem] items-center gap-1.5 font-semibold text-gray-900" title="{{ implode(', ', $cats) }}">
+                                <a href="{{ route('photo-uploads.history', ['category' => $cats[0]]) }}" class="truncate hover:text-brand-600">{{ $cats[0] }}</a>
+                                @if (count($cats) > 1)
+                                    <span class="shrink-0 rounded-full bg-gray-100 px-1.5 py-px text-[11px] font-semibold text-gray-600">+{{ count($cats) - 1 }}</span>
+                                @endif
+                            </p>
+                        @endif
                         <p class="mt-0.5 whitespace-nowrap text-xs text-gray-500">
-                            {{ $up->category }}@if (!$up->shoot_date->isCurrentYear())<span class="text-gray-400"> · {{ $up->shoot_date->format('Y') }}</span>@endif
+                            @if ($up->brand)<a href="{{ route('photo-uploads.history', ['brand' => $up->brand]) }}" class="hover:text-brand-600">{{ $up->brand }}</a>@endif
+                            @if (!$up->shoot_date->isCurrentYear())<span class="text-gray-400">{{ $up->brand ? ' · ' : '' }}{{ $up->shoot_date->format('Y') }}</span>@endif
                         </p>
                     </div>
                 </div>

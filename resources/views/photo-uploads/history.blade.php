@@ -33,16 +33,18 @@
                 <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>
                 </svg>
-                <input type="text" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Search folder or brand"
+                <input type="text" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="{{ $brands->isNotEmpty() ? 'Search folder or brand' : 'Search folder' }}"
                        class="{{ $field }} w-full pl-9">
             </div>
 
+            @if ($brands->isNotEmpty() || filled($filters['brand'] ?? null))
             <select name="brand" onchange="this.form.submit()" class="{{ $field }} {{ $tone('brand') }}">
                 <option value="">Any brand</option>
                 @foreach ($brands as $b)
                     <option value="{{ $b }}" @selected(($filters['brand'] ?? '') === $b)>{{ $b }}</option>
                 @endforeach
             </select>
+            @endif
 
             <select name="category" onchange="this.form.submit()" class="{{ $field }} {{ $tone('category') }}">
                 <option value="">Any category</option>

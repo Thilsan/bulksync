@@ -1,6 +1,6 @@
 @extends('layouts.app')
 @section('title', 'Photoshoot Upload')
-@section('page-title', $upload->brand . ' · ' . $upload->shoot_date->format('d M Y'))
+@section('page-title', $upload->title() . ' · ' . $upload->shoot_date->format('d M Y'))
 
 @section('content')
 <div class="space-y-5">
@@ -15,10 +15,21 @@
 
     <div class="rounded-xl border border-gray-200 bg-white p-5">
         <div class="flex flex-wrap items-start justify-between gap-4">
-            <dl class="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-5">
+            <dl class="grid grid-cols-2 gap-x-8 gap-y-3 text-sm {{ $upload->brand ? 'sm:grid-cols-5' : 'sm:grid-cols-4' }}">
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Shoot date</dt><dd class="mt-0.5 text-gray-800">{{ $upload->shoot_date->format('d M Y') }}</dd></div>
+                @if ($upload->brand)
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Brand</dt><dd class="mt-0.5 text-gray-800">{{ $upload->brand }}</dd></div>
-                <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Category</dt><dd class="mt-0.5 text-gray-800">{{ $upload->category }}</dd></div>
+                @endif
+                <div>
+                    <dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">{{ Str::plural('Category', count($upload->categoryList())) }}</dt>
+                    <dd class="mt-1 flex flex-wrap gap-1">
+                        @forelse ($upload->categoryList() as $c)
+                            <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700">{{ $c }}</span>
+                        @empty
+                            <span class="text-gray-400">—</span>
+                        @endforelse
+                    </dd>
+                </div>
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Qty</dt><dd class="mt-0.5 text-gray-800">{{ $upload->quantity !== null ? number_format($upload->quantity) : '—' }}</dd></div>
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Uploaded by</dt><dd class="mt-0.5 text-gray-800">{{ $upload->user?->name }} · {{ $upload->created_at->format('d M, H:i') }}</dd></div>
             </dl>

@@ -5,7 +5,7 @@
     $canZip   = $upload->uploaded_count > 0 && \App\Http\Controllers\PhotoUploadController::configured();
     $isAdmin  = (bool) auth()->user()->is_super_admin;
     $running  = in_array($upload->editStatus(), [\App\Models\PhotoUpload::EDIT_EDITING, \App\Models\PhotoUpload::EDIT_PUSHING], true);
-    $confirm  = "Delete {$upload->brand} · {$upload->folder_name}?\n\n"
+    $confirm  = "Delete {$upload->title()}?\n\n"
         . number_format($upload->file_count) . ' ' . Str::plural('file', $upload->file_count) . ' will be removed from the bucket. This cannot be undone.'
         . ($running ? "\n\nIt is being edited right now — that edit will lose its original photos." : '');
 @endphp

@@ -86,6 +86,7 @@ class PhotoUploadListTest extends TestCase
             'user_id' => $other->id, 'folder_name' => 'Wallets Nov']);                                          // Wallets Nov
 
         $this->assertSame(['Folder 1'], $this->folders(['brand' => 'cole haan', 'category' => "Men's Fashion"]));
+        $this->assertSame(['Folder 2'], $this->folders(['category' => 'Lingerie']));
         $this->assertSame(['Folder 2'], $this->folders(['status' => PhotoUpload::INCOMPLETE]));
         $this->assertSame(['Folder 2'], $this->folders(['from' => '2026-11-10', 'to' => '2026-11-20']));
         $this->assertSame(['Folder 1', 'Folder 2'], $this->folders(['user' => $this->photographer->id]));
@@ -149,6 +150,29 @@ class PhotoUploadListTest extends TestCase
         $this->assertCount(10, $m[1]);
         $this->assertSame('Folder 12', $m[1][0]);
         $this->assertNotContains('Folder 1', $m[1]);
+    }
+
+    public function test_a_shoot_without_a_brand_shows_its_categories_and_hides_the_brand_filter(): void
+    {
+        $shoot = $this->shoot(['brand' => null, 'category' => null, 'categories' => ['Beauty', 'Home']]);
+
+        $this->assertSame('Beauty, Home', $shoot->fresh()->category);
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
+            ->assertOk()
+            ->assertSee('Folder 1')
+            ->assertSee('Beauty')
+            ->assertSee('+1')
+            ->assertDontSee('Any brand');
+
+        $this->assertSame(['Folder 1'], $this->folders(['category' => 'Home']));
+        $this->assertSame([], $this->folders(['category' => 'Lingerie']));
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.show', $shoot))
+            ->assertOk()
+            ->assertSee('Categories')
+            ->assertSee('Home')
+            ->assertDontSee('>Brand<', false);
     }
 
     public function test_editors_can_browse_all_uploads_and_the_sidebar_offers_it(): void
