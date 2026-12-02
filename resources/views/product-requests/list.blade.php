@@ -395,6 +395,11 @@
                                 <span class="w-1.5 h-1.5 rounded-full bg-current opacity-70"></span>
                                 {{ $item->listStatusLabel() }}
                             </span>
+                            @if($item->isPartiallyPublished() && $item->status !== \App\Models\ProductRequest::PUBLISHED)
+                                <div class="mt-1">
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-50 text-amber-700 border-amber-200 whitespace-nowrap">{{ $item->partialPublishLabel() }}</span>
+                                </div>
+                            @endif
                         </td>
 
                         <td class="px-3 py-3.5">
