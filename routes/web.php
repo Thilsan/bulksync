@@ -342,7 +342,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/{productRequest}/images-received',   [ProductRequestController::class, 'imagesReceived'])->name('images-received');
         Route::post('/{productRequest}/chase-mapping',     [ProductRequestController::class, 'chaseMapping'])->name('chase-mapping');
         Route::post('/{productRequest}/it-support',        [ProductRequestController::class, 'emailItSupport'])->name('it-support');
-        Route::post('/{productRequest}/check-sheet-copy',  [ProductRequestController::class, 'checkSheetDescriptions'])->name('check-sheet-copy');
         Route::post('/{productRequest}/assign',            [ProductRequestController::class, 'assign'])->name('assign');
         Route::post('/{productRequest}/restaff',           [ProductRequestController::class, 'restaff'])->name('restaff');
         Route::post('/{productRequest}/claim',             [ProductRequestController::class, 'claim'])->name('claim');

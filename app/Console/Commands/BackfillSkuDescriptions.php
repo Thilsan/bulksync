@@ -41,7 +41,7 @@ class BackfillSkuDescriptions extends Command
         $query = ProductRequest::query()
             ->whereNotIn('status', ProductRequest::CLOSED_STATUSES)
             ->whereHas('skus', fn ($q) => $q->where('in_shopify', true)
-                ->where(fn ($w) => $w->whereNull('has_description')->orWhereNull('sheet_has_description')))
+                ->whereNull('has_description'))
             ->with('store')
             ->orderBy('id');
 
@@ -63,7 +63,7 @@ class BackfillSkuDescriptions extends Command
         $blank   = 0;
 
         foreach ($requests as $request) {
-            $unchecked = max($request->descriptionsUncheckedCount(), $request->sheetUncheckedCount());
+            $unchecked = $request->descriptionsUncheckedCount();
 
             if (!$commit) {
                 $this->line("Would re-check {$request->reference} — {$request->brand} on "

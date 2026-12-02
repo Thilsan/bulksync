@@ -67,8 +67,6 @@
     };
 
     $needsCopy = $request->needsContentCount();
-    $unchecked = $request->sheetUncheckedCount();
-    $notOnSheet = $request->skusNotOnSheet()->count();
 
     $card    = 'bg-white rounded-2xl border border-gray-200/80 shadow-sm';
     $btn     = 'inline-flex items-center justify-center gap-1.5 rounded-lg text-sm font-medium px-3.5 py-2 transition-colors';
@@ -289,11 +287,7 @@
             @if($needsCopy > 0)
                 <div class="{{ $ask }} bg-amber-50 border-amber-200 text-amber-900">
                     <span class="{{ $askIcon }} bg-amber-100 text-amber-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ $docIcon }}"/></svg></span>
-                    <p class="{{ $askText }}"><span class="font-medium">Awaiting content.</span> {{ number_format($needsCopy) }} product(s) have no description in the uploaded file or the sheet.</p>
-                    <form method="POST" action="{{ route('product-requests.check-sheet-copy', $request) }}">
-                        @csrf
-                        <button type="submit" class="{{ $small }} bg-white border border-amber-300 hover:bg-amber-100">Check again</button>
-                    </form>
+                    <p class="{{ $askText }}"><span class="font-medium">Awaiting content.</span> {{ number_format($needsCopy) }} product(s) have no description in Shopify or the uploaded file.</p>
                     <form method="POST" action="{{ route('product-requests.ai-content', $request) }}">
                         @csrf
                         <input type="hidden" name="scope" value="missing_description">
@@ -305,46 +299,6 @@
                         <input type="hidden" name="scope" value="missing_description">
                         <input type="hidden" name="answer" value="skip">
                         <button type="submit" class="{{ $small }} bg-white border border-amber-300 hover:bg-amber-100">Skip</button>
-                    </form>
-                </div>
-            @endif
-
-            {{-- Looked for and not found: whether copy exists is unknown, so the
-                 person decides — look again, or confirm none is coming. --}}
-            @if($notOnSheet > 0)
-                <div class="{{ $ask }} bg-amber-50 border-amber-200 text-amber-900">
-                    <span class="{{ $askIcon }} bg-amber-100 text-amber-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ $docIcon }}"/></svg></span>
-                    <p class="{{ $askText }}"><span class="font-medium">Not on the sheet.</span> {{ number_format($notOnSheet) }} product(s) weren't found on the {{ $request->category }} tab.</p>
-                    <form method="POST" action="{{ route('product-requests.check-sheet-copy', $request) }}">
-                        @csrf
-                        <button type="submit" class="{{ $small }} bg-white border border-amber-300 hover:bg-amber-100">Check again</button>
-                    </form>
-                    <form method="POST" action="{{ route('product-requests.ai-content', $request) }}">
-                        @csrf
-                        <input type="hidden" name="scope" value="not_on_sheet">
-                        <input type="hidden" name="answer" value="generate">
-                        <button type="submit" class="{{ $small }} bg-brand-600 hover:bg-brand-700 text-white"
-                                onclick="return confirm('Generate descriptions for {{ $notOnSheet }} product(s) that are not on the sheet?')">Generate anyway</button>
-                    </form>
-                    <form method="POST" action="{{ route('product-requests.ai-content', $request) }}">
-                        @csrf
-                        <input type="hidden" name="scope" value="not_on_sheet">
-                        <input type="hidden" name="answer" value="skip">
-                        <button type="submit" class="{{ $small }} bg-white border border-amber-300 hover:bg-amber-100">Skip</button>
-                    </form>
-                </div>
-            @endif
-
-            @if($needsCopy === 0 && $notOnSheet === 0 && $unchecked > 0)
-                {{-- Null is "nobody read the sheet", not "the sheet is blank".
-                     Offering to generate on that risks writing over copy the
-                     brand team did supply. --}}
-                <div class="{{ $ask }} bg-amber-50 border-amber-200 text-amber-900">
-                    <span class="{{ $askIcon }} bg-amber-100 text-amber-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ $docIcon }}"/></svg></span>
-                    <p class="{{ $askText }}"><span class="font-medium">Awaiting content.</span> The sheet couldn&#39;t be read automatically for {{ number_format($unchecked) }} product(s).</p>
-                    <form method="POST" action="{{ route('product-requests.check-sheet-copy', $request) }}">
-                        @csrf
-                        <button type="submit" class="{{ $small }} bg-brand-600 hover:bg-brand-700 text-white">Try again</button>
                     </form>
                 </div>
             @endif
@@ -369,13 +323,11 @@
                 $outstanding = $request->pending_skus + $request->not_mapped_skus;
                 $notOnShopify = $request->skus()->where('in_shopify', false)->count();
                 // At the copy stage, nothing has started until someone generates
-                // (or the sheet supplies it): say what to do, not what comes later.
+                // (or someone skips): say what to do, not what comes later.
                 $contentStep = null;
                 if ($request->status === \App\Models\ProductRequest::AI_CONTENT && !$request->aiContentSession && !$closed) {
                     $contentStep = match (true) {
-                        $unchecked > 0             => 'check',
                         $needsCopy > 0             => 'generate',
-                        $notOnSheet > 0            => 'not_on_sheet',
                         default                    => null,
                     };
                 }
@@ -432,10 +384,7 @@
                     : ($draftsPushed > 0 ? 'check' : ($draftsBuilt > 0 ? 'push' : 'build'));
 
                 $upNext = $contentStep ? match ($contentStep) {
-                        // Only reached when the automatic look-up could not read the sheet.
-                        'check'        => ['Check the sheet again', "The sheet couldn't be read automatically for " . number_format($unchecked) . ' product(s). Try again, so nothing the brand team wrote gets written over.'],
                         'generate'     => ['Generate AI content', 'AI writes the descriptions for the ' . number_format($needsCopy) . ' product(s) that have none.'],
-                        'not_on_sheet' => ['Generate AI content or skip', number_format($notOnSheet) . ' product(s) are not on the sheet — decide in the yellow box above.'],
                     }
                     : ($missingProducts
                     ? ($usesMapping
@@ -637,14 +586,7 @@
                                 </form>
                             @endif
                             {{-- The copy step's own action, right where it says what to do. --}}
-                            @if($contentStep === 'check')
-                                <form method="POST" action="{{ route('product-requests.check-sheet-copy', $request) }}" x-data="{ busy: false }" @submit="busy = true">
-                                    @csrf
-                                    <button type="submit" :disabled="busy" class="{{ $btnMain }} disabled:opacity-70">
-                                        <span x-text="busy ? 'Checking the sheet…' : 'Try again'">Try again</span>
-                                    </button>
-                                </form>
-                            @elseif($contentStep === 'generate')
+                            @if($contentStep === 'generate')
                                 <form method="POST" action="{{ route('product-requests.ai-content', $request) }}" x-data="{ busy: false }" @submit="busy = true">
                                     @csrf
                                     <input type="hidden" name="scope" value="missing_description">

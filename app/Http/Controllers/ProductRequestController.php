@@ -1731,44 +1731,6 @@ class ProductRequestController extends Controller implements HasMiddleware
     }
 
     /**
-     * Read the tracking sheet to see which SKUs the brand team supplied copy for.
-     *
-     * This is what decides whether content has to be written: a blank Description
-     * column on the sheet means nobody is coming with copy later.
-     */
-    public function checkSheetDescriptions(ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
-    {
-        $this->authorizeView($productRequest, $user);
-
-        set_time_limit(300);
-
-        try {
-            $result = $this->draftBuilder->syncSheetDescriptions($productRequest);
-        } catch (\Throwable $e) {
-            Log::error("Sheet description check failed for {$productRequest->reference}: " . $e->getMessage());
-            return back()->with('warning', $e->getMessage());
-        }
-
-        if ($result['checked'] === 0) {
-            return back()->with('warning', "None of these SKUs were found on the sheet's \"{$productRequest->category}\" tab, "
-                . 'so it is not known whether the brand team wrote copy for them.');
-        }
-
-        $this->workflow->autoAdvance($productRequest->refresh(), $user);
-
-        $message = "Sheet checked against the \"{$result['column']}\" column: "
-            . "{$result['with']} SKU(s) have copy, {$result['without']} do not.";
-
-        if ($missing = $result['missing_from_sheet']) {
-            $shown    = array_slice($missing, 0, 10);
-            $message .= ' ' . count($missing) . ' SKU(s) have no row on the sheet: ' . implode(', ', $shown)
-                . (count($missing) > count($shown) ? '…' : '') . '.';
-        }
-
-        return back()->with('success', $message);
-    }
-
-    /**
      * Answer "does this need a photoshoot?".
      *
      * Yes puts it in the Photoshoot Schedule and asks the brand manager for the
@@ -2189,16 +2151,9 @@ class ProductRequestController extends Controller implements HasMiddleware
         $this->authorizeView($productRequest, $user);
 
         $data  = $request->validate([
-            'scope'  => 'nullable|in:all,missing_description,not_on_sheet',
+            'scope'  => 'nullable|in:all,missing_description',
             'answer' => 'nullable|in:generate,skip',
         ]);
-
-        // SKUs the sheet did not have: answering is the person confirming no
-        // copy is coming for them, which turns them into ordinary blank ones.
-        if (($data['scope'] ?? null) === 'not_on_sheet') {
-            $productRequest->skusNotOnSheet()->update(['sheet_has_description' => false]);
-            $data['scope'] = 'missing_description';
-        }
 
         $onlyBlank = ($data['scope'] ?? 'all') === 'missing_description';
 

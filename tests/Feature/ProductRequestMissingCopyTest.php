@@ -386,11 +386,10 @@ class ProductRequestMissingCopyTest extends TestCase
     }
 
     /**
-     * Null is "nobody read the sheet", not "the sheet is blank" — the state every
-     * request from before these columns existed is in. Saying so beats offering to
-     * write over copy the brand team may well have supplied.
+     * The sheet is no longer read: a live SKU with no description in Shopify and
+     * none from an uploaded file is simply one that needs content.
      */
-    public function test_an_unread_sheet_is_reported_as_needing_a_check(): void
+    public function test_a_sku_with_no_description_anywhere_is_offered_without_any_sheet(): void
     {
         $request = $this->request(described: 0, blank: 0);
 
@@ -405,14 +404,14 @@ class ProductRequestMissingCopyTest extends TestCase
             ]);
         }
 
-        $this->assertSame(12, $request->sheetUncheckedCount());
-        $this->assertSame(0, $request->needsContentCount());
-        $this->assertFalse($request->canOfferContentForMissing());
+        $this->assertSame(12, $request->needsContentCount());
+        $this->assertTrue($request->canOfferContentForMissing());
 
         $this->actingAs($this->user)
             ->get(route('product-requests.show', $request))
             ->assertOk()
-            ->assertSee('be read automatically for 12 product(s)');
+            ->assertSee('12 product(s) have no description in Shopify or the uploaded file')
+            ->assertDontSee('the sheet');
     }
 
     /** Copy on the sheet is theirs to apply — not ours to write over. */
@@ -470,7 +469,7 @@ class ProductRequestMissingCopyTest extends TestCase
             ->expectsOutputToContain("Would re-check {$request->reference}")
             ->assertSuccessful();
 
-        $this->assertSame(1, $request->sheetUncheckedCount(), 'A dry run must change nothing.');
+        $this->assertSame(1, $request->descriptionsUncheckedCount(), 'A dry run must change nothing.');
     }
 
     public function test_the_backfill_skips_requests_already_checked(): void
