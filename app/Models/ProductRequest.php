@@ -144,11 +144,10 @@ class ProductRequest extends Model
             'what'  => 'Review the request, check the SKU validation result, and assign the people who will work on it.',
         ],
         self::WAITING_MAPPING => [
-            // The brand manager maps in Cegid themselves — there is no separate
-            // Supply Chain team to hand it to.
-            'role'  => 'Brand Team',
-            'role_key' => 'brand_manager',
-            'field' => 'brand_manager_id',
+            // Brand Team is retired: E-Commerce owns the Cegid mapping follow-up.
+            'role'  => 'E-Commerce Team',
+            'role_key' => 'ecommerce',
+            'field' => 'assigned_to',
             'what'  => 'Map the outstanding SKUs in Cegid, then record the result on the SKUs tab. The request moves on by itself once every SKU is mapped — nobody needs to re-submit it.',
         ],
         self::SKU_VERIFIED => [
@@ -624,7 +623,7 @@ class ProductRequest extends Model
      * manager does the Cegid mapping themselves, which is who the mapping stage
      * now names and who gets asked for it.
      */
-    public const RETIRED_ROLES = ['qa_owner_id', 'content_owner_id', 'image_editor_id', 'supply_chain_id'];
+    public const RETIRED_ROLES = ['qa_owner_id', 'content_owner_id', 'image_editor_id', 'supply_chain_id', 'brand_manager_id'];
 
     /** The people a request can be assigned to, and what to call each. */
     public const ASSIGNMENT_ROLES = [
@@ -1154,13 +1153,63 @@ class ProductRequest extends Model
     /** Memo for hasSkusMissingFromShopify(): a list asks it twice per row. */
     protected ?bool $missingFromShopify = null;
 
+    /**
+     * How much of the request is actually live on Shopify: every SKU counts, and
+     * one is live only when it is on Shopify and published there. 15 of 20 live
+     * is 75%. Memoised: a list asks for it per row, more than once.
+     *
+     * @return array{total:int, live:int, percent:int}
+     */
+    public function publishProgress(): array
+    {
+        if ($this->publishProgress === null) {
+            $row = $this->skus()->toBase()->selectRaw(
+                'count(*) as total, coalesce(sum(case when in_shopify = 1 and shopify_published = 1 then 1 else 0 end), 0) as live'
+            )->first();
+
+            $total = (int) ($row->total ?? 0);
+            $live  = (int) ($row->live ?? 0);
+
+            $this->publishProgress = [
+                'total'   => $total,
+                'live'    => $live,
+                // Floor, so 199 of 200 never reads as a finished 100%.
+                'percent' => $total > 0 ? (int) floor($live / $total * 100) : 0,
+            ];
+        }
+
+        return $this->publishProgress;
+    }
+
+    protected ?array $publishProgress = null;
+
+    /** Closed as Published, yet some of its products are not live on Shopify. */
+    public function isPartiallyPublished(): bool
+    {
+        if ($this->status !== self::PUBLISHED) {
+            return false;
+        }
+
+        $p = $this->publishProgress();
+
+        return $p['total'] > 0 && $p['live'] < $p['total'];
+    }
+
     public function listStatusLabel(): string
     {
+        if ($this->isPartiallyPublished()) {
+            return 'Partially published · ' . $this->publishProgress()['percent'] . '%';
+        }
+
         return $this->hasSkusMissingFromShopify() ? 'SKU Not Mapped' : $this->stageLabel($this->listStage());
     }
 
     public function listStatusColor(): string
     {
+        if ($this->isPartiallyPublished()) {
+            return 'bg-amber-50 text-amber-700 border-amber-200';
+        }
+
         return $this->hasSkusMissingFromShopify()
             ? 'bg-red-50 text-red-700 border-red-200'
             : (self::STATUS_COLORS[$this->listStage()] ?? 'bg-gray-100 text-gray-700 border-gray-200');

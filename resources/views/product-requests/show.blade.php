@@ -12,6 +12,7 @@
             ['Showroom launch', $request->store_launch_date?->format('d M Y') ?? '—', 'M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6'],
             ['Requested by',    $request->requesterName(),                            'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z'],
             $request->published_at ? ['Published', $request->published_at->format('d M Y'), 'M5 13l4 4L19 7'] : null,
+            $request->isPartiallyPublished() ? ['Partially published', $request->publishProgress()['live'] . ' of ' . $request->publishProgress()['total'] . ' live · ' . $request->publishProgress()['percent'] . '%', 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'] : null,
         ]);
     @endphp
     <div class="flex flex-wrap gap-2">

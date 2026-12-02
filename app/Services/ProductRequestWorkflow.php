@@ -704,7 +704,8 @@ class ProductRequestWorkflow
      */
     private function mappingOwnerFor(ProductRequest $request): ?User
     {
-        return $request->ownerFor('brand_manager_id')
+        return $request->ownerFor('assigned_to')
+            ?? $request->ownerFor('brand_manager_id')
             ?? User::brandManagersForCategory($request->category, $request->brand, $request->store_id)->first()
             ?? $request->user;
     }
