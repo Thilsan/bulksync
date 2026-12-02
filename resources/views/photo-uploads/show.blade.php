@@ -166,8 +166,32 @@
                             </tr>
                         @endif
                         @php $lastDir = $dir; @endphp
+                        @php
+                            $url   = $linkFor($file);
+                            $thumb = $thumbFor($file);
+                            $full  = $url && $file->viewableInBrowser() ? $url : $thumb;
+                        @endphp
                         <tr>
-                            <td class="px-5 py-2 font-mono text-xs text-gray-700 {{ $dir !== '' ? 'pl-10' : '' }}">{{ $dir !== '' ? substr($path, strlen($dir) + 1) : $path }}</td>
+                            <td class="px-5 py-2 {{ $dir !== '' ? 'pl-10' : '' }}">
+                                <div class="flex items-center gap-3">
+                                    @if ($thumb || $file->needsThumb())
+                                        <button type="button" title="Preview {{ $path }}"
+                                                data-lightbox="folder-{{ $loop->parent->index }}" data-full="{{ $full }}" data-name="{{ $path }}"
+                                                @unless ($thumb) data-pending="{{ $file->id }}" data-type="{{ $file->typeLabel() }}" @endunless
+                                                @click="$dispatch('photo-lightbox', { el: $el })"
+                                                class="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-gray-100 ring-1 ring-gray-200 transition hover:ring-2 hover:ring-brand-400">
+                                            @if ($thumb)
+                                                <img src="{{ $thumb }}" alt="" loading="lazy" decoding="async" class="h-full w-full object-cover">
+                                            @else
+                                                <span class="absolute inset-0 animate-pulse bg-gray-200" title="Preview is being made"></span>
+                                            @endif
+                                        </button>
+                                    @else
+                                        <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-gray-50 text-[10px] font-semibold tracking-wide text-gray-400 ring-1 ring-gray-200">{{ $file->typeLabel() }}</span>
+                                    @endif
+                                    <span class="font-mono text-xs text-gray-700">{{ $dir !== '' ? substr($path, strlen($dir) + 1) : $path }}</span>
+                                </div>
+                            </td>
                             <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-gray-500">{{ \Illuminate\Support\Number::fileSize($file->size, 1) }}</td>
                             <td class="px-5 py-2">
                                 @if ($file->status === \App\Models\PhotoUploadFile::UPLOADED)
@@ -177,7 +201,7 @@
                                 @endif
                             </td>
                             <td class="px-5 py-2 text-right">
-                                @if ($url = $linkFor($file))
+                                @if ($url)
                                     <a href="{{ $url }}" target="_blank" rel="noopener" class="text-xs font-medium text-brand-600 hover:underline">Open</a>
                                 @endif
                             </td>
@@ -195,4 +219,101 @@
 </div>
 
 @include('photo-uploads.partials.downloader')
+
+{{-- Full-size view of a photo. ← → move through its folder, Esc closes. --}}
+<div x-data="photoLightbox()" x-cloak x-show="items.length" x-transition.opacity
+     @photo-lightbox.window="open($event.detail.el)"
+     @keydown.window.escape="close()" @keydown.window.arrow-right="step(1)" @keydown.window.arrow-left="step(-1)"
+     @click.self="close()"
+     class="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-gray-950/90 p-4 backdrop-blur-sm">
+    <template x-if="items.length">
+        <div class="flex max-h-full w-full max-w-5xl flex-col items-center" @click.self="close()">
+            <div class="relative flex min-h-[12rem] w-full items-center justify-center" @click.self="close()">
+                <div x-show="loading" class="absolute h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white"></div>
+                <img :src="items[index].full" :alt="items[index].name" x-on:load="loading = false" x-on:error="loading = false"
+                     class="max-h-[80vh] max-w-full rounded-lg object-contain shadow-2xl transition-opacity" :class="loading && 'opacity-0'">
+                <button type="button" x-show="items.length > 1" @click="step(-1)" aria-label="Previous photo"
+                        class="absolute left-0 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white hover:bg-white/20 sm:-left-14">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <button type="button" x-show="items.length > 1" @click="step(1)" aria-label="Next photo"
+                        class="absolute right-0 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white hover:bg-white/20 sm:-right-14">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+            <div class="mt-3 flex w-full items-center justify-between gap-4 text-sm text-white/80">
+                <span class="truncate font-mono text-xs" x-text="items[index].name"></span>
+                <span class="flex shrink-0 items-center gap-4">
+                    <span class="tabular-nums text-xs text-white/50" x-show="items.length > 1" x-text="`${index + 1} of ${items.length}`"></span>
+                    <a :href="items[index].full" target="_blank" rel="noopener" class="text-xs font-medium hover:text-white">Open in new tab</a>
+                    <button type="button" @click="close()" class="rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium hover:bg-white/20">Close</button>
+                </span>
+            </div>
+        </div>
+    </template>
+</div>
+
+<script>
+function photoLightbox() {
+    return {
+        items: [], index: 0, loading: false,
+
+        // The photos of the folder the clicked one is in, as the page lists them.
+        open(el) {
+            const all = [...document.querySelectorAll(`[data-lightbox="${el.dataset.lightbox}"]`)].filter(b => b.dataset.full);
+            const at  = all.indexOf(el);
+            if (at < 0) return;                              // no preview yet and the browser cannot show the original
+            this.items   = all.map(b => ({ full: b.dataset.full, name: b.dataset.name }));
+            this.index   = at;
+            this.loading = true;
+        },
+        step(by) {
+            if (this.items.length < 2) return;
+            this.index   = (this.index + by + this.items.length) % this.items.length;
+            this.loading = true;
+        },
+        close() { this.items = []; },
+    };
+}
+
+// Previews still being made when the page loaded: ask every few seconds and
+// drop each one in as it is ready. Gives up after ten minutes; a reload asks again.
+(() => {
+    const url = @js(route('photo-uploads.thumbs', $upload));
+    const started = Date.now();
+
+    async function poll() {
+        const waiting = [...document.querySelectorAll('[data-pending]')];
+        if (!waiting.length || Date.now() - started > 600_000) return;
+
+        try {
+            const ids = waiting.slice(0, 500).map(b => b.dataset.pending).join(',');
+            const res = await fetch(`${url}?ids=${ids}`, { headers: { Accept: 'application/json' } });
+            if (res.ok) {
+                const { thumbs } = await res.json();
+                for (const b of waiting) {
+                    if (!(b.dataset.pending in thumbs)) continue;
+                    const src = thumbs[b.dataset.pending];
+                    delete b.dataset.pending;
+                    let child;
+                    if (src) {
+                        child = Object.assign(document.createElement('img'), { src, alt: '', decoding: 'async', className: 'h-full w-full object-cover' });
+                        b.dataset.full ||= src;
+                    } else {
+                        child = Object.assign(document.createElement('span'), {
+                            textContent: b.dataset.type,
+                            className: 'flex h-full w-full items-center justify-center text-[10px] font-semibold text-gray-400',
+                        });
+                    }
+                    b.replaceChildren(child);
+                }
+            }
+        } catch (e) { /* try again next round */ }
+
+        setTimeout(poll, 5000);
+    }
+
+    setTimeout(poll, 4000);
+})();
+</script>
 @endsection

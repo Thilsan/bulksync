@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\DeletePhotoUploadObjectsJob;
+use App\Jobs\MakePhotoUploadThumbsJob;
 use App\Models\PhotoUpload;
 use App\Models\PhotoUploadFile;
 use App\Models\ProductRequest;
 use App\Models\User;
+use App\Support\Queues;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -281,6 +284,8 @@ class PhotoUploadController extends Controller implements HasMiddleware
                 : back()->with('error', $message);
         }
 
+        MakePhotoUploadThumbsJob::queueFor($upload);
+
         if ($request->expectsJson()) {
             return response()->json([
                 'status'         => $upload->status,
@@ -329,6 +334,11 @@ class PhotoUploadController extends Controller implements HasMiddleware
         // Not built until the bucket is set up: the page still shows the shoot without it.
         $disk = self::configured() ? Storage::disk(PhotoUpload::DISK) : null;
 
+        // Shoots from before previews existed, and photos that arrived on a re-check.
+        if ($disk) {
+            MakePhotoUploadThumbsJob::queueFor($upload);
+        }
+
         return view('photo-uploads.show', [
             'upload'     => $upload,
             'editable'   => $folders->sum('editable'),
@@ -337,6 +347,33 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'linkFor'    => fn (PhotoUploadFile $f) => $disk && $f->status === PhotoUploadFile::UPLOADED
                 ? $disk->temporaryUrl($f->object_key, now()->addMinutes(30))
                 : null,
+            'thumbFor'   => fn (PhotoUploadFile $f) => $disk && $f->thumb_key
+                ? $disk->temporaryUrl($f->thumb_key, now()->addMinutes(30))
+                : null,
+        ]);
+    }
+
+    /**
+     * Previews made since the page loaded: {file id: link}. The shoot page asks
+     * every few seconds while some are still being made.
+     */
+    public function thumbs(Request $request, PhotoUpload $upload): JsonResponse
+    {
+        abort_unless(self::configured(), 503, 'The photoshoot bucket is not set up yet.');
+
+        $ids  = array_slice(array_filter(array_map('intval', explode(',', (string) $request->query('ids')))), 0, 500);
+        $disk = Storage::disk(PhotoUpload::DISK);
+
+        $files = $upload->files()->whereIn('id', $ids)
+            ->where(fn ($q) => $q->whereNotNull('thumb_key')->orWhereNotNull('thumb_failed_at'))
+            ->get(['id', 'thumb_key']);
+
+        return response()->json([
+            // null: no preview can be made — the page stops waiting for it.
+            'thumbs' => $files->mapWithKeys(fn ($f) => [
+                $f->id => $f->thumb_key ? $disk->temporaryUrl($f->thumb_key, now()->addMinutes(30)) : null,
+            ]),
+            'waiting' => $upload->files()->needingThumb()->count(),
         ]);
     }
 
@@ -384,13 +421,15 @@ class PhotoUploadController extends Controller implements HasMiddleware
     {
         abort_unless($user->is_super_admin, 403, 'Only a super admin can delete a shoot.');
 
-        $keys  = $upload->files()->pluck('object_key')->all();
+        $files = $upload->files()->get(['object_key', 'thumb_key']);
+        $keys  = $files->pluck('object_key')->all();
         $label = $upload->title();
 
         DB::transaction(fn () => $upload->delete());       // file rows cascade
 
         if ($keys && self::configured()) {
-            \App\Jobs\DeletePhotoUploadObjectsJob::dispatch($keys);
+            DeletePhotoUploadObjectsJob::dispatch([...$keys, ...$files->pluck('thumb_key')->filter()->all()])
+                ->onQueue(Queues::MAINTENANCE);
         }
 
         Log::info('Photoshoot deleted', ['upload' => $upload->id, 'by' => $user->id, 'files' => count($keys)]);

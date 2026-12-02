@@ -456,7 +456,8 @@ class PhotoUploadEditTest extends TestCase
     {
         Queue::fake();
         $upload = $this->foldered();
-        $keys   = $upload->files()->pluck('object_key')->sort()->values()->all();
+        $upload->files()->first()->update(['thumb_key' => 'photoshoot-thumbs/preview.jpg']);
+        $keys   = $upload->files()->pluck('object_key')->push('photoshoot-thumbs/preview.jpg')->sort()->values()->all();
         $editor = $this->editor();
 
         $this->actingAs($editor)->get(route('photo-uploads.show', $upload))
@@ -480,8 +481,9 @@ class PhotoUploadEditTest extends TestCase
         $this->assertSame(0, PhotoUploadFile::where('photo_upload_id', $upload->id)->count());
         $this->assertNull($run->fresh()->photo_upload_id);          // the edit run is kept
 
-        // The exact keys, not the folder — a new upload may get the same folder.
-        Queue::assertPushed(\App\Jobs\DeletePhotoUploadObjectsJob::class,
+        // The exact keys, not the folder — a new upload may get the same folder —
+        // and the previews with them, on a queue Horizon actually works.
+        Queue::assertPushedOn(\App\Support\Queues::MAINTENANCE, \App\Jobs\DeletePhotoUploadObjectsJob::class,
             fn ($job) => collect($job->keys)->sort()->values()->all() === $keys);
     }
 
