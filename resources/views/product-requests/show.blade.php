@@ -118,6 +118,10 @@
                 <h2 class="font-display text-2xl leading-tight text-gray-900 truncate">{{ $request->displayName() }}</h2>
                 <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border {{ $request->hasSkusMissingFromShopify() ? $request->listStatusColor() : $request->statusColor() }}">{{ $request->hasSkusMissingFromShopify() ? 'SKU Not Mapped' : $request->statusLabel() }}</span>
+                    @if($request->isPartiallyPublished())
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-50 text-amber-700 border-amber-200"
+                              title="{{ $request->publishProgress()['live'] }} of {{ $request->publishProgress()['total'] }} SKUs are live on Shopify">{{ $request->partialPublishLabel() }}</span>
+                    @endif
                     @unless($closed)
                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium {{ $dueTone }}">
                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -2062,7 +2066,7 @@
 
                 <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex flex-wrap items-center justify-end gap-2">
                     <span x-show="loaded" class="mr-auto text-xs text-gray-500"
-                          x-text="`${(data?.products || []).filter(p => p.status === 'active').length} of ${(data?.products || []).length} live · ${chosen.length} selected · ${channels.length} ${channels.length === 1 ? 'channel' : 'channels'}`"></span>
+                          x-text="`${(data?.products || []).filter(p => p.status === 'active').length} of ${(data?.products || []).length} live (${(data?.products || []).length ? Math.floor((data.products.filter(p => p.status === 'active').length / data.products.length) * 100) : 0}%) · ${chosen.length} selected · ${channels.length} ${channels.length === 1 ? 'channel' : 'channels'}`"></span>
                     <button type="button" @click="showPublishPreview = false" class="{{ $btnAlt }}">Not yet</button>
                     <button type="submit" :disabled="!loaded || busy || one !== null || (!chosen.length && !allLive)" class="{{ $btnMain }} disabled:opacity-50">
                         <svg class="w-4 h-4" :class="busy && 'animate-spin'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>

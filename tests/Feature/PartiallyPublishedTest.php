@@ -48,8 +48,17 @@ class PartiallyPublishedTest extends TestCase
         $this->assertSame('Published', $r->listStatusLabel());
     }
 
-    public function test_open_request_is_not_called_partially_published(): void
+    public function test_an_open_request_with_some_live_shows_progress_but_keeps_its_stage(): void
     {
-        $this->assertFalse($this->request(ProductRequest::SKU_VERIFIED, 3, 2)->isPartiallyPublished());
+        $r = $this->request(ProductRequest::AI_CONTENT, 3, 2);
+
+        $this->assertTrue($r->isPartiallyPublished());
+        $this->assertSame('Partially published · 60%', $r->partialPublishLabel());
+        $this->assertNotSame($r->partialPublishLabel(), $r->listStatusLabel());
+    }
+
+    public function test_nothing_live_is_not_partial(): void
+    {
+        $this->assertFalse($this->request(ProductRequest::AI_CONTENT, 0, 5)->isPartiallyPublished());
     }
 }

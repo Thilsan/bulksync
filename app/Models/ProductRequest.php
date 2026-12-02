@@ -1183,22 +1183,30 @@ class ProductRequest extends Model
 
     protected ?array $publishProgress = null;
 
-    /** Closed as Published, yet some of its products are not live on Shopify. */
+    /** Some of its products are live on Shopify and some are not, at whatever stage it is. */
     public function isPartiallyPublished(): bool
     {
-        if ($this->status !== self::PUBLISHED) {
+        if ($this->status === self::CANCELLED) {
             return false;
         }
 
         $p = $this->publishProgress();
 
-        return $p['total'] > 0 && $p['live'] < $p['total'];
+        return $p['live'] > 0 && $p['live'] < $p['total'];
+    }
+
+    /** "Partially published · 75%" */
+    public function partialPublishLabel(): string
+    {
+        return 'Partially published · ' . $this->publishProgress()['percent'] . '%';
     }
 
     public function listStatusLabel(): string
     {
-        if ($this->isPartiallyPublished()) {
-            return 'Partially published · ' . $this->publishProgress()['percent'] . '%';
+        // Once closed as Published the status itself says so; earlier stages keep
+        // their own label and show the progress beside it.
+        if ($this->status === self::PUBLISHED && $this->isPartiallyPublished()) {
+            return $this->partialPublishLabel();
         }
 
         return $this->hasSkusMissingFromShopify() ? 'SKU Not Mapped' : $this->stageLabel($this->listStage());
@@ -1206,7 +1214,7 @@ class ProductRequest extends Model
 
     public function listStatusColor(): string
     {
-        if ($this->isPartiallyPublished()) {
+        if ($this->status === self::PUBLISHED && $this->isPartiallyPublished()) {
             return 'bg-amber-50 text-amber-700 border-amber-200';
         }
 
