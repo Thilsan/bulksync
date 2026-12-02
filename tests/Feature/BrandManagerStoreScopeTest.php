@@ -290,10 +290,10 @@ class BrandManagerStoreScopeTest extends TestCase
             ->json('brand_managers'));
         $this->assertSame('Brand Person', $ask($this->samsonite, 'pourchet'));
 
-        // And it is the person the real request gets.
+        // Brand Team is retired, so the real request is no longer staffed with one.
         $request = $this->request($this->blueSalon, 'Leather Goods', 'OTHER BRAND');
         app(ProductRequestWorkflow::class)->staffFromCategory($request, notify: false);
-        $this->assertSame('Blue Salon Person', $request->fresh()->ownerFor('brand_manager_id')?->name);
+        $this->assertNull($request->fresh()->ownerFor('brand_manager_id'));
     }
 
     // ── Changing the settings reaches requests already open ─────────────────
@@ -303,7 +303,7 @@ class BrandManagerStoreScopeTest extends TestCase
      * Blue Salon kept the slot on every open Beauty request staffed before, and
      * so kept getting those emails.
      */
-    public function test_narrowing_a_brand_manager_takes_them_off_requests_no_longer_theirs(): void
+    public function test_narrowing_a_brand_manager_leaves_them_off_every_request(): void
     {
         $admin  = $this->user('Root', ['is_super_admin' => true]);
         $raiser = $this->user('Raiser', ['pcr_role' => 'ecommerce', 'pcr_categories' => ['Beauty']]);
@@ -315,7 +315,9 @@ class BrandManagerStoreScopeTest extends TestCase
         $workflow = app(ProductRequestWorkflow::class);
         $workflow->staffFromCategory($elsewhere, notify: false);
         $workflow->staffFromCategory($hers, notify: false);
-        $this->assertSame($nada->id, $elsewhere->fresh()->ownerFor('brand_manager_id')?->id);
+        // Brand Team is retired: nobody is staffed into the slot to begin with.
+        $this->assertNull($elsewhere->fresh()->ownerFor('brand_manager_id'));
+        $this->assertNull($hers->fresh()->ownerFor('brand_manager_id'));
 
         $this->actingAs($admin)->post(route('super-admin.users.permissions', $nada), [
             'perm_product_request'       => 1,
@@ -323,17 +325,19 @@ class BrandManagerStoreScopeTest extends TestCase
             'pcr_brand_store_categories' => [$this->key($this->blueSalon, 'Beauty')],
         ])->assertRedirect();
 
-        $this->assertNotSame($nada->id, $elsewhere->fresh()->ownerFor('brand_manager_id')?->id);
-        $this->assertSame($nada->id, $hers->fresh()->ownerFor('brand_manager_id')?->id);
+        $this->assertNull($elsewhere->fresh()->ownerFor('brand_manager_id'));
+        $this->assertNull($hers->fresh()->ownerFor('brand_manager_id'));
 
         Notification::fake();
         $workflow->transition($elsewhere->fresh(), ProductRequest::COMPLETED, $raiser, force: true);
         $workflow->transition($hers->fresh(), ProductRequest::COMPLETED, $raiser, force: true);
 
+        // Still a follower of the request that is theirs by reach (not by slot),
+        // and of nothing else.
         Notification::assertSentToTimes($nada, ProductRequestStatusChanged::class, 1);
     }
 
-    public function test_the_audit_command_re_staffs_slots_left_over_from_old_settings(): void
+    public function test_the_audit_command_finds_nothing_to_re_staff_now_brand_team_is_retired(): void
     {
         $raiser = $this->user('Raiser', ['pcr_role' => 'ecommerce', 'pcr_categories' => ['Beauty']]);
         $nada   = $this->user('Nada', ['pcr_role' => 'brand_manager', 'pcr_brand_categories' => ['Beauty']]);
@@ -344,12 +348,10 @@ class BrandManagerStoreScopeTest extends TestCase
         // Changed behind the screen's back, as every setting saved before this fix was.
         $nada->update(['pcr_brand_categories' => null, 'pcr_brand_store_categories' => [$this->key($this->blueSalon, 'Beauty')]]);
 
-        $this->artisan('product-requests:audit-brand-recipients')
-            ->expectsOutputToContain('Nada')
-            ->assertSuccessful();
-        $this->assertSame($nada->id, $request->fresh()->ownerFor('brand_manager_id')?->id);
+        $this->assertNull($request->fresh()->ownerFor('brand_manager_id'));
 
+        $this->artisan('product-requests:audit-brand-recipients')->assertSuccessful();
         $this->artisan('product-requests:audit-brand-recipients', ['--commit' => true])->assertSuccessful();
-        $this->assertNotSame($nada->id, $request->fresh()->ownerFor('brand_manager_id')?->id);
+        $this->assertNull($request->fresh()->ownerFor('brand_manager_id'));
     }
 }

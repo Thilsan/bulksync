@@ -61,26 +61,24 @@ class ProductRequestRestaffTest extends TestCase
         ]);
     }
 
-    /** The exact complaint: the owner's name sitting in the Brand Manager box. */
-    public function test_a_brand_manager_configured_later_replaces_the_owner_fallback(): void
+    /** The old complaint (owner's name in the Brand Manager box) can't happen: the slot is retired. */
+    public function test_a_brand_manager_configured_later_is_not_put_in_a_retired_slot(): void
     {
         $owner   = $this->user('Ghassen', ['pcr_role' => 'ecommerce', 'pcr_categories' => ['Lingerie']]);
         $request = $this->request($owner);
         $workflow = app(ProductRequestWorkflow::class);
 
-        // Staffed while nobody was the brand manager, so it fell to the owner.
         $workflow->staffFromCategory($request, $owner);
-        $this->assertSame($owner->id, $request->ownerFor('brand_manager_id')?->id);
+        $this->assertNull($request->ownerFor('brand_manager_id'));
 
-        $manager = $this->user('Brand Manager', [
+        $this->user('Brand Manager', [
             'pcr_role' => 'brand_manager', 'pcr_brand_categories' => ['Lingerie'],
         ]);
 
         $moved = $workflow->restaffFromCategory($request->refresh());
 
-        $this->assertArrayHasKey('Brand Team', $moved);
-        $this->assertSame(['from' => 'Ghassen', 'to' => 'Brand Manager'], $moved['Brand Team']);
-        $this->assertSame($manager->id, $request->refresh()->ownerFor('brand_manager_id')?->id);
+        $this->assertArrayNotHasKey('Brand Team', $moved);
+        $this->assertNull($request->refresh()->ownerFor('brand_manager_id'));
 
         // And the owner keeps the role that really is theirs.
         $this->assertSame($owner->id, $request->ownerFor('assigned_to')?->id);
@@ -139,7 +137,8 @@ class ProductRequestRestaffTest extends TestCase
         $this->actingAs($owner)
             ->post(route('product-requests.restaff', $request))
             ->assertRedirect()
-            ->assertSessionHas('success');
+            // Brand Team is retired, so there is nothing for the button to change.
+            ->assertSessionHas('warning');
     }
 
     /**

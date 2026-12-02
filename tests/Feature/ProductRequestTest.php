@@ -579,8 +579,9 @@ class ProductRequestTest extends TestCase
         $this->assertNull($this->ownerId($request, 'image_editor_id'));
         $this->assertArrayNotHasKey('image_editor_id', ProductRequest::assignableRoles());
 
-        // No brand manager is set for Luggage here, so the owner keeps that too.
-        $this->assertSame($owner->id, $this->ownerId($request, 'brand_manager_id'));
+        // Brand Team is retired: nobody is staffed into it, not even the owner.
+        $this->assertNull($this->ownerId($request, 'brand_manager_id'));
+        $this->assertArrayNotHasKey('brand_manager_id', ProductRequest::assignableRoles());
 
         // Content is retired: the owner writes the copy as part of running the
         // request, so there is no separate Content Team assignee to give it to.
@@ -1693,7 +1694,7 @@ class ProductRequestTest extends TestCase
         ]);
     }
 
-    public function test_a_categorys_brand_manager_holds_the_brand_side_task_and_nothing_else(): void
+    public function test_a_categorys_brand_manager_is_no_longer_staffed_on_its_requests(): void
     {
         Notification::fake();
 
@@ -1703,19 +1704,15 @@ class ProductRequestTest extends TestCase
 
         $request = $this->submitFor($author, $this->plainSite(), 'BM-1');
 
-        // Theirs: supply the information and approve the content.
-        $this->assertSame($brandDesk->id, $this->ownerId($request, 'brand_manager_id'));
+        // Brand Team is retired: the brand manager holds no slot on the request.
+        $this->assertNull($this->ownerId($request, 'brand_manager_id'));
 
-        // Everything else stays with whoever runs the category.
-        $this->assertSame($owner->id, $this->ownerId($request, 'assigned_to'), 'Brand manager took the request');
+        // Everything stays with whoever runs the category.
+        $this->assertSame($owner->id, $this->ownerId($request, 'assigned_to'));
 
-        // They are told it is theirs, not copied in about somebody else's task.
-        Notification::assertSentTo($brandDesk, ProductRequestAssigned::class,
-            fn ($n) => !$n->isCopy() && $n->roleField === 'brand_manager_id');
-
-        // And they hear the request move on.
-        app(ProductRequestWorkflow::class)->transition($request->refresh(), ProductRequest::WAITING_IMAGES, $owner, 'Moving on');
-        Notification::assertSentTo($brandDesk, ProductRequestStatusChanged::class);
+        // They still follow by category reach, but as a copy — never told it is theirs.
+        Notification::assertNotSentTo($brandDesk, ProductRequestAssigned::class,
+            fn ($n) => !$n->isCopy());
     }
 
     public function test_a_brand_manager_only_hears_about_their_own_categories(): void
@@ -3016,7 +3013,7 @@ class ProductRequestTest extends TestCase
             $this->assertNotEmpty($guide['what'], "Stage {$stage} has no guidance text");
         }
 
-        $this->assertSame('Brand Team', $request->guideFor(ProductRequest::WAITING_MAPPING)['role']);
+        $this->assertSame('E-Commerce Team', $request->guideFor(ProductRequest::WAITING_MAPPING)['role']);
         $this->assertSame('Photoshoot Coordinator', $request->guideFor(ProductRequest::PHOTOSHOOT_SCHEDULED)['role']);
         // One person per category writes the copy, reviews it and publishes it,
         // so the content stages belong to the E-Commerce owner.
@@ -3799,31 +3796,31 @@ class ProductRequestTest extends TestCase
         $requester = $this->brandManager();
         $request   = $this->submitFor($requester, $this->mappingSite(), 'ROLE-1');
 
-        // Waiting for Mapping names the brand manager: they map in Cegid
-        // themselves, and there is no Supply Chain team to hand it to.
+        // Waiting for Mapping names the E-Commerce owner now that Brand Team is
+        // retired, and there is no Supply Chain team to hand it to either.
         $this->assertSame(ProductRequest::WAITING_MAPPING, $request->status);
-        $this->assertSame('brand_manager_id', $request->currentGuide()['field']);
+        $this->assertSame('assigned_to', $request->currentGuide()['field']);
 
         $manager = User::create([
             'name' => 'Mapping Manager', 'email' => 'map@example.test', 'password' => 'password',
-            'is_active' => true, 'perm_product_request' => true, 'pcr_role' => 'brand_manager',
+            'is_active' => true, 'perm_product_request' => true, 'pcr_role' => 'ecommerce',
         ]);
         $editor = User::create([
             'name' => 'Editor Person', 'email' => 'ed@example.test', 'password' => 'password',
             'is_active' => true, 'perm_product_request' => true, 'pcr_role' => 'image_editor',
         ]);
 
-        // Unclaimed mapping work reaches the brand managers.
+        // Unclaimed mapping work reaches the E-Commerce team.
         $this->assertSame('my_team', $request->ownershipFor($manager));
 
         $this->actingAs($requester)->post(route('product-requests.assign', $request), [
-            'brand_manager_id' => $manager->id,
+            'assigned_to'      => $manager->id,
             'image_editor_id'  => $editor->id,
         ])->assertRedirect();
 
         $request->refresh();
 
-        $this->assertSame($manager->id, $this->ownerId($request, 'brand_manager_id'));
+        $this->assertSame($manager->id, $this->ownerId($request, 'assigned_to'));
         $this->assertSame('mine', $request->ownershipFor($manager));
         Notification::assertSentTo($manager, ProductRequestAssigned::class);
 
@@ -4016,9 +4013,9 @@ class ProductRequestTest extends TestCase
         $this->assertArrayNotHasKey('photographer_id', $roles);
         $this->assertArrayNotHasKey('image_editor_id', $roles);
 
-        // What is left is the request itself and the brand side of it.
+        // What is left is the request itself; Brand Team is retired.
         $this->assertArrayHasKey('assigned_to', $roles);
-        $this->assertArrayHasKey('brand_manager_id', $roles);
+        $this->assertArrayNotHasKey('brand_manager_id', $roles);
         $this->assertArrayNotHasKey('content_owner_id', $roles);
 
         $this->actingAs($user)->get(route('product-requests.show', $request))

@@ -123,7 +123,8 @@ class BrandLevelOwnershipTest extends TestCase
 
     // ── Staffing follows it ──────────────────────────────────────────────────
 
-    public function test_a_request_is_staffed_from_its_brand_when_one_is_named(): void
+    /** Brand Team is retired: naming a brand no longer staffs a brand-manager slot. */
+    public function test_a_request_is_not_given_a_brand_team_slot_even_when_a_brand_is_named(): void
     {
         $owner    = $this->user('Ahmad', ['pcr_role' => 'ecommerce', 'pcr_categories' => ['Leather Goods']]);
         $forBrand = $this->user('Cole Haan Manager', [
@@ -137,8 +138,10 @@ class BrandLevelOwnershipTest extends TestCase
 
         app(ProductRequestWorkflow::class)->staffFromCategory($request, null, notify: false);
 
-        $this->assertSame($forBrand->id, $request->refresh()->ownerFor('brand_manager_id')?->id);
+        $this->assertNull($request->refresh()->ownerFor('brand_manager_id'));
         $this->assertSame($owner->id, $request->ownerFor('assigned_to')?->id);
+        // The brand is still resolved for the people who see it on their screens.
+        $this->assertSame($forBrand->id, User::brandManagerForCategory('Leather Goods', 'COLE HAAN')?->id);
     }
 
     // ── It reaches their screens ─────────────────────────────────────────────
