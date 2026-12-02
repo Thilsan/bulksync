@@ -502,7 +502,7 @@
                                 $done = $phase['state'] === 'done' || ($closed && $phase['state'] !== 'upcoming');
                                 $here = !$closed && $phase['state'] === 'current';
                                 // Moved past the copy is not the same as having it.
-                                $gap  = $phase['key'] === 'content' && $done && ($needsCopy + $notOnSheet + $unchecked) > 0;
+                                $gap  = $phase['key'] === 'content' && $done && $needsCopy > 0;
                                 $blocked = $here && $missingProducts && $phase['key'] === 'intake';
                                 [$bg, $iconTone, $titleTone, $stateText, $stateTone] = match (true) {
                                     $blocked => ['bg-red-50 border-red-200 ring-2 ring-red-100', 'bg-red-100 text-red-600', 'text-gray-900', $request->statusLabel(), 'text-red-700'],
