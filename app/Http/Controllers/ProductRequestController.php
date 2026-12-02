@@ -894,10 +894,10 @@ class ProductRequestController extends Controller implements HasMiddleware
                 : null,
             'use_ai_content'            => (bool) $data['use_ai_content'],
             'notes'                     => $data['notes'] ?? null,
-            // Not checked against Shopify: the request takes the list as it is,
-            // and the hourly recheck leaves it alone. Validate SKUs on the
-            // request page still runs the check if somebody wants it.
-            'validation_status'         => 'skipped',
+            // Checked against Shopify as soon as the request exists (queued below),
+            // so every SKU comes out mapped, pending or not mapped without anyone
+            // having to press Check SKUs.
+            'validation_status'         => 'pending',
             'total_skus'                => count($skus),
             // Everything the upload asked for that did not go in, and why, so
             // the request is a record of the whole list.
@@ -961,13 +961,20 @@ class ProductRequestController extends Controller implements HasMiddleware
         $this->mapping->rollUp($productRequest);
         $this->workflow->reconcileMapping($productRequest->refresh(), $user);
 
+        // The real check: which SKUs are on Shopify, and which are still waiting
+        // on Cegid. Runs on the queue, so a long list never holds the form up.
+        if ($productRequest->skus()->exists()) {
+            ValidateProductRequestSkusJob::dispatch($productRequest->id, $user->id)->onQueue(Queues::PRODUCT_REQUESTS);
+        }
+
         $names = collect($staffed)->unique('id')->pluck('name')->join(', ', ' and ');
 
         return redirect()
             ->route('product-requests.show', $productRequest)
             ->with('success', "Request {$productRequest->reference} submitted."
                 . ($names !== '' ? " {$productRequest->category} goes to {$names}." : '')
-                . ($assigned > 0 ? " {$assigned} " . str('assignment')->plural($assigned) . ' made.' : ''));
+                . ($assigned > 0 ? " {$assigned} " . str('assignment')->plural($assigned) . ' made.' : '')
+                . ' Checking the SKUs against Shopify now.');
     }
 
     // ── Detail ───────────────────────────────────────────────────────────────

@@ -2890,17 +2890,17 @@ class ProductRequestTest extends TestCase
         $this->assertSame(0, ProductRequest::count());
     }
 
-    /** Submitted as it is: no Shopify check, now or by the hourly recheck. */
-    public function test_a_submitted_request_is_not_checked_against_shopify(): void
+    /** Submitted requests are checked against Shopify straight away — nobody presses Check SKUs. */
+    public function test_a_submitted_request_is_checked_against_shopify_automatically(): void
     {
         Notification::fake();
         Queue::fake();
 
         $request = $this->submitFor($this->brandManager(), $this->mappingSite(), "NC-1\nNC-2");
 
-        Queue::assertNotPushed(\App\Jobs\ValidateProductRequestSkusJob::class);
+        Queue::assertPushed(\App\Jobs\ValidateProductRequestSkusJob::class, fn ($job) => $job->requestId === $request->id);
 
-        $this->assertSame('skipped', $request->validation_status);
+        $this->assertSame('pending', $request->validation_status);
         $this->assertSame(2, $request->pending_skus);
         $this->assertSame(ProductRequest::WAITING_MAPPING, $request->status);
 
