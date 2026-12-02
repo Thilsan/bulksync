@@ -423,4 +423,79 @@ class PhotoUploadEditTest extends TestCase
         $this->assertSame(PhotoUpload::EDIT_EDITING, $upload->fresh()->editStatus());
         $this->assertSame($whole->id, $upload->fresh()->sharedEditSession()?->id);
     }
+    // ── Download and delete ──────────────────────────────────────────────────
+
+    public function test_download_links_cover_the_photos_in_the_bucket_keeping_the_folders(): void
+    {
+        $upload = $this->foldered();
+
+        $all = $this->actingAs($this->editor())->getJson(route('photo-uploads.download', $upload))->assertOk();
+        $this->assertSame('COLE HAAN 2026-11-28 Nov shoot.zip', $all['name']);
+        $this->assertContains('Nov shoot/Mannequin/BRD202SHO00633/0_0.jpg', array_column($all['files'], 'path'));
+        $this->assertCount(6, $all['files']);                      // RAW files too: it is the photographer's shoot
+        $this->assertStringStartsWith("https://bucket.test/{$upload->prefix}/", $all['files'][0]['url']);
+
+        $one = $this->actingAs($this->editor('Second'))
+            ->getJson(route('photo-uploads.download', [$upload, 'folder' => 'No mannequin']))->assertOk();
+        $this->assertSame('COLE HAAN 2026-11-28 Nov shoot No mannequin.zip', $one['name']);
+        $this->assertEqualsCanonicalizing(
+            ['Nov shoot/No mannequin/BRD202SHO00720/0_0.jpg', 'Nov shoot/No mannequin/BRD202SHO00720/0_0.CR3'],
+            array_column($one['files'], 'path'),
+        );
+
+        // Missing files are not offered; nothing climbs out of the folder.
+        $upload->update(['prefix' => 'photoshoots/elsewhere']);      // the helper reuses one bucket folder
+        $odd = $this->upload(['../../etc/IMG_1.jpg' => PhotoUploadFile::UPLOADED, 'x/IMG_2.jpg' => PhotoUploadFile::PENDING]);
+        $paths = array_column($this->getJson(route('photo-uploads.download', $odd))->json('files'), 'path');
+        $this->assertSame(['Nov shoot/etc/IMG_1.jpg'], $paths);
+
+        $this->actingAs($this->user('Nobody'))->getJson(route('photo-uploads.download', $upload))->assertForbidden();
+    }
+
+    public function test_only_a_super_admin_deletes_a_shoot_and_its_files_leave_the_bucket(): void
+    {
+        Queue::fake();
+        $upload = $this->foldered();
+        $keys   = $upload->files()->pluck('object_key')->sort()->values()->all();
+        $editor = $this->editor();
+
+        $this->actingAs($editor)->get(route('photo-uploads.show', $upload))
+            ->assertSee('Download all')
+            ->assertDontSee(route('photo-uploads.destroy', $upload) . '"', false);
+        $this->actingAs($editor)->delete(route('photo-uploads.destroy', $upload))->assertForbidden();
+        $this->actingAs($this->photographer)->delete(route('photo-uploads.destroy', $upload))->assertForbidden();
+
+        $admin = $this->user('Admin', ['is_super_admin' => true]);
+        $this->actingAs($admin)->get(route('photo-uploads.history'))
+            ->assertSee(route('photo-uploads.destroy', $upload), false);
+
+        $run = $this->editRun($upload, $editor, ['status' => 'completed']);
+
+        $this->actingAs($admin)->from(route('photo-uploads.show', $upload))
+            ->delete(route('photo-uploads.destroy', $upload))
+            ->assertRedirect(route('photo-uploads.history'))
+            ->assertSessionHas('success');
+
+        $this->assertNull(PhotoUpload::find($upload->id));
+        $this->assertSame(0, PhotoUploadFile::where('photo_upload_id', $upload->id)->count());
+        $this->assertNull($run->fresh()->photo_upload_id);          // the edit run is kept
+
+        // The exact keys, not the folder — a new upload may get the same folder.
+        Queue::assertPushed(\App\Jobs\DeletePhotoUploadObjectsJob::class,
+            fn ($job) => collect($job->keys)->sort()->values()->all() === $keys);
+    }
+
+    public function test_the_delete_job_removes_only_the_given_keys(): void
+    {
+        $disk = Storage::disk(PhotoUpload::DISK);
+        $disk->put('photoshoots/a/old/1.jpg', 'x');
+        $disk->put('photoshoots/a/old/2.jpg', 'x');
+        $disk->put('photoshoots/a/old/new.jpg', 'x');                // a later upload in the same folder
+
+        (new \App\Jobs\DeletePhotoUploadObjectsJob(['photoshoots/a/old/1.jpg', 'photoshoots/a/old/2.jpg', 'photoshoots/a/old/gone.jpg']))->handle();
+
+        $this->assertFalse($disk->exists('photoshoots/a/old/1.jpg'));
+        $this->assertFalse($disk->exists('photoshoots/a/old/2.jpg'));
+        $this->assertTrue($disk->exists('photoshoots/a/old/new.jpg'));
+    }
 }

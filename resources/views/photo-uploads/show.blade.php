@@ -22,12 +22,13 @@
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Qty</dt><dd class="mt-0.5 text-gray-800">{{ $upload->quantity !== null ? number_format($upload->quantity) : '—' }}</dd></div>
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Uploaded by</dt><dd class="mt-0.5 text-gray-800">{{ $upload->user?->name }} · {{ $upload->created_at->format('d M, H:i') }}</dd></div>
             </dl>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-2">
                 @include('photo-uploads.partials.status', ['upload' => $upload])
                 <form method="POST" action="{{ route('photo-uploads.verify', $upload) }}">
                     @csrf
                     <button class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">Re-check bucket</button>
                 </form>
+                @include('photo-uploads.partials.actions', ['upload' => $upload, 'labels' => true])
             </div>
         </div>
 
@@ -110,10 +111,21 @@
                         @endif
                     </span>
                 </button>
-                {{-- Loose photos come in with the whole shoot; a lone folder is the whole shoot. --}}
-                @if ($several && !$top)
-                    @include('photo-uploads.partials.edit', ['upload' => $upload, 'folder' => $folder])
-                @endif
+                <div class="flex flex-wrap items-center gap-3">
+                    {{-- Loose photos come in with the whole shoot; a lone folder is the whole shoot. --}}
+                    @if ($several && !$top)
+                        @include('photo-uploads.partials.edit', ['upload' => $upload, 'folder' => $folder])
+                    @endif
+                    @if ($several && !$top && $folder->files->count() > $folder->missing && \App\Http\Controllers\PhotoUploadController::configured())
+                        <button type="button"
+                                onclick="window.dispatchEvent(new CustomEvent('photoshoot-download', { detail: {{ Js::from(['url' => route('photo-uploads.download', [$upload, 'folder' => $folder->name]), 'name' => $upload->downloadName($folder->name)]) }} }))"
+                                title="Download this folder as a ZIP"
+                                class="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50">
+                            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+                            Download
+                        </button>
+                    @endif
+                </div>
             </div>
 
             <div x-show="open" @if ($several && !$folder->missing) x-cloak @endif class="overflow-x-auto border-t border-gray-100">
@@ -170,4 +182,6 @@
         @endforeach
     </div>
 </div>
+
+@include('photo-uploads.partials.downloader')
 @endsection

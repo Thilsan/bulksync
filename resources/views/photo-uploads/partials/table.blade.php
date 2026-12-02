@@ -10,7 +10,8 @@
             <th class="px-3 py-3">Photos</th>
             <th class="px-3 py-3">Edit status</th>
             <th class="px-3 py-3">Live status</th>
-            <th class="py-3 pl-3 pr-5">Uploaded by</th>
+            <th class="px-3 py-3">Uploaded by</th>
+            <th class="py-3 pl-1 pr-4"><span class="sr-only">Actions</span></th>
         </tr>
     </thead>
     <tbody class="divide-y divide-gray-100">
@@ -83,7 +84,7 @@
             <td class="px-3 py-3.5">@include('photo-uploads.partials.live', ['upload' => $up])</td>
 
             {{-- Uploaded by --}}
-            <td class="whitespace-nowrap py-3.5 pl-3 pr-5">
+            <td class="whitespace-nowrap px-3 py-3.5">
                 <div class="flex items-center gap-2.5">
                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700 ring-1 ring-brand-100">{{ $initials }}</span>
                     <div class="leading-tight">
@@ -92,10 +93,12 @@
                     </div>
                 </div>
             </td>
+
+            <td class="py-3.5 pl-1 pr-4">@include('photo-uploads.partials.actions', ['upload' => $up])</td>
         </tr>
         @empty
         <tr>
-            <td colspan="7" class="px-5 py-14 text-center">
+            <td colspan="8" class="px-5 py-14 text-center">
                 <svg class="mx-auto h-10 w-10 text-gray-300" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909M3.75 21h16.5A1.5 1.5 0 0021.75 19.5V4.5A1.5 1.5 0 0020.25 3H3.75A1.5 1.5 0 002.25 4.5v15A1.5 1.5 0 003.75 21z"/></svg>
                 <p class="mt-2 text-sm text-gray-500">{{ $empty ?? 'No shoots uploaded yet.' }}</p>
             </td>
@@ -104,3 +107,5 @@
     </tbody>
 </table>
 </div>
+
+@include('photo-uploads.partials.downloader')

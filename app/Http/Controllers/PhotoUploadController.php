@@ -340,6 +340,69 @@ class PhotoUploadController extends Controller implements HasMiddleware
         ]);
     }
 
+    /** How long a download link lasts. A big shoot on a slow line takes a while to reach its last file. */
+    private const DOWNLOAD_HOURS = 12;
+
+    /**
+     * Signed GET links for the photos in the bucket — the whole shoot, or one
+     * folder. The browser fetches them straight from the bucket and zips them
+     * itself: a ZIP of several gigabytes built here would fill the disk.
+     */
+    public function downloadLinks(Request $request, PhotoUpload $upload): JsonResponse
+    {
+        abort_unless(self::configured(), 503, 'The photoshoot bucket is not set up yet.');
+
+        $folder  = $request->filled('folder') ? (string) $request->query('folder') : null;
+        $disk    = Storage::disk(PhotoUpload::DISK);
+        $expires = now()->addHours(self::DOWNLOAD_HOURS);
+
+        $files = $upload->files()
+            ->where('status', PhotoUploadFile::UPLOADED)
+            ->orderBy('relative_path')
+            ->get()
+            ->filter(fn (PhotoUploadFile $f) => $folder === null || PhotoUpload::folderOf($f->relative_path) === $folder)
+            ->map(fn (PhotoUploadFile $f) => [
+                'path' => $upload->zipPathFor($f),
+                'size' => (int) $f->size,
+                'url'  => $disk->temporaryUrl($f->object_key, $expires),
+            ])
+            ->values();
+
+        return response()->json([
+            'name'  => $upload->downloadName($folder),
+            'files' => $files,
+            'total' => $files->sum('size'),
+        ]);
+    }
+
+    /**
+     * Super admins only. The shoot goes at once; its photos leave the bucket
+     * in the background, a few thousand deletes being too slow for a request.
+     * Edit runs made from it are kept — their edited photos live elsewhere.
+     */
+    public function destroy(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): RedirectResponse
+    {
+        abort_unless($user->is_super_admin, 403, 'Only a super admin can delete a shoot.');
+
+        $keys  = $upload->files()->pluck('object_key')->all();
+        $label = "{$upload->brand} · {$upload->folder_name}";
+
+        DB::transaction(fn () => $upload->delete());       // file rows cascade
+
+        if ($keys && self::configured()) {
+            \App\Jobs\DeletePhotoUploadObjectsJob::dispatch($keys);
+        }
+
+        Log::info('Photoshoot deleted', ['upload' => $upload->id, 'by' => $user->id, 'files' => count($keys)]);
+
+        // Not back to the shoot's own page — it is gone.
+        $back = url()->previous();
+        $to   = rtrim(strtok($back, '?#'), '/') === route('photo-uploads.show', $upload) ? route('photo-uploads.history') : $back;
+
+        return redirect($to)->with('success', "Deleted {$label}. Its " . number_format(count($keys))
+            . ' ' . \Illuminate\Support\Str::plural('file', count($keys)) . ' are being removed from the bucket.');
+    }
+
     /** Set by hand after the edit: is the shoot's product actually live on the store? */
     public function liveStatus(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): JsonResponse|RedirectResponse
     {

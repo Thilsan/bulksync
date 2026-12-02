@@ -361,6 +361,28 @@ class PhotoUpload extends Model
         return $segments->isEmpty() ? null : $segments->implode('/');
     }
 
+    /** File name for a ZIP of the shoot, or of one of its folders. */
+    public function downloadName(?string $folder = null): string
+    {
+        $name = implode(' ', array_filter([$this->brand, $this->shoot_date->format('Y-m-d'), $this->folder_name, $folder]));
+
+        return trim(preg_replace('/[\\\\\/:*?"<>|]+/', '-', $name)) . '.zip';
+    }
+
+    /**
+     * Where a file goes inside the downloaded ZIP: under the uploaded folder's
+     * name, keeping the photographer's sub-folders, with nothing that could
+     * climb out of the folder it is unzipped into.
+     */
+    public function zipPathFor(PhotoUploadFile $file): string
+    {
+        $segments = collect(preg_split('#[\\\\/]+#', $this->folder_name . '/' . $file->relative_path))
+            ->map(fn ($s) => trim(preg_replace('/[:*?"<>|\x00-\x1F]+/', '-', $s)))
+            ->reject(fn ($s) => $s === '' || $s === '.' || $s === '..');
+
+        return $segments->implode('/');
+    }
+
     public function isFinished(): bool
     {
         return $this->status === self::COMPLETED;
