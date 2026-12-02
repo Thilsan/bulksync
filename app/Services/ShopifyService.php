@@ -394,56 +394,56 @@ class ShopifyService
     public function findProductsByStyleCode(string $styleCode, bool $throwOnFailure = false): array
     {
         $canonical = $this->canonicalizeStyleCode($styleCode);
-        $prefix    = $this->leadingAlnumRun($styleCode);
 
-        if (!$canonical || !$prefix) {
+        if (strlen($canonical) < 2) {
             return [];
         }
 
-        $this->throttle();
-
         try {
-            $response = $this->http->post(
-                "admin/api/{$this->apiVersion}/graphql.json",
-                [
-                    'json' => [
-                        'query'     => 'query($q:String!){products(first:50,query:$q){edges{node{id title status}}}}',
-                        'variables' => ['q' => "title:{$prefix}*"],
-                    ],
-                ]
-            );
+            // "ttys b", "ttysb", "ttyb_b" and "tty-b" all canonicalize alike, but
+            // the product title may split the code differently ("TTYS-B" vs
+            // "TTYSB"), so Shopify's word-prefix search is tried with the full
+            // code first and then progressively shorter prefixes of it. The
+            // first query that yields a real (canonical) match wins, so the
+            // common case still costs one call.
+            foreach ($this->styleCodeSearchPrefixes($canonical) as $prefix) {
+                $this->throttle();
 
-            $data = json_decode((string) $response->getBody(), true);
-            $this->assertNoGraphQlErrors($data, "findProductsByStyleCode({$styleCode})");
+                $response = $this->http->post(
+                    "admin/api/{$this->apiVersion}/graphql.json",
+                    [
+                        'json' => [
+                            'query'     => 'query($q:String!){products(first:50,query:$q){edges{node{id title status}}}}',
+                            'variables' => ['q' => "title:{$prefix}*"],
+                        ],
+                    ]
+                );
 
-            $edges = $data['data']['products']['edges'] ?? [];
+                $data = json_decode((string) $response->getBody(), true);
+                $this->assertNoGraphQlErrors($data, "findProductsByStyleCode({$styleCode})");
 
-            $matches = [];
-            foreach ($edges as $edge) {
-                $node   = $edge['node'];
-                $title  = trim($node['title'] ?? '');
-                $tokens = preg_split('/\s+/', $title, -1, PREG_SPLIT_NO_EMPTY);
+                $matches = [];
+                foreach ($data['data']['products']['edges'] ?? [] as $edge) {
+                    $node  = $edge['node'];
+                    $title = trim($node['title'] ?? '');
 
-                $tokenMatches = false;
-                foreach ($tokens as $token) {
-                    if ($this->canonicalizeStyleCode($token) === $canonical) {
-                        $tokenMatches = true;
-                        break;
+                    if (!$this->titleContainsStyleCode($title, $canonical)) {
+                        continue;
                     }
+
+                    $matches[] = [
+                        'product_id'    => ltrim(str_replace('gid://shopify/Product/', '', $node['id']), '/'),
+                        'product_title' => $title,
+                        'published'     => ($node['status'] ?? '') === 'ACTIVE',
+                    ];
                 }
 
-                if (!$tokenMatches) {
-                    continue;
+                if ($matches) {
+                    return $matches;
                 }
-
-                $matches[] = [
-                    'product_id'    => ltrim(str_replace('gid://shopify/Product/', '', $node['id']), '/'),
-                    'product_title' => $title,
-                    'published'     => ($node['status'] ?? '') === 'ACTIVE',
-                ];
             }
 
-            return $matches;
+            return [];
 
         } catch (\Throwable $e) {
             Log::error("Shopify findProductsByStyleCode({$styleCode}) GraphQL failed: " . $e->getMessage());
@@ -454,17 +454,45 @@ class ShopifyService
         }
     }
 
+    /** Full canonical code, then shorter prefixes down to 3 characters (max 5 queries). */
+    private function styleCodeSearchPrefixes(string $canonical): array
+    {
+        $prefixes = [];
+        for ($len = strlen($canonical); $len >= 3 && count($prefixes) < 5; $len--) {
+            $prefixes[] = substr($canonical, 0, $len);
+        }
+
+        return $prefixes ?: [$canonical];
+    }
+
+    /**
+     * Does the title carry the code as a token — or as up to three adjacent
+     * tokens, for a code the title writes with spaces ("TTYS B" for "ttysb")?
+     */
+    private function titleContainsStyleCode(string $title, string $canonical): bool
+    {
+        $tokens = preg_split('/\s+/', $title, -1, PREG_SPLIT_NO_EMPTY);
+
+        foreach ($tokens as $i => $_) {
+            $joined = '';
+            for ($n = 0; $n < 3 && isset($tokens[$i + $n]); $n++) {
+                $joined .= $this->canonicalizeStyleCode($tokens[$i + $n]);
+                if ($joined === $canonical) {
+                    return true;
+                }
+                if (strlen($joined) >= strlen($canonical)) {
+                    break;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private function canonicalizeStyleCode(string $raw): string
     {
         return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $raw));
     }
-
-    private function leadingAlnumRun(string $raw): string
-    {
-        preg_match('/^[A-Za-z0-9]+/', trim($raw), $m);
-        return $m[0] ?? '';
-    }
-
 
     /**
      * Every variant of the product a SKU belongs to, grouped by colour.
