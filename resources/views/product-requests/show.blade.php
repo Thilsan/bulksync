@@ -924,14 +924,9 @@
                 $chatMessages = $request->activities()->where('action', 'comment')->with('user')
                     ->orderByDesc('id')->limit(200)->get()->reverse()->values();
                 $chatCount = $request->activities()->where('action', 'comment')->count();
+                $chatUnread = \App\Models\ProductRequest::unreadMessageCounts(auth()->user(), [$request->id])[$request->id] ?? 0;
                 $roleOf = $request->currentAssignments->mapWithKeys(
                     fn ($a) => [$a->user_id => \App\Models\ProductRequest::ASSIGNMENT_ROLES[$a->role] ?? null]
-                );
-                // Escape first, then link: nothing typed can become markup.
-                $linkify = fn (string $text) => preg_replace(
-                    '~(https?://[^\s<]+[^\s<.,;:!?)\]])~i',
-                    '<a href="$1" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 break-all">$1</a>',
-                    e($text),
                 );
             @endphp
             <div id="tabs" class="{{ $card }}">
@@ -951,7 +946,7 @@
                     ]) as $key => $label)
                         <button type="button" @click="tab = '{{ $key }}'"
                                 :class="tab === '{{ $key }}' ? 'border-brand-600 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-700'"
-                                class="px-3 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-colors">{{ $label }}</button>
+                                class="px-3 py-3 text-sm font-medium border-b-2 whitespace-nowrap transition-colors" @if($key === 'chat') id="chat-tab-label" @endif>{{ $label }}@if($key === 'chat' && $chatUnread > 0)<span id="chat-unread" x-show="tab !== 'chat'" class="ml-1.5 inline-flex items-center rounded-full bg-brand-600 text-white text-[10px] font-semibold px-1.5 py-0.5">{{ $chatUnread }} new</span>@endif</button>
                     @endforeach
                 </div>
 
@@ -1365,40 +1360,69 @@
                 @endunless
 
                 {{-- Tab: discussion — the requester and the people assigned, talking on the request --}}
-                <div x-show="tab === 'chat'" x-cloak class="px-5 py-5">
+                <div x-show="tab === 'chat'" x-cloak class="px-5 py-5"
+                     x-data="{
+                        text: '', busy: false, error: null,
+                        lastId: {{ (int) ($chatMessages->last()->id ?? 0) }},
+                        timer: null, markedAt: 0,
+                        markRead() {
+                            if (Date.now() - this.markedAt < 1500) return;
+                            this.markedAt = Date.now();
+                            document.getElementById('chat-unread')?.remove();
+                            fetch(@js(route('product-requests.messages.read', $request)), { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': @js(csrf_token()) } }).catch(() => {});
+                        },
+                        scrollDown() { this.$nextTick(() => { const l = this.$refs.list; l.scrollTop = l.scrollHeight; }); },
+                        add(data) {
+                            if (!data.html) return;
+                            this.$refs.list.querySelector('[data-chat-empty]')?.remove();
+                            this.$refs.list.insertAdjacentHTML('beforeend', data.html);
+                            if (data.last_id) this.lastId = Math.max(this.lastId, data.last_id);
+                            const label = document.getElementById('chat-tab-label');
+                            if (label && data.count !== undefined) label.textContent = 'Discussion (' + data.count + ')';
+                            this.scrollDown();
+                            if (this.$el.offsetParent !== null) this.markRead();   // only when the tab is open and showing
+                        },
+                        async send() {
+                            const body = this.text.trim();
+                            if (!body || this.busy) return;
+                            this.busy = true; this.error = null;
+                            try {
+                                const fd = new FormData();
+                                fd.append('_token', @js(csrf_token()));
+                                fd.append('remarks', body);
+                                const res = await fetch(@js(route('product-requests.comment', $request)), { method: 'POST', body: fd, headers: { Accept: 'application/json' } });
+                                if (!res.ok) throw new Error(res.status === 422 ? 'That message could not be sent.' : 'Could not send. Try again.');
+                                this.add(await res.json());
+                                this.text = '';
+                                this.$refs.box.focus();
+                            } catch (e) { this.error = e.message; }
+                            finally { this.busy = false; }
+                        },
+                        async poll() {
+                            if (document.hidden) return;
+                            try {
+                                const res = await fetch(@js(route('product-requests.messages', $request)) + '?after=' + this.lastId, { headers: { Accept: 'application/json' } });
+                                if (res.ok) this.add(await res.json());
+                            } catch (e) {}
+                        },
+                     }"
+                     x-effect="if (tab === 'chat') { scrollDown(); markRead(); if (!timer) timer = setInterval(() => poll(), 5000); } else if (timer) { clearInterval(timer); timer = null; }">
                     <p class="text-sm text-gray-500 mb-3">
                         Talk to {{ $request->requesterName() }} and the team on this request — ask for missing images,
                         share a link. Everyone on the request is notified.
                     </p>
 
-                    <div class="rounded-2xl border border-gray-100 bg-gray-50/60 p-4 space-y-3 max-h-[480px] overflow-y-auto"
-                         x-effect="if (tab === 'chat') $nextTick(() => { $el.scrollTop = $el.scrollHeight })">
-                        @forelse($chatMessages as $msg)
-                            @php
-                                $mine   = $msg->user_id === auth()->id();
-                                $who    = $msg->user?->name ?? 'System';
-                                $label  = $msg->user_id === $request->user_id ? 'Requester' : ($roleOf[$msg->user_id] ?? null);
-                            @endphp
-                            <div class="flex gap-2.5 {{ $mine ? 'flex-row-reverse' : '' }}">
-                                <span class="w-8 h-8 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 {{ $mine ? 'bg-brand-600 text-white' : 'bg-white border border-gray-200 text-gray-600' }}">
-                                    {{ strtoupper(mb_substr($who, 0, 1)) }}
-                                </span>
-                                <div class="max-w-[80%] min-w-0 {{ $mine ? 'items-end text-right' : '' }}">
-                                    <p class="text-[11px] text-gray-400 mb-0.5">
-                                        <span class="font-medium text-gray-600">{{ $mine ? 'You' : $who }}</span>
-                                        @if($label)<span> · {{ $label }}</span>@endif
-                                        · <span title="{{ $msg->created_at->format('d M Y, H:i') }}">{{ $msg->created_at->diffForHumans() }}</span>
-                                    </p>
-                                    <div class="inline-block rounded-2xl px-3.5 py-2 text-sm text-left whitespace-pre-line break-words {{ $mine ? 'bg-brand-600 text-white rounded-tr-sm [&_a]:text-white' : 'bg-white border border-gray-200 text-gray-800 rounded-tl-sm [&_a]:text-brand-700' }}">{!! $linkify((string) $msg->remarks) !!}</div>
-                                </div>
-                            </div>
-                        @empty
-                            <p class="text-sm text-gray-400 text-center py-8">No messages yet. Start the conversation below.</p>
-                        @endforelse
+                    <div x-ref="list" class="rounded-2xl border border-gray-100 bg-gray-50/60 p-4 space-y-3 max-h-[480px] overflow-y-auto">
+                        @foreach($chatMessages as $msg)
+                            @include('product-requests.partials.chat-message', ['msg' => $msg, 'request' => $request, 'roleOf' => $roleOf])
+                        @endforeach
+                        @if($chatMessages->isEmpty())
+                            <p data-chat-empty class="text-sm text-gray-400 text-center py-8">No messages yet. Start the conversation below.</p>
+                        @endif
                     </div>
 
                     <form method="POST" action="{{ route('product-requests.comment', $request) }}" class="mt-3"
-                          x-data="{ text: '', busy: false }" @submit="busy = true">
+                          @submit.prevent="send()">
                         @csrf
                         <input type="hidden" name="tab" value="chat">
                         <div class="flex flex-wrap gap-1.5 mb-2">
@@ -1409,12 +1433,13 @@
                         </div>
                         <div class="flex gap-2 rounded-xl border border-gray-300 focus-within:ring-2 focus-within:ring-brand-500 p-1.5 bg-white">
                             <textarea x-ref="box" x-model="text" name="remarks" rows="2" required maxlength="2000" placeholder="Write a message… (Enter to send, Shift+Enter for a new line)"
-                                      @keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); if (text.trim() && !busy) { busy = true; $root.requestSubmit(); } }"
+                                      @keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); send(); }"
                                       class="flex-1 border-0 px-2 py-1.5 text-sm focus:ring-0 resize-none"></textarea>
                             <button type="submit" :disabled="busy || !text.trim()" class="{{ $small }} bg-brand-600 hover:bg-brand-700 text-white self-end disabled:opacity-50">
                                 <span x-text="busy ? 'Sending…' : 'Send'">Send</span>
                             </button>
                         </div>
+                        <p x-show="error" x-cloak x-text="error" class="mt-1.5 text-xs text-red-600"></p>
                     </form>
                 </div>
 

@@ -321,6 +321,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">
+                    @php $unread = \App\Models\ProductRequest::unreadMessageCounts(auth()->user(), $requests->pluck('id')->all()); @endphp
                     @foreach($requests as $item)
                     @php
                         $url  = route('product-requests.show', $item);
@@ -346,6 +347,7 @@
                                 <div class="min-w-0">
                                     <div class="flex items-center gap-2 min-w-0">
                                         <a href="{{ $url }}" class="font-medium text-gray-900 hover:text-brand-700 truncate max-w-[22rem]">{{ $item->displayName() }}</a>
+                                        @include('product-requests.partials.unread-badge', ['count' => $unread[$item->id] ?? 0])
                                         {{-- From the SharePoint tracking sheet: its row number, so it can be found there. --}}
                                         @if($item->sheet_request_no)
                                             <span class="inline-flex items-center gap-1 shrink-0 rounded-md bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700"

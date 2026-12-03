@@ -2360,13 +2360,13 @@ class ProductRequestController extends Controller implements HasMiddleware
                 : "{$why}."));
     }
 
-    public function comment(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
+    public function comment(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse|JsonResponse
     {
         $this->authorizeView($productRequest, $user);
 
         $data = $request->validate(['remarks' => 'required|string|max:2000', 'tab' => 'nullable|in:chat']);
 
-        $this->workflow->log(
+        $entry = $this->workflow->log(
             request:     $productRequest,
             action:      'comment',
             description: 'Comment added',
@@ -2376,12 +2376,61 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         $told = $this->notifyComment($productRequest, $data['remarks'], $user);
 
+        // Writing in the conversation means having read it.
+        $productRequest->markMessagesReadBy($user);
+
+        // The Discussion tab sends this in the background and adds the bubble
+        // itself, so the page never reloads under someone who is typing.
+        if ($request->wantsJson()) {
+            return response()->json($this->renderMessages($productRequest, collect([$entry->load('user')]), $user) + ['told' => $told]);
+        }
+
         // Posted from the Discussion tab: land back in the conversation.
         $back = ($data['tab'] ?? null) === 'chat' ? back()->with('open_tab', 'chat') : back();
 
         return $back->with('success', $told > 0
             ? "Comment added. {$told} " . str('person')->plural($told) . ' notified.'
             : 'Comment added.');
+    }
+
+    /** Messages newer than `after`, as ready-made bubbles — what the open Discussion tab polls for. */
+    public function messages(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): JsonResponse
+    {
+        $this->authorizeView($productRequest, $user);
+
+        $rows = $productRequest->activities()->where('action', 'comment')
+            ->where('id', '>', (int) $request->query('after', 0))
+            ->with('user')->orderBy('id')->limit(100)->get();
+
+        return response()->json($this->renderMessages($productRequest, $rows, $user));
+    }
+
+    /** The Discussion tab is open: everything up to now has been seen. */
+    public function markMessagesRead(ProductRequest $productRequest, #[CurrentUser] User $user): \Illuminate\Http\Response
+    {
+        $this->authorizeView($productRequest, $user);
+
+        $productRequest->markMessagesReadBy($user);
+
+        return response()->noContent();
+    }
+
+    /** @return array{html:string, last_id:int|null, count:int} */
+    private function renderMessages(ProductRequest $productRequest, $rows, User $user): array
+    {
+        $productRequest->loadMissing('currentAssignments');
+
+        $roleOf = $productRequest->currentAssignments->mapWithKeys(
+            fn ($a) => [$a->user_id => ProductRequest::ASSIGNMENT_ROLES[$a->role] ?? null]
+        );
+
+        return [
+            'html'    => $rows->map(fn ($msg) => view('product-requests.partials.chat-message', [
+                'msg' => $msg, 'request' => $productRequest, 'roleOf' => $roleOf,
+            ])->render())->implode(''),
+            'last_id' => $rows->max('id'),
+            'count'   => $productRequest->activities()->where('action', 'comment')->count(),
+        ];
     }
 
     public function cancel(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse

@@ -80,4 +80,62 @@ class RequestDiscussionTest extends TestCase
         $this->assertStringContainsString('&lt;script&gt;alert(1)&lt;/script&gt;', $html);
         $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
     }
+
+    public function test_sending_in_the_background_returns_the_bubble_without_a_redirect(): void
+    {
+        Notification::fake();
+
+        $res = $this->actingAs($this->assignee)->postJson(route('product-requests.comment', $this->request), ['remarks' => 'Sent without reloading']);
+
+        $res->assertOk()->assertJsonPath('count', 1);
+        $this->assertStringContainsString('Sent without reloading', $res->json('html'));
+        $this->assertStringContainsString('>You<', $res->json('html'));
+        $this->assertNotNull($res->json('last_id'));
+        Notification::assertSentTo($this->requester, ProductRequestCommented::class);
+    }
+
+    public function test_polling_returns_only_what_is_newer_and_shows_it_from_the_readers_side(): void
+    {
+        $first  = $this->actingAs($this->assignee)->postJson(route('product-requests.comment', $this->request), ['remarks' => 'First'])->json('last_id');
+        $second = $this->actingAs($this->assignee)->postJson(route('product-requests.comment', $this->request), ['remarks' => 'Second'])->json('last_id');
+
+        $res = $this->actingAs($this->requester)->getJson(route('product-requests.messages', [$this->request, 'after' => $first]))->assertOk();
+
+        $this->assertSame($second, $res->json('last_id'));
+        $this->assertStringContainsString('Second', $res->json('html'));
+        $this->assertStringNotContainsString('First', $res->json('html'));
+        $this->assertStringContainsString('Ahmed Abdaltif', $res->json('html'));   // theirs, so named, not "You"
+    }
+
+    public function test_polling_with_nothing_new_is_empty(): void
+    {
+        $this->actingAs($this->requester)->getJson(route('product-requests.messages', [$this->request, 'after' => 999999]))
+            ->assertOk()->assertJsonPath('html', '')->assertJsonPath('last_id', null);
+    }
+
+    public function test_a_message_shows_as_unread_for_the_other_person_until_they_open_the_discussion(): void
+    {
+        $this->actingAs($this->assignee)->postJson(route('product-requests.comment', $this->request), ['remarks' => 'Please resend the images']);
+
+        // Not for the person who wrote it, but for the requester.
+        $this->assertSame([], ProductRequest::unreadMessageCounts($this->assignee, [$this->request->id]));
+        $this->assertSame([$this->request->id => 1], ProductRequest::unreadMessageCounts($this->requester, [$this->request->id]));
+
+        $this->actingAs($this->requester)->get(route('product-requests.list'))->assertOk()->assertSee('1 new message in the discussion');
+
+        $this->actingAs($this->requester)->post(route('product-requests.messages.read', $this->request))->assertNoContent();
+
+        $this->assertSame([], ProductRequest::unreadMessageCounts($this->requester, [$this->request->id]));
+
+        // A later message brings the badge back, with only the new one counted.
+        $this->actingAs($this->assignee)->postJson(route('product-requests.comment', $this->request), ['remarks' => 'And the size chart']);
+        $this->assertSame([$this->request->id => 1], ProductRequest::unreadMessageCounts($this->requester, [$this->request->id]));
+    }
+
+    public function test_the_discussion_tab_flags_unread_messages(): void
+    {
+        $this->actingAs($this->assignee)->postJson(route('product-requests.comment', $this->request), ['remarks' => 'Hello']);
+
+        $this->actingAs($this->requester)->get(route('product-requests.show', $this->request))->assertOk()->assertSee('1 new');
+    }
 }

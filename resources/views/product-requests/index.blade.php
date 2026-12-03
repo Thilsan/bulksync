@@ -75,6 +75,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">
+                    @php $unread = \App\Models\ProductRequest::unreadMessageCounts(auth()->user(), $recent->pluck('id')->all()); @endphp
                     @foreach($recent as $item)
                         @php
                             $url  = route('product-requests.show', $item);
@@ -86,7 +87,10 @@
                                 <div class="flex items-center gap-3 min-w-0">
                                     <span class="w-9 h-9 rounded-xl text-xs font-bold flex items-center justify-center shrink-0 {{ $tone($item->brand) }}">{{ $initials($item->brand) }}</span>
                                     <div class="min-w-0">
-                                        <a href="{{ $url }}" class="font-medium text-gray-900 hover:text-brand-700 truncate block max-w-[22rem]">{{ $item->displayName() }}</a>
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <a href="{{ $url }}" class="font-medium text-gray-900 hover:text-brand-700 truncate block max-w-[22rem]">{{ $item->displayName() }}</a>
+                                            @include('product-requests.partials.unread-badge', ['count' => $unread[$item->id] ?? 0])
+                                        </div>
                                         <p class="text-xs text-gray-400 truncate">
                                             {{ $item->reference }} &middot; {{ $item->brand }} / {{ $item->category }}
                                             @if($label = $item->sheetLabel())

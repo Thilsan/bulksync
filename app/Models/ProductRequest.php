@@ -1214,6 +1214,51 @@ class ProductRequest extends Model
         return $this->skus()->where('in_shopify', true)->where('has_images', false);
     }
 
+    /** Messages written before this are treated as read: the badge started counting here. */
+    public const CHAT_UNREAD_SINCE = '2026-12-03 00:00:00';
+
+    /**
+     * Discussion messages each of these requests holds that this person has not
+     * read, written by somebody else. One query for a whole page of rows.
+     *
+     * @param  list<int>  $ids
+     * @return array<int,int>  request id => unread count (requests with none are absent)
+     */
+    public static function unreadMessageCounts(User $user, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $activities = (new ProductRequestActivity)->getTable();
+
+        return \Illuminate\Support\Facades\DB::table("{$activities} as a")
+            ->leftJoin('product_request_chat_reads as r', fn ($j) => $j
+                ->on('r.product_request_id', '=', 'a.product_request_id')
+                ->where('r.user_id', $user->id))
+            ->whereIn('a.product_request_id', $ids)
+            ->where('a.action', 'comment')
+            ->where('a.created_at', '>=', self::CHAT_UNREAD_SINCE)
+            ->where(fn ($q) => $q->whereNull('a.user_id')->orWhere('a.user_id', '!=', $user->id))
+            ->whereRaw('a.id > coalesce(r.last_read_activity_id, 0)')
+            ->groupBy('a.product_request_id')
+            ->selectRaw('a.product_request_id as id, count(*) as n')
+            ->pluck('n', 'id')
+            ->map(fn ($n) => (int) $n)
+            ->all();
+    }
+
+    /** Mark the Discussion read up to its latest message. */
+    public function markMessagesReadBy(User $user): void
+    {
+        $last = (int) $this->activities()->where('action', 'comment')->max('id');
+
+        \Illuminate\Support\Facades\DB::table('product_request_chat_reads')->updateOrInsert(
+            ['user_id' => $user->id, 'product_request_id' => $this->id],
+            ['last_read_activity_id' => $last, 'updated_at' => now(), 'created_at' => now()],
+        );
+    }
+
     /** No picture and nobody has asked for a shoot for it yet. */
     public function skusNeedingShoot(): HasMany
     {

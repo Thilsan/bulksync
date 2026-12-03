@@ -736,7 +736,8 @@
                     ['label' => 'Management Dashboard', 'url' => route('orders.dashboard'), 'icon' => 'chart', 'on' => request()->routeIs('orders.*'), 'show' => $u->hasFeature('orders_dashboard')],
                     // Divisions (product-performance.divisions) is built but hidden for now.
                     ['label' => 'Product Performance', 'url' => route('product-performance.index'), 'icon' => 'trend', 'on' => request()->routeIs('product-performance.*'), 'show' => $u->hasFeature('product_performance')],
-                    ['label' => 'Team Chart', 'url' => route('team.index'), 'icon' => 'team', 'on' => request()->routeIs('team.*')],
+                    // Team Chart (team.index) is built but hidden from the menu for now.
+                    ['label' => 'Team Chart', 'url' => route('team.index'), 'icon' => 'team', 'on' => request()->routeIs('team.*'), 'show' => false],
                 ],
             ],
             [
@@ -817,12 +818,15 @@
                         'show'  => $u->hasFeature('product_request'),
                         'badge' => $bellUnreadCount ?? 0,
                         // No "Dashboard" entry — the parent link already goes there.
-                        'children' => [
-                            ['label' => 'All Requests',        'url' => route('product-requests.list'),            'on' => request()->routeIs('product-requests.list')],
+                        'children' => array_values(array_filter([
+                            // Everyone's requests in one table: for super admins only.
+                            $u->is_super_admin
+                                ? ['label' => 'All Requests', 'url' => route('product-requests.list'), 'on' => request()->routeIs('product-requests.list')]
+                                : null,
                             ['label' => 'Photoshoot Schedule', 'url' => route('product-requests.photoshoot-room'), 'on' => request()->routeIs('product-requests.photoshoot-room*')],
                             ['label' => 'Assigned to Me',      'url' => route('product-requests.my-tasks'),        'on' => request()->routeIs('product-requests.my-tasks')],
                             ['label' => 'Notifications',       'url' => route('product-requests.notifications'),   'on' => request()->routeIs('product-requests.notifications'), 'badge' => $bellUnreadCount ?? 0],
-                        ],
+                        ])),
                     ],
                     [
                         'label' => 'AI Content Generator',

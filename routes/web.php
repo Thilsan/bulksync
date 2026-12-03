@@ -352,6 +352,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/{productRequest}/hold',              [ProductRequestController::class, 'hold'])->name('hold');
         Route::post('/{productRequest}/resume',            [ProductRequestController::class, 'resume'])->name('resume');
         Route::post('/{productRequest}/comment',           [ProductRequestController::class, 'comment'])->name('comment');
+        Route::get('/{productRequest}/messages',           [ProductRequestController::class, 'messages'])->name('messages');
+        Route::post('/{productRequest}/messages/read',     [ProductRequestController::class, 'markMessagesRead'])->name('messages.read');
         Route::post('/{productRequest}/cancel',            [ProductRequestController::class, 'cancel'])->name('cancel');
 
         // Shopify draft products staged from the tracking sheet: build, review,
