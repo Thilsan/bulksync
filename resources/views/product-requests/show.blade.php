@@ -292,7 +292,7 @@
             @if($needsCopy > 0)
                 <div class="{{ $ask }} bg-amber-50 border-amber-200 text-amber-900">
                     <span class="{{ $askIcon }} bg-amber-100 text-amber-600"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ $docIcon }}"/></svg></span>
-                    <p class="{{ $askText }}"><span class="font-medium">Awaiting content.</span> {{ number_format($needsCopy) }} product(s) have no description in Shopify or the uploaded file.</p>
+                    <p class="{{ $askText }}"><span class="font-medium">Awaiting content.</span> {{ number_format($needsCopy) }} product(s) have no description in Shopify or the uploaded file. <span class="text-amber-700/80">Draft products only — published ones are left as they are.</span></p>
                     <form method="POST" action="{{ route('product-requests.ai-content', $request) }}">
                         @csrf
                         <input type="hidden" name="scope" value="missing_description">

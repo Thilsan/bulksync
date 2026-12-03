@@ -1706,7 +1706,7 @@ class ProductRequestController extends Controller implements HasMiddleware
     {
         $eligible = ($onlyMissingDescription
                 ? $productRequest->skusNeedingContent()
-                : $productRequest->skus()->where('in_shopify', true))
+                : $productRequest->draftSkusOnShopify())
             ->orderBy('id')
             ->pluck('sku');
 
@@ -2290,14 +2290,14 @@ class ProductRequestController extends Controller implements HasMiddleware
         // is what someone watching the progress bar expects to see.
         $target   = $onlyBlank
             ? $productRequest->skusNeedingContent()
-            : $productRequest->skus()->where('in_shopify', true);
+            : $productRequest->draftSkusOnShopify();
         $eligible = $target->orderBy('id')->pluck('sku');
         $skipped  = $productRequest->total_skus - $eligible->count();
 
         if ($eligible->isEmpty()) {
             return back()->withErrors([
                 'ai' => $onlyBlank
-                    ? 'Every SKU on this request that is live in Shopify already has a description.'
+                    ? 'Every draft product on this request already has a description. Published products are left as they are.'
                     : 'None of these SKUs exist in Shopify yet. AI content is generated from the live product images, '
                       . 'so upload the products first (or re-run SKU validation if they are already there).',
             ]);

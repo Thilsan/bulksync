@@ -1391,10 +1391,20 @@ class ProductRequest extends Model
      * last two mapped afterwards leaves exactly those two here — which is what
      * gets offered, not the twenty-eight again and not nothing at all.
      */
+    /** Live on Shopify as a draft: the only products AI content is written for. */
+    public function draftSkusOnShopify(): HasMany
+    {
+        return $this->skus()->where('in_shopify', true)
+            ->where(fn ($q) => $q->whereNull('shopify_published')->orWhere('shopify_published', false));
+    }
+
     public function skusNeedingContent(): HasMany
     {
         return $this->skus()
             ->where('in_shopify', true)                  // the generator reads live images
+            // Drafts only: a product already published has live copy a customer is
+            // reading, and writing over it is not what this button is for.
+            ->where(fn ($q) => $q->whereNull('shopify_published')->orWhere('shopify_published', false))
             // An uploaded file that carried a description for it is copy on its way.
             ->where(fn ($q) => $q->whereNull('sheet_has_description')->orWhere('sheet_has_description', false))
             ->where('has_description', false)            // and there is none in Shopify to overwrite
@@ -1978,6 +1988,8 @@ class ProductRequest extends Model
         // Any SKU whose copy nobody has accounted for yet — including ones not
         // on Shopify, which cannot be written for until they are.
         $open = $this->skus()
+            // A published product is not waiting on this step, whatever its copy says.
+            ->where(fn ($q) => $q->whereNull('shopify_published')->orWhere('shopify_published', false))
             ->where(fn ($q) => $q->whereNull('sheet_has_description')->orWhere('sheet_has_description', false))
             ->where(fn ($q) => $q->whereNull('has_description')->orWhere('has_description', false))
             ->whereNull('content_started_at')
