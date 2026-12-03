@@ -1131,6 +1131,8 @@
                         'published'  => ['Published', $pageSkus->where('in_shopify', true)->where('shopify_published', true)->count()],
                         'draft'      => ['Draft', $pageSkus->where('in_shopify', true)->where('shopify_published', '!==', true)->count()],
                         'missing'    => ['Not on Shopify', $pageSkus->where('in_shopify', false)->count()],
+                        'noimg'      => $pageSkus->contains(fn ($k) => $k->in_shopify && $k->has_images === false)
+                            ? ['No photo', $pageSkus->filter(fn ($k) => $k->in_shopify && $k->has_images === false)->count()] : null,
                     ]);
                 @endphp
                 <div x-show="tab === 'skus'" x-cloak
@@ -1138,12 +1140,12 @@
                         adding: {{ $errors->has('sku_csv') || $errors->has('skus') ? 'true' : 'false' }},
                         csvError: @js($errors->first('sku_csv') ?: null),
                         q: '', filter: 'all', copied: null,
-                        rows: @js($pageSkus->map(fn ($k) => [$k->sku, $k->shopify_product_title, $k->mapping_status, (bool) $k->in_shopify, (bool) ($k->in_shopify && $k->shopify_published)])->values()),
+                        rows: @js($pageSkus->map(fn ($k) => [$k->sku, $k->shopify_product_title, $k->mapping_status, (bool) $k->in_shopify, (bool) ($k->in_shopify && $k->shopify_published), (bool) ($k->in_shopify && $k->has_images === false)])->values()),
                         get anyVisible() { return this.rows.some(r => this.visible(...r)); },
                         // Clicking pins a SKU open in its row; hovering peeks at it in a
                         // popup. Either way each SKU is read from Shopify once and kept.
                         open: null, peek: null, peekTimer: null, cache: {},
-                        visible(sku, title, status, live, pub) {
+                        visible(sku, title, status, live, pub, noimg) {
                             const q = this.q.trim().toLowerCase();
                             if (q && !sku.toLowerCase().includes(q) && !(title || '').toLowerCase().includes(q)) return false;
                             switch (this.filter) {
@@ -1152,6 +1154,7 @@
                                 case 'published': return live && pub;
                                 case 'draft':     return live && !pub;
                                 case 'missing':   return !live;
+                                case 'noimg':     return !!noimg;
                                 default:          return true;
                             }
                         },
@@ -1259,7 +1262,7 @@
                                 $live = (bool) $sku->in_shopify;
                                 $pub  = $live && $sku->shopify_published;
                             @endphp
-                            <div x-show="visible(@js($sku->sku), @js($sku->shopify_product_title), @js($sku->mapping_status), {{ $live ? 'true' : 'false' }}, {{ $pub ? 'true' : 'false' }})"
+                            <div x-show="visible(@js($sku->sku), @js($sku->shopify_product_title), @js($sku->mapping_status), {{ $live ? 'true' : 'false' }}, {{ $pub ? 'true' : 'false' }}, {{ $live && $sku->has_images === false ? 'true' : 'false' }})"
 
                                  class="relative rounded-2xl border transition-colors"
                                  :class="open === @js($sku->sku) || (peek === @js($sku->sku) && !open) ? 'border-brand-300 shadow-sm' : 'border-gray-200 hover:border-gray-300'">
@@ -1290,6 +1293,10 @@
                                         @endif
                                         @if($live)
                                             <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium {{ $pub ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500' }}">{{ $pub ? 'Published' : 'Draft' }}</span>
+                                            @if($sku->has_images === false)
+                                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium {{ $sku->photoshoot_requested_at ? 'bg-violet-50 text-violet-700' : 'bg-red-50 text-red-600' }}"
+                                                      title="{{ $sku->photoshoot_requested_at ? 'Sent for a photoshoot' : 'No picture on Shopify' }}">{{ $sku->photoshoot_requested_at ? 'Shoot requested' : 'No photo' }}</span>
+                                            @endif
                                         @else
                                             <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700">Not on Shopify</span>
                                         @endif
@@ -1510,6 +1517,50 @@
                            class="{{ $btnAlt }} w-full">Open folder &nearr;</a>
                     @elseif($shoot)
                         <a href="{{ route('product-requests.photoshoot-room') }}" class="{{ $btnAlt }} w-full">Photoshoot Schedule</a>
+                    @endif
+
+                    {{-- Which products have no picture, and a shoot for those --}}
+                    @php
+                        $img = $request->imageCheckSummary();
+                        $imgRunning = $request->images_check_status === 'running';
+                        $toShoot = $img['without'] - $img['requested'];
+                    @endphp
+                    @if(!$closed && $img['live'] > 0)
+                        <div class="border-t border-gray-100 pt-3 space-y-2">
+                            <p class="text-xs text-gray-500">
+                                @if($imgRunning)
+                                    Checking pictures on Shopify…
+                                @elseif($request->images_check_status === 'failed')
+                                    <span class="text-red-600">Check failed: {{ $request->images_check_error ?: 'Shopify did not answer.' }}</span>
+                                @elseif($request->images_checked_at)
+                                    @if($img['without'] === 0)
+                                        <span class="font-medium text-emerald-700">Every product has a picture.</span>
+                                    @else
+                                        <span class="font-medium text-red-600">{{ number_format($img['without']) }} of {{ number_format($img['live']) }} products have no picture.</span>
+                                    @endif
+                                    Checked {{ $request->images_checked_at->diffForHumans() }}.
+                                @else
+                                    Not checked yet — see which products have no pictures.
+                                @endif
+                            </p>
+                            <form method="POST" action="{{ route('product-requests.check-images', $request) }}">
+                                @csrf
+                                <button type="submit" @disabled($imgRunning) class="{{ $btnAlt }} w-full disabled:opacity-60">{{ $imgRunning ? 'Checking…' : ($request->images_checked_at ? 'Check images again' : 'Check images') }}</button>
+                            </form>
+                            @if($toShoot > 0)
+                                <form method="POST" action="{{ route('product-requests.request-photoshoot', $request) }}"
+                                      onsubmit="return confirm('Send {{ $toShoot }} product(s) with no picture to the photoshoot team?')">
+                                    @csrf
+                                    <button type="submit" class="{{ $btnMain }} w-full">Request photoshoot for {{ number_format($toShoot) }}</button>
+                                </form>
+                            @endif
+                            @if($img['requested'] > 0)
+                                <p class="text-xs text-violet-700">
+                                    {{ number_format($img['requested']) }} sent for a photoshoot —
+                                    {{ $request->photoshoot_scheduled_at ? 'booked for ' . $request->photoshoot_scheduled_at->format('D d M, H:i') : 'the team will set the date' }}.
+                                </p>
+                            @endif
+                        </div>
                     @endif
                 </div>
             </div>

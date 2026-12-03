@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\GenerateAiContentJob;
+use App\Jobs\CheckProductRequestImagesJob;
 use App\Jobs\ValidateProductRequestSkusJob;
+use App\Notifications\ProductRequestPhotoshoot;
 use App\Models\AiContentSession;
 use App\Models\ProductRequest;
 use App\Models\ProductRequestActivity;
@@ -1758,6 +1760,89 @@ class ProductRequestController extends Controller implements HasMiddleware
         return back()->with('success', $needed
             ? 'Added to the Photoshoot Schedule — the shoot is booked from there.'
             : 'Noted — no photoshoot. Say where the images are coming from below.');
+    }
+
+    /**
+     * Look on Shopify for which of this request's products have no picture.
+     * Queued: a long list is one lookup per fifty SKUs.
+     */
+    public function checkImages(ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
+    {
+        $this->authorizeView($productRequest, $user);
+
+        if (!$productRequest->skus()->where('in_shopify', true)->exists()) {
+            return back()->with('warning', 'None of these products are on Shopify yet, so there are no pictures to look for.');
+        }
+
+        $productRequest->update(['images_check_status' => 'running', 'images_check_error' => null]);
+
+        CheckProductRequestImagesJob::dispatch($productRequest->id, $user->id)->onQueue(Queues::PRODUCT_REQUESTS);
+
+        return back()->with('success', 'Checking which products have pictures on Shopify. Reload in a minute for the answer.');
+    }
+
+    /**
+     * Put the products with no picture forward for a photoshoot.
+     *
+     * The coordinator is told in-app, picks the date in the Photoshoot Schedule,
+     * and everyone on the request is told when it is booked.
+     */
+    public function requestPhotoshootForMissing(ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
+    {
+        $this->authorizeView($productRequest, $user);
+
+        if ($productRequest->isClosed()) {
+            return back()->with('warning', 'This request is closed.');
+        }
+
+        $skus = $productRequest->skusNeedingShoot()->orderBy('id')->pluck('sku');
+
+        if ($skus->isEmpty()) {
+            return back()->with('warning', $productRequest->images_checked_at
+                ? 'Every product without a picture has already been sent for a photoshoot.'
+                : 'Check the images first, so we know which products need a photoshoot.');
+        }
+
+        // A shoot that is over or called off is not this one: start a fresh booking.
+        if (in_array($productRequest->photoshoot_status, [ProductRequest::SHOOT_COMPLETED, ProductRequest::SHOOT_CANCELLED], true)) {
+            $productRequest->update([
+                'photoshoot_status'       => ProductRequest::SHOOT_PENDING,
+                'photoshoot_scheduled_at' => null,
+            ]);
+        }
+
+        $productRequest->skusNeedingShoot()->update(['photoshoot_requested_at' => now()]);
+
+        $this->workflow->decidePhotoshoot($productRequest->refresh(), true, $user);
+
+        $list = $skus->take(30)->implode(', ') . ($skus->count() > 30 ? '…' : '');
+        $note = "Shoot needed for {$skus->count()} product(s) with no pictures: {$list}";
+        $productRequest->update(['photoshoot_notes' => trim(($productRequest->photoshoot_notes ? $productRequest->photoshoot_notes . "\n" : '') . $note)]);
+
+        $this->workflow->log(
+            request:     $productRequest,
+            action:      'photoshoot_requested',
+            description: "Photoshoot requested for {$skus->count()} product(s) with no pictures",
+            actor:       $user,
+            remarks:     $list,
+        );
+
+        $coordinators = User::where('is_active', true)->where('pcr_role', 'photographer')->get();
+
+        try {
+            if ($coordinators->isNotEmpty()) {
+                NotificationFacade::send($coordinators, ProductRequestPhotoshoot::requested($productRequest, $skus->count(), $user->name));
+            }
+        } catch (\Throwable $e) {
+            report($e);   // the request is already made; a failed notice must not undo it
+        }
+
+        $this->workflow->autoAdvance($productRequest->refresh(), $user);
+
+        return back()->with('success', "Photoshoot requested for {$skus->count()} product(s). "
+            . ($coordinators->isNotEmpty()
+                ? 'The photoshoot team will set the date, and you will be told when it is booked.'
+                : 'Nobody holds the photoshoot coordinator role yet, so it is waiting in the Photoshoot Schedule.'));
     }
 
     /**

@@ -693,6 +693,9 @@ class ProductRequest extends Model
         'validated_at',
         'shopify_verified_at',
         'validation_error',
+        'images_check_status',
+        'images_checked_at',
+        'images_check_error',
         'on_hold',
         'hold_reason',
         'hold_since',
@@ -724,6 +727,7 @@ class ProductRequest extends Model
             'hold_since'                => 'datetime',
             'validated_at'              => 'datetime',
             'shopify_verified_at'       => 'datetime',
+            'images_checked_at'         => 'datetime',
             'published_at'              => 'datetime',
             'completed_at'              => 'datetime',
             'cancelled_at'              => 'datetime',
@@ -1199,6 +1203,38 @@ class ProductRequest extends Model
     public function partialPublishLabel(): string
     {
         return 'Partially published · ' . $this->publishProgress()['percent'] . '%';
+    }
+
+    /**
+     * Live SKUs the image check found with no picture, split by whether they
+     * have already been put forward for a shoot.
+     */
+    public function skusWithoutImages(): HasMany
+    {
+        return $this->skus()->where('in_shopify', true)->where('has_images', false);
+    }
+
+    /** No picture and nobody has asked for a shoot for it yet. */
+    public function skusNeedingShoot(): HasMany
+    {
+        return $this->skusWithoutImages()->whereNull('photoshoot_requested_at');
+    }
+
+    public function imageCheckSummary(): array
+    {
+        $row = $this->skus()->toBase()->where('in_shopify', true)->selectRaw(
+            'count(*) as live, '
+            . 'coalesce(sum(case when has_images = 1 then 1 else 0 end),0) as with_images, '
+            . 'coalesce(sum(case when has_images = 0 then 1 else 0 end),0) as without_images, '
+            . 'coalesce(sum(case when has_images = 0 and photoshoot_requested_at is not null then 1 else 0 end),0) as requested'
+        )->first();
+
+        return [
+            'live'     => (int) ($row->live ?? 0),
+            'with'     => (int) ($row->with_images ?? 0),
+            'without'  => (int) ($row->without_images ?? 0),
+            'requested'=> (int) ($row->requested ?? 0),
+        ];
     }
 
     public function listStatusLabel(): string

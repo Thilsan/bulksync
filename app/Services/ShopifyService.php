@@ -1063,6 +1063,64 @@ class ShopifyService
     }
 
     /**
+     * Which of these variants have a picture, in as few calls as possible.
+     *
+     * A variant counts when it owns an image (legacy link or variant media), or
+     * when it is the product's only variant and the product gallery has one —
+     * a single-variant product has nowhere else for its photo to be attached.
+     *
+     * @param  list<string>  $variantIds  numeric Shopify variant ids
+     * @return array<string,bool>         variant id => has a picture
+     */
+    public function variantsImageStatus(array $variantIds): array
+    {
+        $result = [];
+
+        foreach (array_chunk(array_values(array_unique($variantIds)), 100) as $chunk) {
+            $this->throttle();
+
+            $gids = array_map(fn ($id) => "gid://shopify/ProductVariant/{$id}", $chunk);
+
+            $response = $this->http->post("admin/api/{$this->apiVersion}/graphql.json", [
+                'json' => [
+                    'query' => 'query($ids: [ID!]!) {
+                        nodes(ids: $ids) {
+                            ... on ProductVariant {
+                                id
+                                image { id }
+                                media(first: 1) { edges { node { id } } }
+                                product {
+                                    media(first: 1) { edges { node { id } } }
+                                    variants(first: 2) { edges { node { id } } }
+                                }
+                            }
+                        }
+                    }',
+                    'variables' => ['ids' => $gids],
+                ],
+            ]);
+
+            $data = json_decode((string) $response->getBody(), true);
+            $this->assertNoGraphQlErrors($data, 'variantsImageStatus');
+
+            foreach ($data['data']['nodes'] ?? [] as $node) {
+                if (!is_array($node) || empty($node['id'])) {
+                    continue;   // a variant Shopify no longer has
+                }
+
+                $id    = ltrim(str_replace('gid://shopify/ProductVariant/', '', $node['id']), '/');
+                $own   = !empty($node['image']['id']) || !empty($node['media']['edges']);
+                $solo  = count($node['product']['variants']['edges'] ?? []) <= 1
+                    && !empty($node['product']['media']['edges']);
+
+                $result[$id] = $own || $solo;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Delete a single product image by image ID.
      */
     public function deleteProductImage(string $productId, string $imageId): void

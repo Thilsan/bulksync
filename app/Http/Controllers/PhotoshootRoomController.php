@@ -6,6 +6,7 @@ use App\Mail\PhotoshootScheduledMail;
 use App\Models\ProductRequest;
 use App\Models\User;
 use App\Notifications\ProductRequestItSupportMapping;
+use App\Notifications\ProductRequestPhotoshoot;
 use App\Services\MailConfigurator;
 use App\Services\ProductRequestWorkflow;
 use App\Support\PhotoshootEmailSettings;
@@ -192,6 +193,24 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
                 actor:       $user,
                 remarks:     $email['subject'],
             );
+        }
+
+        // Booked, or moved to a new day: tell the people on the request when,
+        // in-app, so the requester is not left asking.
+        $bookedNow = $data['photoshoot_status'] === ProductRequest::SHOOT_SCHEDULED
+            && $productRequest->photoshoot_scheduled_at
+            && (!$wasDate || !$wasDate->equalTo($productRequest->photoshoot_scheduled_at) || $was !== $data['photoshoot_status']);
+
+        if ($bookedNow) {
+            try {
+                $people = $this->workflow->recipients($productRequest->fresh())->reject(fn ($u) => $u->id === $user->id);
+
+                if ($people->isNotEmpty()) {
+                    \Illuminate\Support\Facades\Notification::send($people, ProductRequestPhotoshoot::scheduled($productRequest->fresh(), $user->name));
+                }
+            } catch (\Throwable $e) {
+                report($e);
+            }
         }
 
         // Keep the request's own stage in step, but only inside the photoshoot
