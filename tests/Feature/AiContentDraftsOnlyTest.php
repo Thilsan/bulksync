@@ -73,6 +73,14 @@ class AiContentDraftsOnlyTest extends TestCase
         $this->assertEqualsCanonicalizing(['D-1', 'D-2', 'D-3'], json_decode($session->skus_json, true));
     }
 
+    public function test_the_publish_warning_counts_only_drafts_without_a_description(): void
+    {
+        $this->actingAs($this->user)->get(route('product-requests.show', $this->request))
+            ->assertOk()
+            ->assertSee('3 products without a description')
+            ->assertDontSee('5 products without a description');
+    }
+
     public function test_published_products_without_copy_do_not_hold_the_step_open(): void
     {
         $this->request->skus()->where('shopify_published', false)->update(['has_description' => true]);

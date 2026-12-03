@@ -1799,7 +1799,8 @@
     @php
         $notLive = $request->skus()->where(fn ($q) => $q->where('in_shopify', false)
             ->orWhereNull('shopify_published')->orWhere('shopify_published', false))->count();
-        $noCopy  = $request->skus()->where('in_shopify', true)->where('has_description', false)->count();
+        // Only drafts are about to go live; a published product's copy is not this step's business.
+        $noCopy  = $request->draftSkusOnShopify()->where('has_description', false)->count();
         $publishIssues = array_filter([
             $request->balanceSkus() > 0 ? ['M8 9l4-4 4 4m0 6l-4 4-4-4', 'amber',
                 number_format($request->balanceSkus()) . ' ' . \Illuminate\Support\Str::plural('product', $request->balanceSkus()) . ' not mapped yet',

@@ -1351,10 +1351,10 @@ class ProductRequestTest extends TestCase
      * fake service bound into the container. It used to seed warm-cache keys
      * instead — there is no cache on this path any more.
      */
-    private function appearsInShopify(ProductRequest $request, string $sku): void
+    private function appearsInShopify(ProductRequest $request, string $sku, bool $published = true): void
     {
         FakeMappingShopify::$present[$request->store->shopify_domain . '|' . $sku] = [
-            ['product_id' => 111, 'product_title' => 'Now in Shopify', 'published' => true],
+            ['product_id' => 111, 'product_title' => 'Now in Shopify', 'published' => $published],
         ];
 
         $this->app->bind(
@@ -1886,8 +1886,9 @@ class ProductRequestTest extends TestCase
         $this->assertSame(ProductRequest::WAITING_MAPPING, $request->status);
 
         // Mapped in Cegid on the brand manager's side, so the products appear.
-        $this->appearsInShopify($request, 'A-1');
-        $this->appearsInShopify($request, 'A-2');
+        // Drafts: published products have no AI content step to wait for.
+        $this->appearsInShopify($request, 'A-1', false);
+        $this->appearsInShopify($request, 'A-2', false);
 
         $this->actingAs($user)->post(route('product-requests.revalidate', $request))->assertRedirect();
 
@@ -1917,7 +1918,7 @@ class ProductRequestTest extends TestCase
         $this->assertSame(ProductRequest::WAITING_MAPPING, $request->status);
 
         foreach ($request->skus as $row) {
-            $this->appearsInShopify($request, $row->sku);
+            $this->appearsInShopify($request, $row->sku, false);
         }
 
         $this->actingAs($user)->post(route('product-requests.revalidate', $request))->assertRedirect();
