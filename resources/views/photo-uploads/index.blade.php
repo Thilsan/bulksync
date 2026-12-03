@@ -2,6 +2,61 @@
 @section('title', 'Photoshoot Upload')
 @section('page-title', 'Photoshoot Upload')
 
+@section('page-hero-aside')
+<div class="shoot-fx hidden sm:block" aria-hidden="true">
+    <span class="shoot-flash"></span>
+    <svg viewBox="0 0 120 84" class="shoot-cam" fill="none">
+        <rect x="6" y="22" width="108" height="58" rx="10" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
+        <path d="M38 22l5-10h34l5 10" stroke="rgba(255,255,255,.7)" stroke-width="2" stroke-linejoin="round"/>
+        <rect x="92" y="28" width="14" height="8" rx="2" fill="rgba(255,255,255,.55)"/>
+        <circle cx="60" cy="51" r="21" fill="rgba(15,30,60,.45)" stroke="rgba(255,255,255,.8)" stroke-width="2.5"/>
+        <circle cx="60" cy="51" r="12" fill="rgba(255,255,255,.18)" stroke="rgba(255,255,255,.6)" stroke-width="1.5"/>
+        <circle class="shoot-glint" cx="54" cy="45" r="3.5" fill="#fff"/>
+    </svg>
+    <span class="shoot-photo p1"></span>
+    <span class="shoot-photo p2"></span>
+    <span class="shoot-photo p3"></span>
+</div>
+<style>
+    .shoot-fx { position: relative; width: 210px; height: 92px; }
+    .shoot-cam { position: absolute; right: 0; bottom: 0; width: 120px; animation: shoot-kick 4s ease-in-out infinite; }
+    .shoot-flash {
+        position: absolute; right: 14px; bottom: 58px; width: 10px; height: 10px; border-radius: 50%;
+        background: #fff; opacity: 0; animation: shoot-flash 4s ease-out infinite;
+    }
+    .shoot-photo {
+        position: absolute; bottom: 4px; width: 38px; height: 46px; border-radius: 3px;
+        background: linear-gradient(160deg, rgba(255,255,255,.95) 0 78%, rgba(255,255,255,.8) 78%);
+        box-shadow: 0 6px 14px rgba(8,20,45,.35); opacity: 0;
+        animation: shoot-photo 4s cubic-bezier(.22,.61,.36,1) infinite;
+    }
+    .shoot-photo::before {
+        content: ""; position: absolute; inset: 4px 4px 12px; border-radius: 2px;
+        background: linear-gradient(135deg, #8aa4d6, #4f6fa8 60%, #3a5488);
+    }
+    .shoot-photo.p1 { left: 0;    --r: -8deg; animation-delay: 0s; }
+    .shoot-photo.p2 { left: 36px; --r: 3deg;  animation-delay: .25s; }
+    .shoot-photo.p3 { left: 72px; --r: -4deg; animation-delay: .5s; }
+    @keyframes shoot-flash {
+        0%, 8% { opacity: 0; transform: scale(1); }
+        10% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(255,255,255,.9); }
+        22% { opacity: 0; transform: scale(14); box-shadow: 0 0 40px 24px rgba(255,255,255,.6); }
+        100% { opacity: 0; }
+    }
+    @keyframes shoot-kick { 0%, 9%, 16%, 100% { transform: none; } 11% { transform: scale(.96); } }
+    @keyframes shoot-photo {
+        0%, 12% { opacity: 0; transform: translate(70px, -6px) scale(.4) rotate(0); }
+        26% { opacity: 1; transform: translate(0, 0) scale(1) rotate(var(--r)); }
+        80% { opacity: 1; transform: translate(0, 0) scale(1) rotate(var(--r)); }
+        92%, 100% { opacity: 0; transform: translate(0, 6px) scale(.95) rotate(var(--r)); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .shoot-cam, .shoot-flash { animation: none; }
+        .shoot-photo { animation: none; opacity: 1; transform: rotate(var(--r)); }
+    }
+</style>
+@endsection
+
 @section('content')
 <div class="space-y-6">
 
