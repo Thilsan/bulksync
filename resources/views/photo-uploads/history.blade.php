@@ -74,50 +74,19 @@
             </div>
 
             @if ($brands->isNotEmpty() || filled($filters['brand'] ?? null))
-            <select name="brand" onchange="this.form.submit()" class="{{ $field }} {{ $tone('brand') }}">
-                <option value="">Any brand</option>
-                @foreach ($brands as $b)
-                    <option value="{{ $b }}" @selected(($filters['brand'] ?? '') === $b)>{{ $b }}</option>
-                @endforeach
-            </select>
+                <x-filter-select name="brand" placeholder="Any brand" :options="$brands->mapWithKeys(fn ($b) => [$b => $b])->all()" :selected="$filters['brand'] ?? ''" />
             @endif
 
-            <select name="category" onchange="this.form.submit()" class="{{ $field }} {{ $tone('category') }}">
-                <option value="">Any category</option>
-                @foreach ($categories as $c)
-                    <option value="{{ $c }}" @selected(($filters['category'] ?? '') === $c)>{{ $c }}</option>
-                @endforeach
-            </select>
+            <x-filter-select name="category" placeholder="Any category" :options="collect($categories)->mapWithKeys(fn ($c) => [$c => $c])->all()" :selected="$filters['category'] ?? ''" />
 
-            <select name="edit_status" onchange="this.form.submit()" class="{{ $field }} {{ $tone('edit_status') }}">
-                <option value="">Any edit status</option>
-                @foreach (\App\Models\PhotoUpload::EDIT_STATUSES as $key => [$label])
-                    <option value="{{ $key }}" @selected(($filters['edit_status'] ?? '') === $key)>{{ $label }}</option>
-                @endforeach
-            </select>
+            <x-filter-select name="edit_status" placeholder="Any edit status" :options="collect(\App\Models\PhotoUpload::EDIT_STATUSES)->map(fn ($v) => $v[0])->all()" :selected="$filters['edit_status'] ?? ''" />
 
-            <select name="live_status" onchange="this.form.submit()" class="{{ $field }} {{ $tone('live_status') }}">
-                <option value="">Any live status</option>
-                @foreach (\App\Models\PhotoUpload::LIVE_STATUSES as $key => [$label])
-                    <option value="{{ $key }}" @selected(($filters['live_status'] ?? '') === $key)>{{ $label }}</option>
-                @endforeach
-                <option value="none" @selected(($filters['live_status'] ?? '') === 'none')>Not set</option>
-            </select>
+            <x-filter-select name="live_status" placeholder="Any live status" :options="collect(\App\Models\PhotoUpload::LIVE_STATUSES)->map(fn ($v) => $v[0])->all() + ['none' => 'Not set']" :selected="$filters['live_status'] ?? ''" />
 
-            <select name="status" onchange="this.form.submit()" class="{{ $field }} {{ $tone('status') }}">
-                <option value="">Any upload status</option>
-                @foreach ([\App\Models\PhotoUpload::COMPLETED => 'Complete', \App\Models\PhotoUpload::INCOMPLETE => 'Incomplete', \App\Models\PhotoUpload::UPLOADING => 'Uploading'] as $key => $label)
-                    <option value="{{ $key }}" @selected(($filters['status'] ?? '') === $key)>{{ $label }}</option>
-                @endforeach
-            </select>
+            <x-filter-select name="status" placeholder="Any upload status" :options="[\App\Models\PhotoUpload::COMPLETED => 'Complete', \App\Models\PhotoUpload::INCOMPLETE => 'Incomplete', \App\Models\PhotoUpload::UPLOADING => 'Uploading']" :selected="$filters['status'] ?? ''" />
 
             @if ($uploaders->count() > 1)
-            <select name="user" onchange="this.form.submit()" class="{{ $field }} {{ $tone('user') }}">
-                <option value="">Anyone</option>
-                @foreach ($uploaders as $u)
-                    <option value="{{ $u->id }}" @selected((string) ($filters['user'] ?? '') === (string) $u->id)>{{ $u->name }}</option>
-                @endforeach
-            </select>
+                <x-filter-select name="user" placeholder="Anyone" :options="$uploaders->mapWithKeys(fn ($u) => [$u->id => $u->name])->all()" :selected="$filters['user'] ?? ''" />
             @endif
 
             <div class="flex items-center gap-1.5 text-sm text-gray-500">

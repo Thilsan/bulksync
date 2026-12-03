@@ -242,7 +242,7 @@ class PhotoUploadListTest extends TestCase
         $this->assertNotNull($done->live_status_at);
 
         $this->actingAs($editor)->get(route('photo-uploads.show', $done))
-            ->assertSee('<option value="partially_live" selected', false)
+            ->assertSee('name="live_status" x-ref="input" value="partially_live"', false)
             ->assertSeeInOrder(['by', 'Editor', $done->live_status_at->format('d M, H:i')]);
 
         $this->actingAs($editor)->get(route('photo-uploads.history'))
