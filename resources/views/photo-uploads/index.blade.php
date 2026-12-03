@@ -3,6 +3,12 @@
 @section('page-title', 'Photoshoot Upload')
 
 @section('page-hero-aside')
+<div class="flex items-end gap-6">
+<a href="{{ route('photo-uploads.history') }}"
+   class="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur transition hover:bg-white/20">
+    View all{{ $total ? ' ' . number_format($total) : '' }}
+    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-5-5l5 5-5 5"/></svg>
+</a>
 <div class="shoot-fx hidden sm:block" aria-hidden="true">
     <span class="shoot-flash"></span>
     <svg viewBox="0 0 120 84" class="shoot-cam" fill="none">
@@ -16,6 +22,7 @@
     <span class="shoot-photo p1"></span>
     <span class="shoot-photo p2"></span>
     <span class="shoot-photo p3"></span>
+</div>
 </div>
 <style>
     .shoot-fx { position: relative; width: 210px; height: 92px; }
