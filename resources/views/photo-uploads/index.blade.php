@@ -12,7 +12,7 @@
 <div class="shoot-fx hidden sm:block" aria-hidden="true">
     <span class="shoot-flash"></span>
     <svg viewBox="0 0 120 84" class="shoot-cam" fill="none">
-        <rect class="shoot-body" x="6" y="22" width="108" height="58" rx="10" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
+        <rect x="6" y="22" width="108" height="58" rx="10" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.7)" stroke-width="2"/>
         <path d="M38 22l5-10h34l5 10" stroke="rgba(255,255,255,.7)" stroke-width="2" stroke-linejoin="round"/>
         <rect x="92" y="28" width="14" height="8" rx="2" fill="rgba(255,255,255,.55)"/>
         <circle cx="60" cy="51" r="21" fill="rgba(15,30,60,.45)" stroke="rgba(255,255,255,.8)" stroke-width="2.5"/>
@@ -28,14 +28,9 @@
     .shoot-fx { position: relative; width: 210px; height: 92px; }
     .shoot-cam { position: absolute; right: 0; bottom: 0; width: 120px; animation: shoot-kick 4s ease-in-out infinite; }
     .shoot-flash {
-        position: absolute; right: -150px; bottom: -150px; width: 420px; height: 420px; pointer-events: none; opacity: 0;
-        background:
-            radial-gradient(circle, #fff 0 6%, rgba(255,255,255,.85) 14%, rgba(255,255,255,.35) 38%, transparent 68%),
-            repeating-conic-gradient(from 0deg, rgba(255,255,255,.55) 0 4deg, transparent 4deg 22deg);
-        -webkit-mask-image: radial-gradient(circle, #000 25%, transparent 70%); mask-image: radial-gradient(circle, #000 25%, transparent 70%);
-        mix-blend-mode: screen; animation: shoot-flash 4s ease-out infinite;
+        position: absolute; right: 14px; bottom: 58px; width: 10px; height: 10px; border-radius: 50%;
+        background: #fff; opacity: 0; animation: shoot-flash 4s ease-out infinite;
     }
-    .shoot-cam .shoot-body { animation: shoot-lit 4s ease-out infinite; }
     .shoot-photo {
         position: absolute; bottom: 4px; width: 38px; height: 46px; border-radius: 3px;
         background: linear-gradient(160deg, rgba(255,255,255,.95) 0 78%, rgba(255,255,255,.8) 78%);
@@ -50,15 +45,10 @@
     .shoot-photo.p2 { left: 36px; --r: 3deg;  animation-delay: .25s; }
     .shoot-photo.p3 { left: 72px; --r: -4deg; animation-delay: .5s; }
     @keyframes shoot-flash {
-        0%, 8% { opacity: 0; transform: scale(.15) rotate(0); }
-        11% { opacity: 1; transform: scale(.9) rotate(8deg); }
-        16% { opacity: .95; transform: scale(1.5) rotate(14deg); }
-        34% { opacity: 0; transform: scale(2.4) rotate(24deg); }
+        0%, 8% { opacity: 0; transform: scale(1); }
+        10% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 0 rgba(255,255,255,.9); }
+        22% { opacity: 0; transform: scale(14); box-shadow: 0 0 40px 24px rgba(255,255,255,.6); }
         100% { opacity: 0; }
-    }
-    @keyframes shoot-lit {
-        0%, 8%, 40%, 100% { filter: none; }
-        11% { filter: brightness(2.2) drop-shadow(0 0 14px #fff); }
     }
     @keyframes shoot-kick { 0%, 9%, 16%, 100% { transform: none; } 11% { transform: scale(.96); } }
     @keyframes shoot-photo {
