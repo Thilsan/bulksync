@@ -65,6 +65,28 @@
 @endsection
 
 @section('content')
+<style>
+    .dz-stage { margin-bottom: 0; }
+    .dz-tile {
+        position: absolute; bottom: 38px; width: 22px; height: 26px; border-radius: 3px; opacity: 0;
+        background: linear-gradient(135deg, #a9bde3, #5d7db5); border: 2px solid #fff;
+        box-shadow: 0 3px 8px rgba(40,60,110,.25);
+        animation: dz-drop 3.2s cubic-bezier(.4,0,.6,1) infinite;
+    }
+    .dz-tile.t1 { left: 10px; --r: -12deg; animation-delay: 0s; }
+    .dz-tile.t2 { left: 37px; --r: 6deg;  animation-delay: 1.05s; }
+    .dz-tile.t3 { left: 62px; --r: 14deg; animation-delay: 2.1s; }
+    @keyframes dz-drop {
+        0%   { opacity: 0; transform: translateY(-14px) rotate(var(--r)) scale(.9); }
+        15%  { opacity: 1; }
+        55%  { opacity: 1; transform: translateY(26px) rotate(0) scale(.85); }
+        70%, 100% { opacity: 0; transform: translateY(34px) rotate(0) scale(.5); }
+    }
+    .dz-icon { animation: dz-bob 3.2s ease-in-out infinite; }
+    @keyframes dz-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+    .dz-active .dz-tile, .dz-icon.dz-active { animation-duration: 1.2s; }
+    @media (prefers-reduced-motion: reduce) { .dz-tile { display: none; } .dz-icon { animation: none; } }
+</style>
 <div class="space-y-6">
 
     @foreach (['success' => 'green', 'error' => 'red'] as $flash => $tone)
@@ -177,7 +199,10 @@
                 <button type="button" x-show="phase === 'pick' && !files.length" @click="$refs.folder.click()"
                         :class="dragging ? 'border-brand-500 bg-brand-50/70 ring-4 ring-brand-500/10' : 'border-gray-300 hover:border-brand-400 hover:bg-gray-50/80'"
                         class="group flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition">
-                    <span class="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 transition group-hover:scale-105">
+                    <span class="dz-stage relative flex h-24 w-24 items-end justify-center" :class="dragging && 'dz-active'" aria-hidden="true">
+                        <i class="dz-tile t1"></i><i class="dz-tile t2"></i><i class="dz-tile t3"></i>
+                    </span>
+                    <span class="dz-icon -mt-14 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 transition group-hover:scale-105" :class="dragging && 'dz-active'">
                         <svg class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0-6l-2.5 2.5M12 10l2.5 2.5"/></svg>
                     </span>
                     <span class="mt-4 text-sm font-semibold text-gray-800">
