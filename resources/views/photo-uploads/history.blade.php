@@ -2,6 +2,42 @@
 @section('title', 'All Photoshoot Uploads')
 @section('page-title', 'All Photoshoot Uploads')
 
+@section('page-hero-aside')
+<div class="film hidden sm:block" aria-hidden="true">
+    <div class="film-track">
+        @for ($i = 0; $i < 16; $i++)<i class="film-frame f{{ $i % 4 }}"></i>@endfor
+    </div>
+    <span class="film-flash"></span>
+</div>
+<style>
+    .film { position: relative; width: 230px; height: 64px; overflow: hidden; border-radius: 6px;
+        background: rgba(10,20,45,.55); border: 1px solid rgba(255,255,255,.25);
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+        mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+    .film::before, .film::after { content: ""; position: absolute; left: 0; right: 0; height: 6px; z-index: 1;
+        background: repeating-linear-gradient(90deg, rgba(255,255,255,.7) 0 6px, transparent 6px 14px); }
+    .film::before { top: 3px; } .film::after { bottom: 3px; }
+    .film-track { position: absolute; top: 12px; left: 0; display: flex; gap: 6px; animation: film-roll 6s linear infinite; }
+    .film-frame { flex: none; width: 40px; height: 40px; border-radius: 3px; }
+    .film-frame.f0 { background: linear-gradient(135deg, #a9bde3, #5d7db5); }
+    .film-frame.f1 { background: linear-gradient(135deg, #e7d3b0, #b88a52); }
+    .film-frame.f2 { background: linear-gradient(135deg, #b9d9c8, #4f8f78); }
+    .film-frame.f3 { background: linear-gradient(135deg, #d7c1e0, #8a62a6); }
+    .film-flash { position: absolute; inset: 0; z-index: 2; background: radial-gradient(circle at 50% 50%, rgba(255,255,255,.9), transparent 55%); opacity: 0; animation: film-pop 3s ease-out infinite; }
+    @keyframes film-roll { to { transform: translateX(-184px); } }
+    @keyframes film-pop { 0%, 85% { opacity: 0; } 90% { opacity: .9; } 100% { opacity: 0; } }
+
+    .hist-rows tbody tr { animation: hist-in .5s cubic-bezier(.22,.61,.36,1) backwards; }
+    .hist-rows tbody tr:nth-child(1) { animation-delay: .05s } .hist-rows tbody tr:nth-child(2) { animation-delay: .1s }
+    .hist-rows tbody tr:nth-child(3) { animation-delay: .15s } .hist-rows tbody tr:nth-child(4) { animation-delay: .2s }
+    .hist-rows tbody tr:nth-child(5) { animation-delay: .25s } .hist-rows tbody tr:nth-child(n+6) { animation-delay: .3s }
+    .hist-rows tbody tr { transition: background-color .2s, box-shadow .2s; }
+    .hist-rows tbody tr:hover { background: rgba(93,125,181,.06); box-shadow: inset 3px 0 0 #5d7db5; }
+    @keyframes hist-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .film-track, .film-flash, .hist-rows tbody tr { animation: none; } }
+</style>
+@endsection
+
 @section('content')
 @php
     $active = collect($filters)->filter(fn ($v) => filled($v));
@@ -23,7 +59,7 @@
         @endif
     </div>
 
-    <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
+    <div class="hist-rows overflow-hidden rounded-xl border border-gray-200 bg-white">
 
         {{-- Filters. Each dropdown applies as soon as it changes; the search
              and dates apply on Enter or the Filter button. --}}
