@@ -85,6 +85,7 @@
         showHold: false,
         showHandover: false,
         showPublish: false,
+        showShoot: false,
         showPublishPreview: false,
         // Opens by itself after a Check SKUs that left SKUs unmapped in Cegid,
         // and again if a send came back with something to fix.
@@ -1548,11 +1549,7 @@
                                 <button type="submit" @disabled($imgRunning) class="{{ $btnAlt }} w-full disabled:opacity-60">{{ $imgRunning ? 'Checking…' : ($request->images_checked_at ? 'Check images again' : 'Check images') }}</button>
                             </form>
                             @if($toShoot > 0)
-                                <form method="POST" action="{{ route('product-requests.request-photoshoot', $request) }}"
-                                      onsubmit="return confirm('Send {{ $toShoot }} product(s) with no picture to the photoshoot team?')">
-                                    @csrf
-                                    <button type="submit" class="{{ $btnMain }} w-full">Request photoshoot for {{ number_format($toShoot) }}</button>
-                                </form>
+                                <button type="button" @click="showShoot = true" class="{{ $btnMain }} w-full">Request photoshoot for {{ number_format($toShoot) }}</button>
                             @endif
                             @if($img['requested'] > 0)
                                 <p class="text-xs text-violet-700">
@@ -1740,6 +1737,63 @@
             </form>
         </div>
     </div>
+
+    {{-- Request photoshoot: says which products are going, and lets you add a note --}}
+    @php
+        $shootRows = $request->skusNeedingShoot()->orderBy('id')->limit(200)->get(['sku', 'shopify_product_title']);
+        $shootTotal = $request->skusNeedingShoot()->count();
+    @endphp
+    @if($shootTotal > 0 && !$closed)
+    <div x-show="showShoot" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4" @keydown.escape.window="showShoot = false">
+        <div class="absolute inset-0 bg-gray-900/40 backdrop-blur-[2px]" @click="showShoot = false" x-show="showShoot" x-transition.opacity></div>
+        <div class="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
+             x-show="showShoot"
+             x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 scale-95 translate-y-2" x-transition:enter-end="opacity-100 scale-100 translate-y-0"
+             x-transition:leave="transition ease-in duration-100" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0">
+            <form method="POST" action="{{ route('product-requests.request-photoshoot', $request) }}" x-data="{ busy: false }" @submit="busy = true">
+                @csrf
+                <div class="px-6 pt-6 pb-4 flex items-start gap-4">
+                    <span class="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 bg-violet-100 text-violet-600">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9zM15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h3 class="text-lg font-semibold text-gray-900">Request a photoshoot?</h3>
+                        <p class="text-sm text-gray-500 mt-0.5">
+                            {{ number_format($shootTotal) }} {{ \Illuminate\Support\Str::plural('product', $shootTotal) }} on {{ $request->displayName() }}
+                            {{ $shootTotal === 1 ? 'has' : 'have' }} no picture on Shopify. The photoshoot team will be told and will set the date. You'll be notified when it is booked.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="px-6">
+                    <p class="text-xs font-medium text-gray-500 mb-1.5">Products going to the shoot</p>
+                    <ul class="max-h-52 overflow-y-auto rounded-xl border border-gray-100 divide-y divide-gray-100 text-sm">
+                        @foreach($shootRows as $row)
+                            <li class="px-3.5 py-2 flex items-baseline gap-2">
+                                <span class="font-medium text-gray-900 shrink-0">{{ $row->sku }}</span>
+                                <span class="text-xs text-gray-500 truncate">{{ $row->shopify_product_title }}</span>
+                            </li>
+                        @endforeach
+                        @if($shootTotal > $shootRows->count())
+                            <li class="px-3.5 py-2 text-xs text-gray-400">…and {{ number_format($shootTotal - $shootRows->count()) }} more</li>
+                        @endif
+                    </ul>
+
+                    <label class="block text-xs font-medium text-gray-500 mt-4 mb-1.5" for="shoot-note">Note for the photoshoot team <span class="text-gray-400 font-normal">(optional)</span></label>
+                    <textarea id="shoot-note" name="note" rows="2" maxlength="500" placeholder="Samples arrive Monday, needs a white background…"
+                              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
+                </div>
+
+                <div class="mt-5 px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end gap-2">
+                    <button type="button" @click="showShoot = false" class="{{ $btnAlt }}">Not yet</button>
+                    <button type="submit" :disabled="busy" class="{{ $btnMain }} disabled:opacity-60">
+                        <span x-text="busy ? 'Sending…' : 'Send to photoshoot team'">Send to photoshoot team</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    @endif
 
     {{-- Publish: says plainly what would go live incomplete, before it does --}}
     @php

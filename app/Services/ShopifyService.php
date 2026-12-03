@@ -1065,9 +1065,10 @@ class ShopifyService
     /**
      * Which of these variants have a picture, in as few calls as possible.
      *
-     * A variant counts when it owns an image (legacy link or variant media), or
-     * when it is the product's only variant and the product gallery has one —
-     * a single-variant product has nowhere else for its photo to be attached.
+     * A variant counts when its product has any picture. Size variants share
+     * the product's gallery and rarely own an image, so asking only about the
+     * variant called nearly every SKU "no picture". A variant that owns an image
+     * counts too, whatever the gallery says.
      *
      * @param  list<string>  $variantIds  numeric Shopify variant ids
      * @return array<string,bool>         variant id => has a picture
@@ -1091,7 +1092,6 @@ class ShopifyService
                                 media(first: 1) { edges { node { id } } }
                                 product {
                                     media(first: 1) { edges { node { id } } }
-                                    variants(first: 2) { edges { node { id } } }
                                 }
                             }
                         }
@@ -1110,10 +1110,9 @@ class ShopifyService
 
                 $id    = ltrim(str_replace('gid://shopify/ProductVariant/', '', $node['id']), '/');
                 $own   = !empty($node['image']['id']) || !empty($node['media']['edges']);
-                $solo  = count($node['product']['variants']['edges'] ?? []) <= 1
-                    && !empty($node['product']['media']['edges']);
+                $gallery = !empty($node['product']['media']['edges']);
 
-                $result[$id] = $own || $solo;
+                $result[$id] = $own || $gallery;
             }
         }
 

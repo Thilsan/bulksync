@@ -102,6 +102,17 @@ class ImageCheckPhotoshootTest extends TestCase
         $this->actingAs($this->owner)->post(route('product-requests.request-photoshoot', $this->request))->assertSessionHas('warning');
     }
 
+    public function test_the_note_goes_to_the_photoshoot_team(): void
+    {
+        Notification::fake();
+        $this->request->skus()->update(['has_images' => false]);
+
+        $this->actingAs($this->owner)->post(route('product-requests.request-photoshoot', $this->request), ['note' => 'Samples arrive Monday'])
+            ->assertSessionHas('success');
+
+        $this->assertStringContainsString('Samples arrive Monday', $this->request->fresh()->photoshoot_notes);
+    }
+
     public function test_nothing_is_requested_before_the_images_are_checked(): void
     {
         Notification::fake();
@@ -136,6 +147,8 @@ class ImageCheckPhotoshootTest extends TestCase
             ->assertOk()
             ->assertSee('2 of 3 products have no picture')
             ->assertSee('Request photoshoot for 2')
+            ->assertSee('Send to photoshoot team')
+            ->assertSee('A-2')
             ->assertSee('Check images again');
     }
 }

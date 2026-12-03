@@ -1791,6 +1791,8 @@ class ProductRequestController extends Controller implements HasMiddleware
     {
         $this->authorizeView($productRequest, $user);
 
+        $data = request()->validate(['note' => 'nullable|string|max:500']);
+
         if ($productRequest->isClosed()) {
             return back()->with('warning', 'This request is closed.');
         }
@@ -1816,7 +1818,8 @@ class ProductRequestController extends Controller implements HasMiddleware
         $this->workflow->decidePhotoshoot($productRequest->refresh(), true, $user);
 
         $list = $skus->take(30)->implode(', ') . ($skus->count() > 30 ? '…' : '');
-        $note = "Shoot needed for {$skus->count()} product(s) with no pictures: {$list}";
+        $note = "Shoot needed for {$skus->count()} product(s) with no pictures: {$list}"
+            . (filled($data['note'] ?? null) ? "\nNote from {$user->name}: " . trim($data['note']) : '');
         $productRequest->update(['photoshoot_notes' => trim(($productRequest->photoshoot_notes ? $productRequest->photoshoot_notes . "\n" : '') . $note)]);
 
         $this->workflow->log(
