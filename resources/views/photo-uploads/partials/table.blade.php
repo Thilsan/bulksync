@@ -1,7 +1,33 @@
 {{-- The shoots table, shared by the upload page (latest few) and All Uploads (filtered, paged).
      $empty is what to say when there are no rows. --}}
+<style>
+    /* Buttons in the table keep to one line at any width. */
+    .shoots td a.inline-flex, .shoots td button { white-space: nowrap; }
+
+    /* Phones: each shoot becomes a card instead of a sideways-scrolling row. */
+    @media (max-width: 767px) {
+        .shoots, .shoots tbody { display: block; }
+        .shoots thead { display: none; }
+        .shoots tbody tr {
+            position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 16px;
+        }
+        .shoots tbody tr > td { display: block; padding: 0 !important; min-width: 0; text-align: left; }
+        .shoots td:nth-child(1), .shoots td:nth-child(2), .shoots td:nth-child(7), .shoots td:only-child { grid-column: 1 / -1; }
+        .shoots td:only-child { padding: 40px 16px !important; text-align: center; }
+        .shoots tbody tr:has(td:only-child) { padding: 0; display: block; }
+        .shoots td:nth-child(2) a { max-width: 100%; }
+        .shoots td:nth-child(3), .shoots td:nth-child(4), .shoots td:nth-child(5), .shoots td:nth-child(6) { grid-column: auto; }
+        .shoots td:nth-child(3)::before { content: "Qty (products)"; display: block; margin-bottom: 2px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9ca3af; }
+        .shoots td:nth-child(4)::before { content: "Photos"; display: block; margin-bottom: 2px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9ca3af; }
+        .shoots td:nth-child(5)::before { content: "Edit status"; display: block; margin-bottom: 4px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9ca3af; }
+        .shoots td:nth-child(6)::before { content: "Live status"; display: block; margin-bottom: 4px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #9ca3af; }
+        .shoots td:nth-child(4) > div { width: 100%; }
+        .shoots td:nth-child(3) { text-align: left; }
+        .shoots td:nth-child(8) { grid-column: 1 / -1; display: flex; justify-content: flex-end; padding-top: 10px !important; border-top: 1px solid #f3f4f6; }
+    }
+</style>
 <div class="overflow-x-auto">
-<table class="min-w-full text-sm">
+<table class="shoots min-w-full text-sm">
     <thead>
         <tr class="border-b border-gray-200 bg-gray-50/80 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
             <th class="py-3 pl-5 pr-3">Shoot</th>
