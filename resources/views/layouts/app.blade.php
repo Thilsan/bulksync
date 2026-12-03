@@ -818,15 +818,12 @@
                         'show'  => $u->hasFeature('product_request'),
                         'badge' => $bellUnreadCount ?? 0,
                         // No "Dashboard" entry — the parent link already goes there.
-                        'children' => array_values(array_filter([
-                            // Everyone's requests in one table: for super admins only.
-                            $u->is_super_admin
-                                ? ['label' => 'All Requests', 'url' => route('product-requests.list'), 'on' => request()->routeIs('product-requests.list')]
-                                : null,
+                        'children' => [
+                            ['label' => 'All Requests',        'url' => route('product-requests.list'),            'on' => request()->routeIs('product-requests.list')],
                             ['label' => 'Photoshoot Schedule', 'url' => route('product-requests.photoshoot-room'), 'on' => request()->routeIs('product-requests.photoshoot-room*')],
                             ['label' => 'Assigned to Me',      'url' => route('product-requests.my-tasks'),        'on' => request()->routeIs('product-requests.my-tasks')],
                             ['label' => 'Notifications',       'url' => route('product-requests.notifications'),   'on' => request()->routeIs('product-requests.notifications'), 'badge' => $bellUnreadCount ?? 0],
-                        ])),
+                        ],
                     ],
                     [
                         'label' => 'AI Content Generator',
