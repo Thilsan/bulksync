@@ -919,11 +919,27 @@
             @endif
 
             {{-- Tabs ─────────────────────────────────────────────────────── --}}
+            @php
+                // The conversation on this request: comments, oldest first, most recent 200.
+                $chatMessages = $request->activities()->where('action', 'comment')->with('user')
+                    ->orderByDesc('id')->limit(200)->get()->reverse()->values();
+                $chatCount = $request->activities()->where('action', 'comment')->count();
+                $roleOf = $request->currentAssignments->mapWithKeys(
+                    fn ($a) => [$a->user_id => \App\Models\ProductRequest::ASSIGNMENT_ROLES[$a->role] ?? null]
+                );
+                // Escape first, then link: nothing typed can become markup.
+                $linkify = fn (string $text) => preg_replace(
+                    '~(https?://[^\s<]+[^\s<.,;:!?)\]])~i',
+                    '<a href="$1" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 break-all">$1</a>',
+                    e($text),
+                );
+            @endphp
             <div id="tabs" class="{{ $card }}">
                 <div class="px-3 border-b border-gray-100 flex gap-1 overflow-x-auto">
                     @foreach(array_filter([
                         'skus'        => 'SKUs (' . $request->total_skus . ')',
                         'details'     => 'Details',
+                        'chat'        => 'Discussion (' . $chatCount . ')',
                         // Only where SKUs are not resolved through Cegid — elsewhere
                         // an unmatched SKU is the brand manager's to map, not a product to invent.
                         'drafts'      => $usesMapping ? null : 'Shopify Drafts (' . $drafts->count() . ')',
@@ -1347,6 +1363,60 @@
                         @include('product-requests.partials.shopify-drafts')
                     </div>
                 @endunless
+
+                {{-- Tab: discussion — the requester and the people assigned, talking on the request --}}
+                <div x-show="tab === 'chat'" x-cloak class="px-5 py-5">
+                    <p class="text-sm text-gray-500 mb-3">
+                        Talk to {{ $request->requesterName() }} and the team on this request — ask for missing images,
+                        share a link. Everyone on the request is notified.
+                    </p>
+
+                    <div class="rounded-2xl border border-gray-100 bg-gray-50/60 p-4 space-y-3 max-h-[480px] overflow-y-auto"
+                         x-effect="if (tab === 'chat') $nextTick(() => { $el.scrollTop = $el.scrollHeight })">
+                        @forelse($chatMessages as $msg)
+                            @php
+                                $mine   = $msg->user_id === auth()->id();
+                                $who    = $msg->user?->name ?? 'System';
+                                $label  = $msg->user_id === $request->user_id ? 'Requester' : ($roleOf[$msg->user_id] ?? null);
+                            @endphp
+                            <div class="flex gap-2.5 {{ $mine ? 'flex-row-reverse' : '' }}">
+                                <span class="w-8 h-8 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 {{ $mine ? 'bg-brand-600 text-white' : 'bg-white border border-gray-200 text-gray-600' }}">
+                                    {{ strtoupper(mb_substr($who, 0, 1)) }}
+                                </span>
+                                <div class="max-w-[80%] min-w-0 {{ $mine ? 'items-end text-right' : '' }}">
+                                    <p class="text-[11px] text-gray-400 mb-0.5">
+                                        <span class="font-medium text-gray-600">{{ $mine ? 'You' : $who }}</span>
+                                        @if($label)<span> · {{ $label }}</span>@endif
+                                        · <span title="{{ $msg->created_at->format('d M Y, H:i') }}">{{ $msg->created_at->diffForHumans() }}</span>
+                                    </p>
+                                    <div class="inline-block rounded-2xl px-3.5 py-2 text-sm text-left whitespace-pre-line break-words {{ $mine ? 'bg-brand-600 text-white rounded-tr-sm [&_a]:text-white' : 'bg-white border border-gray-200 text-gray-800 rounded-tl-sm [&_a]:text-brand-700' }}">{!! $linkify((string) $msg->remarks) !!}</div>
+                                </div>
+                            </div>
+                        @empty
+                            <p class="text-sm text-gray-400 text-center py-8">No messages yet. Start the conversation below.</p>
+                        @endforelse
+                    </div>
+
+                    <form method="POST" action="{{ route('product-requests.comment', $request) }}" class="mt-3"
+                          x-data="{ text: '', busy: false }" @submit="busy = true">
+                        @csrf
+                        <input type="hidden" name="tab" value="chat">
+                        <div class="flex flex-wrap gap-1.5 mb-2">
+                            <button type="button" @click="text = 'Hi, could you please send the images again for the products that have no pictures? '; $refs.box.focus()"
+                                    class="text-xs rounded-full border border-gray-200 bg-white px-2.5 py-1 text-gray-600 hover:bg-gray-50">Ask for the images again</button>
+                            <button type="button" @click="text = (text ? text + '\n' : '') + 'Here is the link: https://'; $refs.box.focus()"
+                                    class="text-xs rounded-full border border-gray-200 bg-white px-2.5 py-1 text-gray-600 hover:bg-gray-50">Share a link</button>
+                        </div>
+                        <div class="flex gap-2 rounded-xl border border-gray-300 focus-within:ring-2 focus-within:ring-brand-500 p-1.5 bg-white">
+                            <textarea x-ref="box" x-model="text" name="remarks" rows="2" required maxlength="2000" placeholder="Write a message… (Enter to send, Shift+Enter for a new line)"
+                                      @keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); if (text.trim() && !busy) { busy = true; $root.requestSubmit(); } }"
+                                      class="flex-1 border-0 px-2 py-1.5 text-sm focus:ring-0 resize-none"></textarea>
+                            <button type="submit" :disabled="busy || !text.trim()" class="{{ $small }} bg-brand-600 hover:bg-brand-700 text-white self-end disabled:opacity-50">
+                                <span x-text="busy ? 'Sending…' : 'Send'">Send</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
 
                 {{-- Tab: uploaded list — a record, not a worklist --}}
                 @php

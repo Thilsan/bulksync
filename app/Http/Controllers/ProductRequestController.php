@@ -2364,7 +2364,7 @@ class ProductRequestController extends Controller implements HasMiddleware
     {
         $this->authorizeView($productRequest, $user);
 
-        $data = $request->validate(['remarks' => 'required|string|max:2000']);
+        $data = $request->validate(['remarks' => 'required|string|max:2000', 'tab' => 'nullable|in:chat']);
 
         $this->workflow->log(
             request:     $productRequest,
@@ -2376,7 +2376,10 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         $told = $this->notifyComment($productRequest, $data['remarks'], $user);
 
-        return back()->with('success', $told > 0
+        // Posted from the Discussion tab: land back in the conversation.
+        $back = ($data['tab'] ?? null) === 'chat' ? back()->with('open_tab', 'chat') : back();
+
+        return $back->with('success', $told > 0
             ? "Comment added. {$told} " . str('person')->plural($told) . ' notified.'
             : 'Comment added.');
     }
