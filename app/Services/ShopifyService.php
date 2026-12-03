@@ -406,15 +406,26 @@ class ShopifyService
             // code first and then progressively shorter prefixes of it. The
             // first query that yields a real (canonical) match wins, so the
             // common case still costs one call.
+            // Some products carry no style code in the title; it then only
+            // survives in the URL handle ("brceyespm-d-or-lux-bracelet-..."),
+            // so each prefix is tried against the title first, then the handle.
+            $attempts = [];
             foreach ($this->styleCodeSearchPrefixes($canonical) as $prefix) {
+                $attempts[] = ['title', $prefix];
+            }
+            foreach ($this->styleCodeSearchPrefixes($canonical) as $prefix) {
+                $attempts[] = ['handle', strtolower($prefix)];
+            }
+
+            foreach ($attempts as [$field, $prefix]) {
                 $this->throttle();
 
                 $response = $this->http->post(
                     "admin/api/{$this->apiVersion}/graphql.json",
                     [
                         'json' => [
-                            'query'     => 'query($q:String!){products(first:50,query:$q){edges{node{id title status}}}}',
-                            'variables' => ['q' => "title:{$prefix}*"],
+                            'query'     => 'query($q:String!){products(first:50,query:$q){edges{node{id title handle status}}}}',
+                            'variables' => ['q' => "{$field}:{$prefix}*"],
                         ],
                     ]
                 );
@@ -427,7 +438,10 @@ class ShopifyService
                     $node  = $edge['node'];
                     $title = trim($node['title'] ?? '');
 
-                    if (!$this->titleContainsStyleCode($title, $canonical)) {
+                    $handle = str_replace('-', ' ', (string) ($node['handle'] ?? ''));
+
+                    if (!$this->titleContainsStyleCode($title, $canonical)
+                        && !($field === 'handle' && $this->titleContainsStyleCode($handle, $canonical))) {
                         continue;
                     }
 

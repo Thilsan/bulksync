@@ -2913,9 +2913,10 @@ class ProductRequestTest extends TestCase
             app(ProductRequestWorkflow::class),
         );
 
+        // Unlike before, the hourly recheck now looks at it too, so SKUs that
+        // reach Shopify later are picked up without anyone pressing a button.
         $request->refresh();
-        $this->assertSame(0, $request->mapped_skus);
-        $this->assertSame(ProductRequest::WAITING_MAPPING, $request->status);
+        $this->assertSame(2, $request->mapped_skus);
     }
 
     public function test_an_upload_php_rejected_is_reported_not_silently_dropped(): void
