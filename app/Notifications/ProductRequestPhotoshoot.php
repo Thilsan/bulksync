@@ -7,6 +7,7 @@ use App\Notifications\Concerns\BuildsRequestEmail;
 use App\Support\Queues;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -52,6 +53,26 @@ class ProductRequestPhotoshoot extends Notification implements ShouldQueue
                 . ($request->photoshoot_studio ? " at {$request->photoshoot_studio}" : ''),
             $by,
         );
+    }
+
+    /** Kept ready like the others; nothing is sent by email while via() is database-only. */
+    public function toMail(object $notifiable): MailMessage
+    {
+        $request = $this->requestForEmail($this->requestId);
+        $subject = "[{$this->reference}] Photoshoot: {$this->line}";
+
+        return (new MailMessage)
+            ->subject($subject)
+            ->view('emails.product-request.photoshoot-update', [
+                'recipientName' => $notifiable->name,
+                'brand'         => $this->brand,
+                'line'          => $this->line,
+                'actorName'     => $this->actorName,
+                'rows'          => $this->summaryRows($request),
+                'url'           => $this->requestUrl($this->requestId),
+                'subject'       => $subject,
+                'preheader'     => ucfirst($this->line),
+            ]);
     }
 
     public function toArray(object $notifiable): array
