@@ -64,10 +64,10 @@
         canEdit: {{ $canEdit ? 'true' : 'false' }},
         me: @js(auth()->user()->name),
         // Who the email greets: known users by name, anyone else from the
-        // address ("shahid.raufi@…" becomes "Shahid Raufi").
+        // address (shahid.raufi@… becomes Shahid Raufi).
         people: {{ Illuminate\Support\Js::from(\App\Models\User::where('is_active', true)->pluck('name', 'email')->mapWithKeys(fn ($n, $e) => [strtolower($e) => $n])) }},
         mailView: 'edit',
-        // The message as the email will lay it out: "Label: value" lines become
+        // The message as the email will lay it out: Label: value lines become
         // a facts table, the rest stay as paragraphs (mirrors the email view).
         mailParts(body) {
             const labels = ['Brand', 'SKUs', 'Date', 'Time', 'Location', 'Online launch', 'Notes'];
