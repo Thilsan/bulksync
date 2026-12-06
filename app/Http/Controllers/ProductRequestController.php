@@ -879,7 +879,7 @@ class ProductRequestController extends Controller implements HasMiddleware
             'category'                  => $data['category'],
             'status'                    => ProductRequest::SUBMITTED,
             'priority'                  => $data['priority'],
-            'online_launch_date'        => $data['online_launch_date'],
+            'online_launch_date'        => $data['online_launch_date'] ?? null,
             'store_launch_date'         => $data['store_launch_date'] ?? null,
             'image_source'              => $data['image_source'],
             'images_location'           => $data['image_source'] === ProductRequest::IMG_SUPPLIER ? ($data['images_location'] ?? null) : null,

@@ -16,8 +16,8 @@
         ]);
     @endphp
     <div class="flex flex-wrap gap-2">
-        @foreach($heroFacts as [$label, $value, $icon, $field, $current])
-            @php $editable = isset($field) && !$request->isClosed(); @endphp
+        @foreach($heroFacts as $fact)
+            @php [$label, $value, $icon, $field, $current] = array_pad($fact, 5, null); $editable = isset($field) && !$request->isClosed(); @endphp
             <div class="hero-chip relative flex items-center gap-2.5 rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur-sm px-3 py-2 min-w-0 {{ $editable ? 'cursor-pointer hover:bg-white/20 transition-colors' : '' }}"
                  @if($editable) x-data @click="$refs.d.showPicker?.()" title="Click to change" @endif>
                 <svg class="w-4 h-4 text-white/60 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="{{ $icon }}"/></svg>

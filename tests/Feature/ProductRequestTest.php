@@ -345,12 +345,20 @@ class ProductRequestTest extends TestCase
                      'images_location' => ProductRequest::IMAGES_AT_URL, 'images_url' => 'not-a-url'])
             ->assertSessionHasErrors('images_url');
 
+        // A folder link without the "I have checked the images" confirmation is refused.
+        $this->actingAs($user)->post(route('product-requests.store'),
+            $base + ['image_source' => ProductRequest::IMG_SUPPLIER,
+                     'images_location' => ProductRequest::IMAGES_AT_URL,
+                     'images_url' => 'https://onedrive.example.com/folder/abc'])
+            ->assertSessionHasErrors('images_quality_confirmed');
+
         $this->assertSame(0, ProductRequest::count());
 
         // A link is recorded and shown to whoever needs the files.
         $this->actingAs($user)->post(route('product-requests.store'),
             $base + ['image_source' => ProductRequest::IMG_SUPPLIER,
                      'images_location' => ProductRequest::IMAGES_AT_URL,
+                     'images_quality_confirmed' => 1,
                      'images_url' => 'https://onedrive.example.com/folder/abc'])
             ->assertRedirect();
 
@@ -424,6 +432,7 @@ class ProductRequestTest extends TestCase
             'priority'           => 'high',
             'image_source'       => ProductRequest::IMG_SUPPLIER,
             'images_location'    => ProductRequest::IMAGES_AT_URL,
+            'images_quality_confirmed' => 1,
             'images_url'         => 'https://onedrive.example.com/folder/abc',
         ])->assertRedirect();
 
@@ -3219,6 +3228,7 @@ class ProductRequestTest extends TestCase
             'image_source'       => ProductRequest::IMG_SUPPLIER,
             'images_location'    => ProductRequest::IMAGES_AT_URL,
             'images_url'         => 'https://example.test/folder',
+            'images_quality_confirmed' => 1,
             'use_ai_content'     => 1,
             'priority'           => 'high',
         ])->assertSessionHasNoErrors();
