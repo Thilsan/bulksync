@@ -8,21 +8,31 @@
     @php
         $heroFacts = array_filter([
             ['Website',         $request->store?->name ?? '—',                        'M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9'],
-            ['Website go-live', $request->launchLabel('d M Y') ?? '—',                'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
-            ['Showroom launch', $request->store_launch_date?->format('d M Y') ?? '—', 'M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6'],
+            ['Website go-live', $request->launchLabel('d M Y') ?? '—',                'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z', 'online_launch_date', $request->online_launch_date?->format('Y-m-d')],
+            ['Showroom launch', $request->store_launch_date?->format('d M Y') ?? '—', 'M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6', 'store_launch_date', $request->store_launch_date?->format('Y-m-d')],
             ['Requested by',    $request->requesterName(),                            'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z'],
             $request->published_at ? ['Published', $request->published_at->format('d M Y'), 'M5 13l4 4L19 7'] : null,
             $request->isPartiallyPublished() ? ['Partially published', $request->publishProgress()['live'] . ' of ' . $request->publishProgress()['total'] . ' live · ' . $request->publishProgress()['percent'] . '%', 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'] : null,
         ]);
     @endphp
     <div class="flex flex-wrap gap-2">
-        @foreach($heroFacts as [$label, $value, $icon])
-            <div class="hero-chip flex items-center gap-2.5 rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur-sm px-3 py-2 min-w-0">
+        @foreach($heroFacts as [$label, $value, $icon, $field, $current])
+            @php $editable = isset($field) && !$request->isClosed(); @endphp
+            <div class="hero-chip relative flex items-center gap-2.5 rounded-xl bg-white/10 ring-1 ring-white/15 backdrop-blur-sm px-3 py-2 min-w-0 {{ $editable ? 'cursor-pointer hover:bg-white/20 transition-colors' : '' }}"
+                 @if($editable) x-data @click="$refs.d.showPicker?.()" title="Click to change" @endif>
                 <svg class="w-4 h-4 text-white/60 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="{{ $icon }}"/></svg>
                 <div class="min-w-0 leading-tight">
                     <p class="text-[10px] uppercase tracking-wider text-white/55">{{ $label }}</p>
-                    <p class="text-sm font-medium text-white truncate max-w-[11rem]">{{ $value }}</p>
+                    <p class="text-sm font-medium text-white truncate max-w-[11rem]">{{ $editable && $value === '—' ? 'Set date' : $value }}</p>
                 </div>
+                @if($editable)
+                    <form method="POST" action="{{ route('product-requests.update-dates', $request) }}" class="absolute inset-0">
+                        @csrf @method('PATCH')
+                        <input x-ref="d" type="date" name="{{ $field }}" value="{{ $current }}" @if($field === 'online_launch_date') required @endif
+                               onchange="if (this.value || !this.required) this.form.submit()"
+                               class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                    </form>
+                @endif
             </div>
         @endforeach
     </div>

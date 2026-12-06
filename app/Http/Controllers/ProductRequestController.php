@@ -793,8 +793,11 @@ class ProductRequestController extends Controller implements HasMiddleware
             'skus'                      => 'nullable|string',
             'sku_csv'                   => 'nullable|file|mimes:csv,txt,xlsx|max:20480',
             'sku_column'                => 'nullable|integer|min:0',
-            'online_launch_date'        => 'required|date',
+            // Set afterwards, from the request page's header.
+            'online_launch_date'        => 'nullable|date',
             'store_launch_date'         => 'nullable|date',
+            // A folder link means the requester has vouched for the images.
+            'images_quality_confirmed'  => 'nullable|accepted_if:images_location,' . ProductRequest::IMAGES_AT_URL,
             'image_source'              => 'required|in:' . implode(',', array_keys(ProductRequest::selectableImageSources())),
             // Only asked for when the supplier sent them; a photoshoot produces
             // its own images and has nowhere to point at yet.
@@ -1105,6 +1108,36 @@ class ProductRequestController extends Controller implements HasMiddleware
                 'error_message'   => $ai->error_message,
             ] : null,
         ]);
+    }
+
+    /** Set or change one of the two launch dates from the header chips. */
+    public function updateDates(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
+    {
+        $this->authorizeView($productRequest, $user);
+
+        abort_if($productRequest->isClosed(), 403, 'This request is closed and can no longer be edited.');
+
+        $data = $request->validate([
+            'online_launch_date' => 'sometimes|required|date',
+            'store_launch_date'  => 'sometimes|nullable|date',
+        ]);
+
+        if (isset($data['online_launch_date'])) {
+            // The chip picks a day; keep the slot's time if it already had one.
+            $time = $productRequest->online_launch_date?->format('H:i') ?? '10:00';
+            $data['online_launch_date'] = \Illuminate\Support\Carbon::parse($data['online_launch_date'])->format('Y-m-d') . ' ' . $time;
+        }
+
+        $productRequest->update($data);
+
+        $this->workflow->log(
+            request:     $productRequest,
+            action:      'updated',
+            description: 'Launch date updated',
+            actor:       $user,
+        );
+
+        return back()->with('success', 'Date updated.');
     }
 
     public function update(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse

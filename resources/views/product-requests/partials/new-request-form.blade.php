@@ -57,22 +57,26 @@
 
         <form method="POST" action="{{ route('product-requests.store') }}" enctype="multipart/form-data"
               class="flex-1 flex flex-col min-h-0 overflow-clip"
-              x-init="$watch('imageSource', () => clearLocationIfNotSupplier())"
+              x-init="$watch('imageSource', () => clearLocationIfNotSupplier());
+                      $watch('imagesAt', v => { if (v === '{{ \App\Models\ProductRequest::IMAGES_AT_URL }}' && !qualityAck) qualityModal = true; })"
               x-data="{
                   imageSource: '{{ old('image_source', '') }}',
                   imagesAt: '{{ old('images_location', '') }}',
                   imagesUrl: '{{ old('images_url', '') }}',
+                  qualityAck: {{ old('images_quality_confirmed') ? 'true' : 'false' }},
+                  qualityModal: false,
+                  qualityTick: false,
+                  acceptQuality() { this.qualityAck = true; this.qualityModal = false; },
+                  declineQuality() { this.qualityModal = false; this.qualityTick = false; if (!this.qualityAck) this.imagesAt = ''; },
                   get needsPhotoshoot() { return this.imageSource === '{{ \App\Models\ProductRequest::IMG_PHOTOSHOOT }}'; },
                   get needsEditing() { return this.imageSource !== '' && this.imageSource !== '{{ \App\Models\ProductRequest::IMG_SUPPLIER }}'; },
                   clearLocationIfNotSupplier() {
                       if (this.imageSource !== '{{ \App\Models\ProductRequest::IMG_SUPPLIER }}') {
                           this.imagesAt = '';
+                          this.qualityAck = false;
                           this.imagesUrl = '';
                       }
                   },
-                  onlineDate: '{{ old('online_launch_date') }}',
-                  showroomDate: '{{ old('store_launch_date') }}',
-                  todayIso: '{{ now()->format('Y-m-d\TH:i') }}',
                   {{-- Js::from, not a quoted string — "Men's Fashion" would break out of it. --}}
                   category: {{ Illuminate\Support\Js::from(old('category', '')) }},
                   brand: {{ Illuminate\Support\Js::from(old('brand', '')) }},
@@ -203,22 +207,6 @@
                                     @include('product-requests.partials.pretty-select', [
                                         'name' => 'category', 'model' => 'category', 'placeholder' => 'Select a category',
                                         'options' => array_combine(\App\Models\ProductRequest::CATEGORIES, \App\Models\ProductRequest::CATEGORIES),
-                                    ])
-                                </div>
-
-                                <div class="rounded-lg border border-gray-200 bg-white p-3">
-                                    <label class="block text-xs font-medium text-gray-500 mb-1.5">Website Go-Live Date <span class="text-red-500">*</span></label>
-                                    @include('product-requests.partials.date-picker', [
-                                        'name' => 'online_launch_date', 'model' => 'onlineDate', 'placeholder' => 'Pick a date',
-                                    ])
-                                    <p x-show="onlineDate && onlineDate < todayIso" x-cloak class="text-xs text-amber-700 mt-1.5">This date is in the past.</p>
-                                </div>
-
-                                <div class="rounded-lg border border-gray-200 bg-white p-3">
-                                    <label class="block text-xs font-medium text-gray-500 mb-1.5">Expected showroom launch <span class="font-normal text-gray-400">(optional)</span></label>
-                                    @include('product-requests.partials.date-picker', [
-                                        'name' => 'store_launch_date', 'model' => 'showroomDate', 'placeholder' => 'Pick a date',
-                                        'dateOnly' => true, 'required' => false,
                                     ])
                                 </div>
 
@@ -455,6 +443,7 @@
                                 </div>
 
                                 <div x-show="imagesAt === '{{ \App\Models\ProductRequest::IMAGES_AT_URL }}'" x-cloak class="mt-3">
+                                    <input type="hidden" name="images_quality_confirmed" value="1" :disabled="!qualityAck">
                                     <input type="url" name="images_url" x-model="imagesUrl" maxlength="2048"
                                            placeholder="Paste the folder link" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent">
                                 </div>
@@ -481,6 +470,24 @@
                         <svg x-show="submitting" x-cloak class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
                         <span>Submit request</span>
                     </button>
+                </div>
+            </div>
+
+            {{-- Shown when "A link to the folder" is chosen: the requester vouches for the images. --}}
+            <div x-show="qualityModal" x-cloak x-transition.opacity
+                 class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-900/50 p-4"
+                 @keydown.escape.window="if (qualityModal) declineQuality()">
+                <div class="w-full max-w-md rounded-2xl bg-white shadow-xl p-6" @click.outside="declineQuality()" role="dialog" aria-modal="true">
+                    <h3 class="text-base font-semibold text-gray-900">Please confirm the images</h3>
+                    <p class="mt-2 text-sm text-gray-600">Check the images in the folder before you continue. Photos that are blurry, small or missing will delay this request.</p>
+                    <label class="mt-4 flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 cursor-pointer">
+                        <input type="checkbox" x-model="qualityTick" class="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500">
+                        <span class="text-sm text-gray-800">I have checked the images. They are high quality, and every SKU / style code in this request has its images in the folder.</span>
+                    </label>
+                    <div class="mt-5 flex justify-end gap-2">
+                        <button type="button" @click="declineQuality()" class="border border-gray-300 bg-white text-gray-700 text-sm font-medium px-4 py-2 rounded-lg hover:bg-gray-50">Cancel</button>
+                        <button type="button" @click="acceptQuality()" :disabled="!qualityTick" class="text-white text-sm font-medium px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed">I agree</button>
+                    </div>
                 </div>
             </div>
         </form>

@@ -324,6 +324,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/{productRequest}',                    [ProductRequestController::class, 'show'])->name('show');
         Route::get('/{productRequest}/status',             [ProductRequestController::class, 'status'])->name('status');
         Route::put('/{productRequest}',                    [ProductRequestController::class, 'update'])->name('update');
+        Route::patch('/{productRequest}/dates',            [ProductRequestController::class, 'updateDates'])->name('update-dates');
         Route::delete('/{productRequest}',                 [ProductRequestController::class, 'destroy'])->name('destroy');
         Route::get('/{productRequest}/activities',         [ProductRequestController::class, 'activities'])->name('activities');
         Route::get('/{productRequest}/skus/download',      [ProductRequestController::class, 'downloadSkus'])->name('skus.download');
