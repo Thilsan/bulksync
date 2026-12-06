@@ -26,6 +26,7 @@
                     <p class="text-sm font-medium text-white truncate max-w-[11rem]">{{ $editable && $value === '—' ? 'Set date' : $value }}</p>
                 </div>
                 @if($editable)
+                    <svg class="w-3.5 h-3.5 shrink-0 text-white/60" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.768-6.768a2 2 0 112.828 2.828L11.828 15.83a4 4 0 01-1.414.943L6 18l1.227-4.414A4 4 0 018 13z"/></svg>
                     <form method="POST" action="{{ route('product-requests.update-dates', $request) }}" class="absolute inset-0">
                         @csrf @method('PATCH')
                         <input x-ref="d" type="date" name="{{ $field }}" value="{{ $current }}" @if($field === 'online_launch_date') required @endif
