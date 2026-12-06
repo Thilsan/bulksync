@@ -63,12 +63,39 @@
         shoots: {{ Illuminate\Support\Js::from($payload) }},
         canEdit: {{ $canEdit ? 'true' : 'false' }},
         me: @js(auth()->user()->name),
+        // Who the email greets: known users by name, anyone else from the
+        // address ("shahid.raufi@…" becomes "Shahid Raufi").
+        people: {{ Illuminate\Support\Js::from(\App\Models\User::where('is_active', true)->pluck('name', 'email')->mapWithKeys(fn ($n, $e) => [strtolower($e) => $n])) }},
+        mailView: 'edit',
+        // The message as the email will lay it out: "Label: value" lines become
+        // a facts table, the rest stay as paragraphs (mirrors the email view).
+        mailParts(body) {
+            const labels = ['Brand', 'SKUs', 'Date', 'Time', 'Location', 'Online launch', 'Notes'];
+            const re = new RegExp('^(' + labels.join('|') + '):\\s*(.*)$', 'i');
+            const out = { before: [], facts: [], after: [] };
+            for (const raw of (body || '').split(/\r?\n/)) {
+                const line = raw.trim(), m = line.match(re);
+                if (m) { out.facts.push([labels.find(l => l.toLowerCase() === m[1].toLowerCase()), m[2]]); continue; }
+                if (line) (out.facts.length ? out.after : out.before).push(line);
+            }
+            return out;
+        },
+        toName(to) {
+            const names = (to || '').split(/[\s,;]+/).filter(a => a.includes('@')).map(a => {
+                const known = this.people[a.toLowerCase()];
+                if (known) return known;
+                return a.split('@')[0].replace(/[0-9]+/g, '').split(/[._-]+/).filter(Boolean)
+                    .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+            }).filter(Boolean);
+            return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : (names[0] || 'Team');
+        },
         // Fills the email from the shoot as it is in the form right now, so a
         // date changed a second ago is the date the email carries.
         values(form) {
             const s = this.selected;
             const at = form.photoshoot_scheduled_at.value ? new Date(form.photoshoot_scheduled_at.value) : null;
             return {
+                to_name: this.toName(s.mail.to),
                 name: s.name, reference: s.reference, brand: s.brand, category: s.category, skus: s.skus,
                 date: at ? at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '',
                 time: at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
@@ -85,7 +112,7 @@
             m.subject = render(s.tpl.subject);
             m.body = render(s.tpl.body);
             m.edited = false;
-            m.last = { date: v.date, time: v.time, location: v.location };
+            m.last = { date: v.date, time: v.time, location: v.location, to_name: v.to_name };
         },
         // The date, time or location changed after the email was written. An
         // untouched message is rebuilt; a hand-edited one keeps its wording and
@@ -95,10 +122,10 @@
             if (!m.body) return;
             if (!m.edited) return this.fill(form);
             const v = this.values(form), old = m.last || {};
-            for (const k of ['date', 'time', 'location']) {
+            for (const k of ['date', 'time', 'location', 'to_name']) {
                 if (old[k] && v[k]) { m.body = m.body.split(old[k]).join(v[k]); m.subject = m.subject.split(old[k]).join(v[k]); }
             }
-            m.last = { date: v.date, time: v.time, location: v.location };
+            m.last = { date: v.date, time: v.time, location: v.location, to_name: v.to_name };
         },
         pick(form, key) {
             this.selected.status = key;
@@ -441,7 +468,7 @@
                                     <div x-show="selected.mail.on" x-cloak class="space-y-3">
                                         <div>
                                             <label class="block text-xs font-medium text-gray-600 mb-1">To</label>
-                                            <input type="text" name="shoot_email_to" x-model="selected.mail.to" maxlength="500"
+                                            <input type="text" name="shoot_email_to" x-model="selected.mail.to" @change="refresh($el.form)" maxlength="500"
                                                    placeholder="name@company.com, another@company.com"
                                                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                                         </div>
@@ -459,14 +486,42 @@
                                         </div>
                                         <div>
                                             <div class="flex items-center justify-between mb-1">
-                                                <label class="block text-xs font-medium text-gray-600">Message</label>
+                                                <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
+                                                    <button type="button" @click="mailView = 'edit'" class="rounded-md px-2.5 py-1 transition-colors" :class="mailView === 'edit' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'">Message</button>
+                                                    <button type="button" @click="mailView = 'preview'" class="rounded-md px-2.5 py-1 transition-colors" :class="mailView === 'preview' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'">Preview</button>
+                                                </div>
                                                 <button type="button" @click="fill($el.closest('form'))" class="text-xs text-brand-600 hover:text-brand-700">
                                                     Reset to template
                                                 </button>
                                             </div>
-                                            <textarea name="shoot_email_body" x-model="selected.mail.body" @input="selected.mail.edited = true" rows="10" maxlength="5000"
+
+                                            {{-- How the email will look to the people who get it. --}}
+                                            <div x-show="mailView === 'preview'" x-cloak class="rounded-xl border border-gray-200 bg-gray-50 p-3">
+                                                <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
+                                                    <div class="px-5 pt-5 pb-4 text-center">
+                                                        <p class="text-sm font-bold text-brand-700">AI E-Commerce Studio</p>
+                                                        <p class="text-[11px] text-gray-400 mt-0.5">Photoshoot Schedule</p>
+                                                    </div>
+                                                    <div class="h-1 bg-brand-600"></div>
+                                                    <div class="px-5 py-5 text-sm text-gray-800 space-y-2.5" x-data="{ p: null }" x-effect="p = mailParts(selected.mail.body)">
+                                                        <template x-for="line in (p?.before ?? [])"><p x-text="line"></p></template>
+                                                        <div x-show="p && p.facts.length" class="overflow-hidden rounded-lg border border-gray-200">
+                                                            <template x-for="(row, i) in (p?.facts ?? [])" :key="i">
+                                                                <div class="flex gap-3 px-3.5 py-2 text-[13px]" :class="[i % 2 ? 'bg-white' : 'bg-gray-50', i < p.facts.length - 1 ? 'border-b border-gray-100' : '']">
+                                                                    <span class="w-2/5 shrink-0 text-gray-500" x-text="row[0]"></span>
+                                                                    <span class="font-semibold text-gray-900 break-words min-w-0" x-text="row[1]"></span>
+                                                                </div>
+                                                            </template>
+                                                        </div>
+                                                        <div class="pt-1 space-y-0.5"><template x-for="line in (p?.after ?? [])"><p x-text="line"></p></template></div>
+                                                        <p x-show="selected.mail.skus && selected.skuRows" class="text-xs text-gray-500" x-text="'The list of ' + selected.skuRows + ' SKUs is attached as a CSV file.'"></p>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <textarea x-show="mailView === 'edit'" name="shoot_email_body" x-model="selected.mail.body" @input="selected.mail.edited = true" rows="10" maxlength="5000"
                                                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y"></textarea>
-                                            <p class="text-xs text-gray-400 mt-1">Edit freely — this is exactly what is sent. Replies come to you.</p>
+                                            <p class="text-xs text-gray-400 mt-1" x-text="mailView === 'preview' ? 'A preview of the email — switch to Message to change the wording.' : 'Edit freely — this is exactly what is sent. Replies come to you.'"></p>
                                         </div>
                                         <label class="flex items-center gap-2 text-sm text-gray-700" :class="selected.skuRows ? 'cursor-pointer' : 'opacity-50'">
                                             <input type="checkbox" name="shoot_email_skus" value="1" x-model="selected.mail.skus" :disabled="!selected.skuRows"

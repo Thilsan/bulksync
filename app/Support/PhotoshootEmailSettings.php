@@ -22,14 +22,14 @@ class PhotoshootEmailSettings
 
     /** Shown under the message box so people know what they can write. */
     public const TOKENS = [
-        '{name}', '{reference}', '{brand}', '{category}', '{skus}',
+        '{to_name}', '{name}', '{reference}', '{brand}', '{category}', '{skus}',
         '{date}', '{time}', '{location}', '{launch}', '{notes}', '{sender}',
     ];
 
     public const DEFAULT_SUBJECT = 'Photoshoot scheduled: {name} ({reference})';
 
     public const DEFAULT_BODY = <<<'TXT'
-Hello,
+Dear {to_name},
 
 The photoshoot for {name} ({reference}) has been scheduled.
 
@@ -42,10 +42,8 @@ Online launch: {launch}
 
 Notes: {notes}
 
-Please let me know if anything needs to change.
-
 Regards,
-{sender}
+E-Commerce Department
 TXT;
 
     /** The key under which addresses for "every category" are kept. */
