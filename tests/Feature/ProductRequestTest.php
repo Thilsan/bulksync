@@ -975,6 +975,20 @@ class ProductRequestTest extends TestCase
 
     // ── Deleting ─────────────────────────────────────────────────────────────
 
+    public function test_a_user_with_the_delete_permission_can_delete_a_request(): void
+    {
+        Notification::fake();
+        Storage::fake('local');
+
+        $author  = $this->brandManager();
+        $request = $this->submitFor($author, $this->plainSite(), "DEL-9");
+
+        $author->forceFill(['perm_delete_product_request' => true])->save();
+
+        $this->actingAs($author->fresh())->delete(route('product-requests.destroy', $request))->assertRedirect();
+        $this->assertDatabaseMissing('product_requests', ['id' => $request->id]);
+    }
+
     public function test_only_a_super_admin_can_delete_a_request(): void
     {
         Notification::fake();

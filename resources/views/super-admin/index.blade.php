@@ -167,6 +167,7 @@
                                     'ai_content'       => 'AI Content',
                                     'metafield_update' => 'Metafield Update',
                                     'product_request'  => 'Product Creation',
+                                    'delete_product_request' => 'Product Creation: delete requests permanently',
                                     'photo_editor'     => 'Photo Editor (Photoroom)',
                                     'photo_upload'     => 'Photoshoot Upload (photographer)',
                                     'orders_dashboard' => 'Management Dashboard (company revenue)',

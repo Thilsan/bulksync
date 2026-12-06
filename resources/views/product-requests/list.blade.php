@@ -57,7 +57,7 @@
                         <option value="assign">Assign someone</option>
                         <option value="priority">Set priority</option>
                         <option value="status">Move stage</option>
-                        @if(auth()->user()->is_super_admin)
+                        @if(auth()->user()->hasFeature('delete_product_request'))
                             <option value="delete">Delete permanently</option>
                         @endif
                     </select>
@@ -315,7 +315,7 @@
                         <th class="px-3 py-2.5 font-medium">Status</th>
                         <th class="px-3 py-2.5 font-medium">Priority</th>
                         <th class="px-3 py-2.5 font-medium">With</th>
-                        @if(auth()->user()->is_super_admin)
+                        @if(auth()->user()->hasFeature('delete_product_request'))
                             <th class="px-3 py-2.5 w-8"><span class="sr-only">Delete</span></th>
                         @endif
                     </tr>
@@ -432,7 +432,7 @@
                         {{-- Deleting is a super admin's job: everyone else cancels,
                              which keeps the history. Several at once: tick them and
                              pick Delete in the bar above. --}}
-                        @if(auth()->user()->is_super_admin)
+                        @if(auth()->user()->hasFeature('delete_product_request'))
                             <td class="px-3 py-3.5 text-right">
                                 <form method="POST" action="{{ route('product-requests.destroy', $item) }}"
                                       onsubmit="return confirm('Delete {{ addslashes($item->reference) }} — {{ addslashes($item->displayName()) }}?\n\nThis removes its {{ $item->total_skus }} SKU(s), activity trail, assignments and attachments for good. Cancel the request instead if you want to keep the record.')">

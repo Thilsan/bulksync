@@ -280,7 +280,7 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         // Same rule as deleting one request from its page.
         if ($data['action'] === 'delete') {
-            abort_unless($user->is_super_admin, 403, 'Only a super admin can delete a request.');
+            abort_unless($user->hasFeature('delete_product_request'), 403, 'You do not have permission to delete a request.');
 
             foreach ($requests as $productRequest) {
                 $productRequest->purge();
@@ -1207,7 +1207,7 @@ class ProductRequestController extends Controller implements HasMiddleware
      */
     public function destroy(ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
     {
-        abort_unless($user->is_super_admin, 403, 'Only a super admin can delete a request.');
+        abort_unless($user->hasFeature('delete_product_request'), 403, 'You do not have permission to delete a request.');
 
         $reference = $productRequest->reference;
 

@@ -148,7 +148,7 @@
             </div>
         </div>
 
-        @unless($closed && !$me->is_super_admin)
+        @unless($closed && !$me->is_super_admin && !$me->hasFeature('delete_product_request'))
         <div class="flex items-center gap-2">
         {{-- Publishing by hand, for when the products are live and nobody wants
              to wait for the hourly check. Same rules as before: never while the
@@ -200,8 +200,8 @@
                     <button type="button" @click="open = false; showCancel = true" class="w-full text-left px-3.5 py-2 text-red-600 hover:bg-red-50">Cancel request</button>
                 @endunless
                 {{-- Cancelling keeps the record; deleting is for requests that
-                     should never have existed, so it is a super admin's call. --}}
-                @if($me->is_super_admin)
+                     should never have existed, so it needs the delete permission. --}}
+                @if($me->hasFeature('delete_product_request'))
                     <form method="POST" action="{{ route('product-requests.destroy', $request) }}"
                           onsubmit="return confirm('Delete {{ addslashes($request->reference) }} permanently?\n\nIts {{ $request->total_skus }} SKU(s), activity trail, assignments and attachments go with it. Cancel the request instead if you want to keep the record.')">
                         @csrf
