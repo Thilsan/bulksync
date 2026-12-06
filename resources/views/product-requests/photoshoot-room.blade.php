@@ -65,22 +65,40 @@
         me: @js(auth()->user()->name),
         // Fills the email from the shoot as it is in the form right now, so a
         // date changed a second ago is the date the email carries.
-        fill(form) {
-            const s = this.selected, m = s.mail;
+        values(form) {
+            const s = this.selected;
             const at = form.photoshoot_scheduled_at.value ? new Date(form.photoshoot_scheduled_at.value) : null;
-            const v = {
+            return {
                 name: s.name, reference: s.reference, brand: s.brand, category: s.category, skus: s.skus,
                 date: at ? at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '',
                 time: at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
                 location: form.photoshoot_studio.value.trim(), launch: s.launch || '',
                 notes: form.photoshoot_notes.value.trim(), sender: this.me,
             };
+        },
+        fill(form) {
+            const s = this.selected, m = s.mail, v = this.values(form);
             // A line whose {token} has nothing to fill in is dropped, not left half-empty.
             const render = (text) => text.split('\n').filter(line =>
                 [...line.matchAll(/\{(\w+)\}/g)].every(t => !(t[1] in v) || String(v[t[1]] ?? '') !== '')
             ).join('\n').replace(/\{(\w+)\}/g, (all, k) => k in v ? v[k] : all).replace(/\n{3,}/g, '\n\n');
             m.subject = render(s.tpl.subject);
             m.body = render(s.tpl.body);
+            m.edited = false;
+            m.last = { date: v.date, time: v.time, location: v.location };
+        },
+        // The date, time or location changed after the email was written. An
+        // untouched message is rebuilt; a hand-edited one keeps its wording and
+        // only has the old values swapped for the new ones.
+        refresh(form) {
+            const m = this.selected.mail;
+            if (!m.body) return;
+            if (!m.edited) return this.fill(form);
+            const v = this.values(form), old = m.last || {};
+            for (const k of ['date', 'time', 'location']) {
+                if (old[k] && v[k]) { m.body = m.body.split(old[k]).join(v[k]); m.subject = m.subject.split(old[k]).join(v[k]); }
+            }
+            m.last = { date: v.date, time: v.time, location: v.location };
         },
         pick(form, key) {
             this.selected.status = key;
@@ -391,14 +409,14 @@
                                 <div>
                                     <label class="block text-xs font-medium text-gray-600 mb-1.5">Date &amp; time</label>
                                     <input type="datetime-local" name="photoshoot_scheduled_at" :value="selected.at"
-                                           @change="if (selected.status === 'pending' && $el.value) pick($el.form, 'scheduled')"
+                                           @change="if (selected.status === 'pending' && $el.value) pick($el.form, 'scheduled'); refresh($el.form)"
                                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                                     <p class="text-xs text-gray-400 mt-1">Needed before a shoot can be scheduled or in progress. Adding a date to a pending shoot schedules it.</p>
                                 </div>
 
                                 <div>
                                     <label class="block text-xs font-medium text-gray-600 mb-1.5">Studio / location</label>
-                                    <input type="text" name="photoshoot_studio" :value="selected.studio" maxlength="255"
+                                    <input type="text" name="photoshoot_studio" :value="selected.studio" @change="refresh($el.form)" maxlength="255"
                                            placeholder="e.g. Studio 2, Doha"
                                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                                 </div>
@@ -446,7 +464,7 @@
                                                     Reset to template
                                                 </button>
                                             </div>
-                                            <textarea name="shoot_email_body" x-model="selected.mail.body" rows="10" maxlength="5000"
+                                            <textarea name="shoot_email_body" x-model="selected.mail.body" @input="selected.mail.edited = true" rows="10" maxlength="5000"
                                                       class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y"></textarea>
                                             <p class="text-xs text-gray-400 mt-1">Edit freely — this is exactly what is sent. Replies come to you.</p>
                                         </div>
