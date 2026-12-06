@@ -671,6 +671,7 @@ class ProductRequest extends Model
         'image_source',
         'images_location',
         'images_url',
+        'images_quality_confirmed_at',
         'photoshoot_required',
         'photoshoot_scheduled_at',
         'photoshoot_status',
@@ -716,6 +717,7 @@ class ProductRequest extends Model
             'left_out_skus'             => 'array',
             'photoshoot_decided_at'     => 'datetime',
             'image_requested_at'        => 'datetime',
+            'images_quality_confirmed_at' => 'datetime',
             'store_launch_date'         => 'date',    // expected showroom launch; a day, not a slot
             'online_launch_date'        => 'datetime',
             // A booking, so it carries a time — "Tuesday" is not a slot.

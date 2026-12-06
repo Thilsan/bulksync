@@ -1618,6 +1618,12 @@
                             @endif
                         </div>
                     </div>
+                    @if($request->needsImageLocation() && $request->images_quality_confirmed_at)
+                        <p class="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700 ring-1 ring-green-200">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            {{ $request->requesterName() }} agreed the images are high quality and complete · {{ $request->images_quality_confirmed_at->format('d M Y') }}
+                        </p>
+                    @endif
                     @if($request->needsImageLocation() && $request->images_url)
                         <a href="{{ $request->images_url }}" target="_blank" rel="noopener" title="{{ $request->images_url }}"
                            class="{{ $btnAlt }} w-full">Open folder &nearr;</a>

@@ -884,6 +884,7 @@ class ProductRequestController extends Controller implements HasMiddleware
             'image_source'              => $data['image_source'],
             'images_location'           => $data['image_source'] === ProductRequest::IMG_SUPPLIER ? ($data['images_location'] ?? null) : null,
             'images_url'                => ($data['images_location'] ?? null) === ProductRequest::IMAGES_AT_URL ? ($data['images_url'] ?? null) : null,
+            'images_quality_confirmed_at' => ($data['images_location'] ?? null) === ProductRequest::IMAGES_AT_URL && !empty($data['images_quality_confirmed']) ? now() : null,
             // Kept in step with image_source so historic rows and any code still
             // reading these booleans stay correct.
             'supplier_images_available' => $data['image_source'] === ProductRequest::IMG_SUPPLIER,

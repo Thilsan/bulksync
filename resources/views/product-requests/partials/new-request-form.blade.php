@@ -444,6 +444,10 @@
 
                                 <div x-show="imagesAt === '{{ \App\Models\ProductRequest::IMAGES_AT_URL }}'" x-cloak class="mt-3">
                                     <input type="hidden" name="images_quality_confirmed" value="1" :disabled="!qualityAck">
+                                    <p x-show="qualityAck" x-cloak class="mb-2 inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700 ring-1 ring-green-200">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                        Agreed: images are high quality and complete
+                                    </p>
                                     <input type="url" name="images_url" x-model="imagesUrl" maxlength="2048"
                                            placeholder="Paste the folder link" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent">
                                 </div>
