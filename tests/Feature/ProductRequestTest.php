@@ -174,6 +174,17 @@ class ProductRequestTest extends TestCase
         $this->assertTrue($request->awaitingRightImages());
         $this->assertSame(2, $request->skusWithImageProblem()->count());
 
+        // The task is the requester's, not the photoshoot coordinator's.
+        $this->assertSame($user->id, $request->currentGuide()['owner']?->id);
+        $this->assertSame('mine', $request->ownershipFor($user));
+
+        // The images move up to step 2 and the descriptions to step 3.
+        $labels = array_column($request->phaseProgress(), 'label');
+        $this->assertLessThan(
+            array_search('Content Creation', $labels, true),
+            array_search('Product Images', $labels, true),
+        );
+
         $this->actingAs($user)->post(route('product-requests.images-received', $request))->assertRedirect();
 
         $request->refresh();

@@ -926,6 +926,20 @@ class ProductRequest extends Model
             };
         }
 
+        // Supplier images sent back as wrong: the task is the requester's, who
+        // pointed at them, not the photoshoot coordinator's.
+        if ($stage === self::WAITING_IMAGES && $this->awaitingRightImages()) {
+            $count = $this->skusWithImageProblem()->count();
+
+            return [
+                'role'     => 'Requester',
+                'role_key' => null,
+                'what'     => "The images for {$count} " . ($count === 1 ? 'SKU were' : 'SKUs were') . ' wrong or missing. Send the right ones, then click Images received.',
+                'field'    => null,
+                'owner'    => $this->user,
+            ];
+        }
+
         // Where the images come from was answered on the form; asking again
         // here read as if nobody had.
         if ($stage === self::SKU_VERIFIED && $this->image_source) {
@@ -1791,7 +1805,7 @@ class ProductRequest extends Model
         $phases = self::PHASES;
 
         // With a shoot, the photoshoot is step 2 and the descriptions step 3.
-        if ($this->needsPhotoshoot()) {
+        if ($this->imagesComeFirst()) {
             $phases = ['intake' => $phases['intake'], 'photoshoot' => $phases['photoshoot'], 'content' => $phases['content'], 'launch' => $phases['launch']];
         }
 
@@ -1842,7 +1856,7 @@ class ProductRequest extends Model
      */
     public function pipeline(): array
     {
-        if (!$this->needsPhotoshoot()) {
+        if (!$this->imagesComeFirst()) {
             return self::PIPELINE;
         }
 
@@ -1850,6 +1864,12 @@ class ProductRequest extends Model
         array_splice($rest, array_search(self::IMAGE_EDITING, $rest, true) + 1, 0, [self::AI_CONTENT]);
 
         return $rest;
+    }
+
+    /** The images are step 2 and the descriptions step 3: a shoot, or supplier images sent back as wrong. */
+    public function imagesComeFirst(): bool
+    {
+        return $this->needsPhotoshoot() || $this->awaitingRightImages();
     }
 
     /** The stages this particular request actually passes through, in order. */

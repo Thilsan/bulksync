@@ -218,6 +218,32 @@ class ProductRequestWorkflow
         return $moved;
     }
 
+    /**
+     * The right images came in for a request sent back over wrong supplier
+     * images: clear the flags and put it back where it was.
+     *
+     * @return string|null  the label of the stage it returned to, or null when it was not sent back
+     */
+    public function rightImagesArrived(ProductRequest $request, ?User $actor = null, string $how = 'The right images arrived'): ?string
+    {
+        $back = $request->images_return_to;
+
+        if (!$back) {
+            return null;
+        }
+
+        $request->skusWithImageProblem()->update(['images_problem_at' => null]);
+        $request->update(['images_problem_note' => null, 'images_return_to' => null]);
+
+        if ($back !== ProductRequest::WAITING_IMAGES) {
+            $this->transition($request->refresh(), $back, $actor, $how . ' — back to ' . ProductRequest::STATUS_LABELS[$back] . '.', force: true);
+        }
+
+        $this->autoAdvance($request->refresh(), $actor);
+
+        return $request->fresh()->statusLabel();
+    }
+
     /** Kept for callers that only care about leaving SKU Verified. */
     public function advancePastVerified(ProductRequest $request, ?User $actor = null, bool $notify = true): bool
     {

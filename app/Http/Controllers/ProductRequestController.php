@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Notifications\ProductRequestAssigned;
 use App\Notifications\ProductRequestCommented;
 use App\Notifications\ProductRequestHoldChanged;
+use App\Notifications\ProductRequestImagesWrong;
 use App\Notifications\ProductRequestItSupportMapping;
 use App\Models\Setting;
 use App\Services\MailConfigurator;
@@ -1901,17 +1902,8 @@ class ProductRequestController extends Controller implements HasMiddleware
         );
 
         // Sent back for wrong images: clear the flags and return to where it was.
-        if ($back = $productRequest->images_return_to) {
-            $productRequest->skusWithImageProblem()->update(['images_problem_at' => null]);
-            $productRequest->update(['images_problem_note' => null, 'images_return_to' => null]);
-
-            if ($back !== ProductRequest::WAITING_IMAGES) {
-                $this->workflow->transition($productRequest->refresh(), $back, $user, 'The right images arrived — back to ' . ProductRequest::STATUS_LABELS[$back] . '.', force: true);
-            }
-
-            $this->workflow->autoAdvance($productRequest->refresh(), $user);
-
-            return back()->with('success', 'Right images received — the request is back on ' . $productRequest->fresh()->statusLabel() . '.');
+        if ($label = $this->workflow->rightImagesArrived($productRequest, $user)) {
+            return back()->with('success', "Right images received — the request is back on {$label}.");
         }
 
         $moved = $this->workflow->autoAdvance($productRequest->refresh(), $user);
@@ -1972,10 +1964,22 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         $this->workflow->transition($productRequest->refresh(), ProductRequest::WAITING_IMAGES, $user, "Waiting for the right images for {$skus->count()} SKU(s).", force: true);
 
-        $told = $this->workflow->decideImageRequest($productRequest->refresh(), true, $user);
+        // The task goes to the person who raised the request: they pointed at the
+        // wrong images, so they send the right ones.
+        $requester = $productRequest->user;
+        $told      = null;
+
+        if ($requester?->is_active && $requester->id !== $user->id) {
+            try {
+                $requester->notify(ProductRequestImagesWrong::forRequest($productRequest, $skus->count(), $user->name, $data['note'] ?? null));
+                $told = $requester;
+            } catch (\Throwable $e) {
+                report($e);   // the request is already sent back; a failed notice must not undo it
+            }
+        }
 
         return back()->with('success', "Sent back to Waiting for Images for {$skus->count()} SKU(s)."
-            . ($told ? " {$told->name} has been asked for the right ones." : ''));
+            . ($told ? " {$told->name} has been asked for the right ones." : ' The task is with the person who raised the request.'));
     }
 
     /**

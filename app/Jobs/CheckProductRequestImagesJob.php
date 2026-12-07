@@ -51,6 +51,19 @@ class CheckProductRequestImagesJob implements ShouldQueue
                     : "Images checked — {$result['without']} of {$result['checked']} product(s) have no picture",
                 actor:       $this->actorId ? User::find($this->actorId) : null,
             );
+
+            // Sent back for wrong supplier images: SKUs that now have a picture
+            // are cleared, and once none are left the request carries on by itself.
+            if ($request->refresh()->awaitingRightImages()) {
+                $actor = $this->actorId ? User::find($this->actorId) : null;
+
+                $request->skusWithImageProblem()->where('has_images', true)->update(['images_problem_at' => null]);
+
+                if (!$request->skusWithImageProblem()->exists()) {
+                    $workflow->log(request: $request, action: 'images_received', description: 'The check found the right images on every flagged product', actor: $actor);
+                    $workflow->rightImagesArrived($request, $actor, 'The check found the images');
+                }
+            }
         } catch (\Throwable $e) {
             Log::error("CheckProductRequestImagesJob: request {$this->requestId} failed: " . $e->getMessage());
 
