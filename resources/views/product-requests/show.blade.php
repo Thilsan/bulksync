@@ -491,7 +491,7 @@
                         <h3 class="text-sm font-semibold text-gray-900">Progress</h3>
                         <p class="text-xs text-gray-400">
                             @if($closed) {{ $request->statusLabel() }}
-                            @elseif($currentStep >= 0) Step {{ $currentStep + 1 }} of {{ count($request->displayStages()) }} · {{ $request->statusLabel() }}
+                            @elseif($currentStep >= 0) Step {{ max(1, collect($phases)->search(fn ($p) => $p['state'] === 'current') + 1) }} of {{ count($phases) }} · {{ $request->statusLabel() }}
                             @endif
                         </p>
                     </div>
@@ -546,7 +546,7 @@
                                 @if($blocked)
                                     <p class="text-[11px] font-medium text-red-600">{{ number_format($notOnShopify) }} not on Shopify</p>
                                 @else
-                                    <p class="text-[11px] text-gray-500">{{ count($phase['stages']) > 1 ? 'Steps ' . ($phase['start'] + 1) . '–' . ($phase['start'] + count($phase['stages'])) : 'Step ' . ($phase['start'] + 1) }}</p>
+                                    <p class="text-[11px] text-gray-500">Step {{ $loop->iteration }}</p>
                                 @endif
                             </div>
                         @endforeach

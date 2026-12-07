@@ -1904,16 +1904,13 @@ class ProductRequest extends Model
     }
 
     /**
-     * How far along the request is, as the team measures it: fixed milestones,
-     * not a share of however many stages this request happens to have.
+     * How far along the request is.
      *
      *   5%   products not on Shopify yet (not mapped, or not created)
-     *   20%  SKUs verified — and still 20% at the copy stage until someone
-     *        actually starts it
-     *   45%  AI content generation started
-     *   45%  also while waiting for the photoshoot, or booked but not shot
-     *   95%  photoshoot completed, and anything after it short of going live — or,
-     *        with no photoshoot, every description done (only going live left)
+     *   20%  intake still running, products on Shopify
+     *   then an equal share per step of the stepper, counted when the step is
+     *   done — with four steps, finishing intake is 25%, and so on
+     *   95%  only going live is left (every description done)
      *   100% published
      */
     public function progressPercent(): int
@@ -1928,23 +1925,25 @@ class ProductRequest extends Model
 
         // Nothing left but going live — supplier images with every description
         // done, or brand-supplied copy with no shoot — is as far as a request
-        // gets before publishing, the same as having finished the photoshoot.
+        // gets before publishing.
         $onlyLiveLeft = $this->suggestedNextStatus() === self::PUBLISHED;
 
-        return match ($this->status) {
-            self::SUBMITTED, self::WAITING_MAPPING
-                => $this->hasSkusMissingFromShopify() ? 5 : 20,
-            self::SKU_VERIFIED
-                => $this->hasSkusMissingFromShopify() ? 5 : ($onlyLiveLeft ? 95 : 20),
-            self::AI_CONTENT
-                => $onlyLiveLeft && $this->contentIsSettled() ? 95 : ($this->ai_content_session_id ? 45 : 20),
-            // Waiting for the shoot, or booked but not shot: the copy is done,
-            // the pictures are not — still 45% until the shoot is completed.
-            self::WAITING_IMAGES, self::PHOTOSHOOT_SCHEDULED
-                => 45,
-            default
-                => 95,
-        };
+        // Intake still running keeps its own small milestones.
+        $phases = $this->phaseProgress();
+
+        if (($phases[0]['state'] ?? null) !== 'done') {
+            return $this->hasSkusMissingFromShopify() ? 5 : 20;
+        }
+
+        if ($onlyLiveLeft && $this->contentIsSettled()) {
+            return 95;
+        }
+
+        // Each step of the stepper is an equal share, counted once it is done:
+        // with four steps, finishing intake is 25%.
+        $done = count(array_filter($phases, fn ($p) => $p['state'] === 'done'));
+
+        return max(20, (int) round(100 * $done / max(1, count($phases))));
     }
 
     /**

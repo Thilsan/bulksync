@@ -7,6 +7,7 @@ use App\Notifications\Concerns\BuildsRequestEmail;
 use App\Support\Queues;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -31,6 +32,26 @@ class ProductRequestImagesWrong extends Notification implements ShouldQueue
     public static function forRequest(ProductRequest $request, int $skus, string $reportedBy, ?string $note = null): self
     {
         return new self($request->id, $request->reference, $request->brand, $skus, $reportedBy, $note);
+    }
+
+    public function toMail(object $notifiable): MailMessage
+    {
+        $request = $this->requestForEmail($this->requestId);
+        $subject = "[{$this->reference}] The right images are needed for {$this->brand}";
+
+        return (new MailMessage)
+            ->subject($subject)
+            ->view('emails.product-request.images-wrong', [
+                'recipientName' => $notifiable->name,
+                'brand'         => $this->brand,
+                'skus'          => $this->skus,
+                'reportedBy'    => $this->reportedBy,
+                'note'          => $this->note,
+                'rows'          => $this->summaryRows($request),
+                'url'           => $this->requestUrl($this->requestId),
+                'subject'       => $subject,
+                'preheader'     => "The images for {$this->skus} SKU(s) of {$this->brand} were wrong or missing.",
+            ]);
     }
 
     public function toArray(object $notifiable): array
