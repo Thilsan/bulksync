@@ -672,6 +672,8 @@ class ProductRequest extends Model
         'images_location',
         'images_url',
         'images_quality_confirmed_at',
+        'images_problem_note',
+        'images_return_to',
         'photoshoot_required',
         'photoshoot_scheduled_at',
         'photoshoot_status',
@@ -1259,6 +1261,18 @@ class ProductRequest extends Model
             ['user_id' => $user->id, 'product_request_id' => $this->id],
             ['last_read_activity_id' => $last, 'updated_at' => now(), 'created_at' => now()],
         );
+    }
+
+    /** Sent back because the supplier's images were wrong or missing, and still waiting for the right ones. */
+    public function awaitingRightImages(): bool
+    {
+        return $this->status === self::WAITING_IMAGES && $this->images_return_to !== null;
+    }
+
+    /** SKUs whose supplier images were reported wrong or missing and have not been replaced. */
+    public function skusWithImageProblem(): HasMany
+    {
+        return $this->skus()->whereNotNull('images_problem_at');
     }
 
     /** No picture and nobody has asked for a shoot for it yet. */

@@ -248,8 +248,11 @@ class ProductRequestWorkflow
 
             // No shoot: someone says the images are in. With a shoot, the
             // Photoshoot Schedule drives this band instead.
+            // Sent back for wrong images, only a receipt after that counts.
             ProductRequest::WAITING_IMAGES => !$request->needsPhotoshoot()
-                && $request->activities()->where('action', 'images_received')->exists()
+                && $request->activities()->where('action', 'images_received')
+                    ->where('id', '>', (int) $request->activities()->where('action', 'images_problem')->max('id'))
+                    ->exists()
                     ? 'the images are in' : null,
 
             ProductRequest::PHOTOSHOOT_COMPLETED,

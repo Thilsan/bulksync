@@ -103,6 +103,7 @@
         showItSupport: {{ ($itSupport['open'] ?? false) || $errors->hasAny(['it_support_to', 'it_support_message']) ? 'true' : 'false' }},
         // Asks by itself the first time a published request with SKUs set
         // aside is opened, and again if starting the new one needs a fix.
+        showImageProblem: {{ $errors->hasAny(['skus', 'note']) ? 'true' : 'false' }},
         showFollowUp: {{ ($followUp['open'] ?? false) || $errors->hasAny(['follow_up_name', 'follow_up_launch_date']) ? 'true' : 'false' }},
         validating: {{ in_array($request->validation_status, ['pending', 'running'], true) ? 'true' : 'false' }},
         poll() {
@@ -1632,6 +1633,29 @@
                         <a href="{{ route('product-requests.photoshoot-room') }}" class="{{ $btnAlt }} w-full">Photoshoot Schedule</a>
                     @endif
 
+                    {{-- Supplier images that turned out wrong or missing --}}
+                    @if($request->awaitingRightImages())
+                        @php $problemSkus = $request->skusWithImageProblem()->orderBy('id')->pluck('sku'); @endphp
+                        <div class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 space-y-1.5">
+                            <p class="text-sm font-medium text-amber-900">Waiting for the right images for {{ $problemSkus->count() }} {{ \Illuminate\Support\Str::plural('SKU', $problemSkus->count()) }}</p>
+                            <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                                @foreach($problemSkus->take(30) as $s)
+                                    <span class="rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] text-amber-900 ring-1 ring-amber-200">{{ $s }}</span>
+                                @endforeach
+                                @if($problemSkus->count() > 30)<span class="text-xs text-amber-800">+{{ $problemSkus->count() - 30 }} more</span>@endif
+                            </div>
+                            @if($request->images_problem_note)
+                                <p class="text-xs text-amber-800">{{ $request->images_problem_note }}</p>
+                            @endif
+                            <p class="text-xs text-amber-700">Content creation is on hold. Press Images received once the right ones are in the folder and it carries on from {{ \App\Models\ProductRequest::STATUS_LABELS[$request->images_return_to] ?? 'where it was' }}.</p>
+                        </div>
+                    @endif
+                    @if(!$closed && !$shoot && $request->image_source === \App\Models\ProductRequest::IMG_SUPPLIER && $request->skus()->exists())
+                        <button type="button" @click="showImageProblem = true" class="{{ $btnAlt }} w-full">
+                            {{ $request->awaitingRightImages() ? 'Report more wrong images' : 'Images wrong or missing' }}
+                        </button>
+                    @endif
+
                     {{-- Which products have no picture, and a shoot for those --}}
                     @php
                         $img = $request->imageCheckSummary();
@@ -2425,6 +2449,53 @@
                 </div>
             </form>
         </div>
+    </div>
+    @endif
+
+    {{-- Supplier images wrong or missing: pick the SKUs, send the request back to wait for them. --}}
+    @if(!$closed && !$shoot && $request->image_source === \App\Models\ProductRequest::IMG_SUPPLIER)
+    <div x-show="showImageProblem" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4"
+         @keydown.escape.window="showImageProblem = false">
+        <div class="absolute inset-0 bg-gray-900/50" @click="showImageProblem = false"></div>
+        <form method="POST" action="{{ route('product-requests.images-problem', $request) }}"
+              x-data="{ picked: {{ \Illuminate\Support\Js::from(array_map('strval', (array) old('skus', []))) }}, q: '', all: {{ \Illuminate\Support\Js::from($request->skus()->orderBy('id')->pluck('sku', 'id')->map(fn ($s, $id) => ['id' => (string) $id, 'sku' => $s])->values()) }},
+                       get shown() { const q = this.q.trim().toLowerCase(); return q ? this.all.filter(s => s.sku.toLowerCase().includes(q)) : this.all; },
+                       toggleAll(on) { const ids = this.shown.map(s => s.id); this.picked = on ? [...new Set([...this.picked, ...ids])] : this.picked.filter(i => !ids.includes(i)); } }"
+              class="relative w-full max-w-lg rounded-2xl bg-white shadow-xl">
+            @csrf
+            <div class="px-5 pt-5 pb-3">
+                <h3 class="text-base font-semibold text-gray-900">Images wrong or missing</h3>
+                <p class="mt-1 text-sm text-gray-600">Tick the SKUs whose images in the folder are wrong or missing. The request goes back to <strong>Waiting for Images</strong> and content creation waits until the right ones arrive.</p>
+            </div>
+            <div class="px-5 space-y-3">
+                <div class="flex items-center gap-2">
+                    <input type="text" x-model="q" placeholder="Search SKUs" class="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <button type="button" @click="toggleAll(true)" class="text-xs text-brand-600 hover:text-brand-700">Select all</button>
+                    <button type="button" @click="toggleAll(false)" class="text-xs text-gray-500 hover:text-gray-700">Clear</button>
+                </div>
+                <div class="max-h-56 overflow-y-auto rounded-lg border border-gray-200 divide-y divide-gray-100">
+                    <template x-for="s in shown" :key="s.id">
+                        <label class="flex items-center gap-2.5 px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-50">
+                            <input type="checkbox" name="skus[]" :value="s.id" x-model="picked" class="rounded border-gray-300 text-brand-600 focus:ring-brand-500">
+                            <span class="font-mono text-xs text-gray-800" x-text="s.sku"></span>
+                        </label>
+                    </template>
+                </div>
+                @error('skus')<p class="text-xs text-red-600">{{ $message }}</p>@enderror
+                <div>
+                    <label class="block text-xs font-medium text-gray-600 mb-1">What is wrong? <span class="font-normal text-gray-400">(optional)</span></label>
+                    <textarea name="note" rows="2" maxlength="500" placeholder="e.g. Link opens the wrong brand, or only 1 of 4 photos"
+                              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">{{ old('note') }}</textarea>
+                </div>
+            </div>
+            <div class="px-5 py-4 mt-4 bg-gray-50 border-t border-gray-100 rounded-b-2xl flex items-center justify-between gap-2">
+                <span class="text-xs text-gray-500" x-text="picked.length + ' selected'"></span>
+                <div class="flex gap-2">
+                    <button type="button" @click="showImageProblem = false" class="{{ $btnAlt }}">Cancel</button>
+                    <button type="submit" :disabled="!picked.length" class="{{ $btnMain }} disabled:opacity-50 disabled:cursor-not-allowed">Send back for images</button>
+                </div>
+            </div>
+        </form>
     </div>
     @endif
 

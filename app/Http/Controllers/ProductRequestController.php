@@ -1896,15 +1896,86 @@ class ProductRequestController extends Controller implements HasMiddleware
         $this->workflow->log(
             request:     $productRequest,
             action:      'images_received',
-            description: 'Images received',
+            description: $productRequest->images_return_to ? 'The right images were received' : 'Images received',
             actor:       $user,
         );
+
+        // Sent back for wrong images: clear the flags and return to where it was.
+        if ($back = $productRequest->images_return_to) {
+            $productRequest->skusWithImageProblem()->update(['images_problem_at' => null]);
+            $productRequest->update(['images_problem_note' => null, 'images_return_to' => null]);
+
+            if ($back !== ProductRequest::WAITING_IMAGES) {
+                $this->workflow->transition($productRequest->refresh(), $back, $user, 'The right images arrived — back to ' . ProductRequest::STATUS_LABELS[$back] . '.', force: true);
+            }
+
+            $this->workflow->autoAdvance($productRequest->refresh(), $user);
+
+            return back()->with('success', 'Right images received — the request is back on ' . $productRequest->fresh()->statusLabel() . '.');
+        }
 
         $moved = $this->workflow->autoAdvance($productRequest->refresh(), $user);
 
         return back()->with('success', $moved
             ? "Images received — the request moved on to {$productRequest->fresh()->statusLabel()}."
             : 'Images received. The request moves on by itself once the products are live on Shopify.');
+    }
+
+    /**
+     * The supplier's images for some SKUs are wrong or missing.
+     *
+     * Marks those SKUs, sends the request back to Waiting for Images (so the
+     * Content Creation step is on hold) and asks the brand manager for the
+     * right ones. "Images received" later returns it to where it was.
+     */
+    public function imagesProblem(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): RedirectResponse
+    {
+        $this->authorizeView($productRequest, $user);
+
+        abort_if($productRequest->isClosed(), 403, 'This request is closed and can no longer be edited.');
+
+        if ($productRequest->needsPhotoshoot()) {
+            return back()->with('warning', 'This request gets its pictures from a photoshoot, not from the supplier.');
+        }
+
+        $data = $request->validate([
+            'skus'   => 'required|array|min:1',
+            'skus.*' => 'integer',
+            'note'   => 'nullable|string|max:500',
+        ], ['skus.required' => 'Tick the SKUs whose images are wrong or missing.', 'skus.min' => 'Tick the SKUs whose images are wrong or missing.']);
+
+        $skus = $productRequest->skus()->whereIn('id', $data['skus'])->orderBy('id')->get();
+
+        if ($skus->isEmpty()) {
+            return back()->with('warning', 'None of those SKUs are on this request.');
+        }
+
+        $return = $productRequest->status === ProductRequest::WAITING_IMAGES
+            ? ($productRequest->images_return_to ?? ProductRequest::WAITING_IMAGES)
+            : $productRequest->status;
+
+        $productRequest->skus()->whereIn('id', $skus->pluck('id'))->update(['images_problem_at' => now()]);
+        $productRequest->update([
+            'images_problem_note' => filled($data['note'] ?? null) ? trim($data['note']) : $productRequest->images_problem_note,
+            'images_return_to'    => $return,
+        ]);
+
+        $list = $skus->pluck('sku')->take(30)->implode(', ') . ($skus->count() > 30 ? '…' : '');
+
+        $this->workflow->log(
+            request:     $productRequest,
+            action:      'images_problem',
+            description: "Supplier images wrong or missing for {$skus->count()} SKU(s)",
+            actor:       $user,
+            remarks:     $list . (filled($data['note'] ?? null) ? "\nNote: " . trim($data['note']) : ''),
+        );
+
+        $this->workflow->transition($productRequest->refresh(), ProductRequest::WAITING_IMAGES, $user, "Waiting for the right images for {$skus->count()} SKU(s).", force: true);
+
+        $told = $this->workflow->decideImageRequest($productRequest->refresh(), true, $user);
+
+        return back()->with('success', "Sent back to Waiting for Images for {$skus->count()} SKU(s)."
+            . ($told ? " {$told->name} has been asked for the right ones." : ''));
     }
 
     /**

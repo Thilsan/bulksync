@@ -142,6 +142,46 @@ class ProductRequestTest extends TestCase
         return ProductRequest::latest('id')->first();
     }
 
+    // ── Supplier images wrong or missing ─────────────────────────────────────
+
+    public function test_wrong_supplier_images_send_the_request_back_and_the_right_ones_return_it(): void
+    {
+        Notification::fake();
+
+        $user    = $this->brandManager();
+        $request = $this->submitFor($user, $this->plainSite(), "IMG-1\nIMG-2\nIMG-3");
+
+        $request->update([
+            'status'                 => ProductRequest::AI_CONTENT,
+            'image_source'           => ProductRequest::IMG_SUPPLIER,
+            'photoshoot_required'    => false,
+            'photoshoot_decision'    => 'no',
+            'photoshoot_status'      => null,
+        ]);
+
+        $ids = $request->skus()->whereIn('sku', ['IMG-1', 'IMG-3'])->pluck('id')->all();
+
+        // Nothing ticked is refused.
+        $this->actingAs($user)->post(route('product-requests.images-problem', $request), ['skus' => []])
+            ->assertSessionHasErrors('skus');
+
+        $this->actingAs($user)->post(route('product-requests.images-problem', $request), ['skus' => $ids, 'note' => 'Wrong brand folder'])
+            ->assertRedirect();
+
+        $request->refresh();
+        $this->assertSame(ProductRequest::WAITING_IMAGES, $request->status);
+        $this->assertSame(ProductRequest::AI_CONTENT, $request->images_return_to);
+        $this->assertTrue($request->awaitingRightImages());
+        $this->assertSame(2, $request->skusWithImageProblem()->count());
+
+        $this->actingAs($user)->post(route('product-requests.images-received', $request))->assertRedirect();
+
+        $request->refresh();
+        $this->assertSame(ProductRequest::AI_CONTENT, $request->status);
+        $this->assertNull($request->images_return_to);
+        $this->assertSame(0, $request->skusWithImageProblem()->count());
+    }
+
     // ── The list reads in sheet order ────────────────────────────────────────
 
     /**
