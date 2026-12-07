@@ -1357,7 +1357,7 @@ class ProductRequest extends Model
 
     public function stageIndex(): int
     {
-        $i = array_search($this->status, self::PIPELINE, true);
+        $i = array_search($this->status, $this->pipeline(), true);
         return $i === false ? -1 : $i;
     }
 
@@ -1788,7 +1788,14 @@ class ProductRequest extends Model
         $offset  = 0;
         $out     = [];
 
-        foreach (self::PHASES as $key => $phase) {
+        $phases = self::PHASES;
+
+        // With a shoot, the photoshoot is step 2 and the descriptions step 3.
+        if ($this->needsPhotoshoot()) {
+            $phases = ['intake' => $phases['intake'], 'photoshoot' => $phases['photoshoot'], 'content' => $phases['content'], 'launch' => $phases['launch']];
+        }
+
+        foreach ($phases as $key => $phase) {
             $stages = array_values(array_filter($phase['stages'], fn ($s) => $this->stageApplies($s)));
 
             if (empty($stages)) {
@@ -1825,10 +1832,30 @@ class ProductRequest extends Model
         return $out;
     }
 
+    /**
+     * The stage order for this request.
+     *
+     * Normally the copy is written while the images are being sorted out. A
+     * request with a photoshoot works in the order the team expects instead:
+     * the shoot first (step 2), then the descriptions (step 3), then review and
+     * publish (step 4).
+     */
+    public function pipeline(): array
+    {
+        if (!$this->needsPhotoshoot()) {
+            return self::PIPELINE;
+        }
+
+        $rest = array_values(array_diff(self::PIPELINE, [self::AI_CONTENT]));
+        array_splice($rest, array_search(self::IMAGE_EDITING, $rest, true) + 1, 0, [self::AI_CONTENT]);
+
+        return $rest;
+    }
+
     /** The stages this particular request actually passes through, in order. */
     public function displayStages(): array
     {
-        return array_values(array_filter(self::PIPELINE, fn ($s) => $this->stageApplies($s)));
+        return array_values(array_filter($this->pipeline(), fn ($s) => $this->stageApplies($s)));
     }
 
     /**

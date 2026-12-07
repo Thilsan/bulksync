@@ -299,7 +299,7 @@ class ProductRequestTest extends TestCase
         // Once they show on Shopify it moves on by itself.
         $request->skus()->update(['in_shopify' => true]);
         app(ProductRequestWorkflow::class)->autoAdvance($request->refresh());
-        $this->assertPassedVerified($request, ProductRequest::AI_CONTENT);
+        $this->assertPassedVerified($request, ProductRequest::WAITING_IMAGES);
 
         // The stage is absent from the stepper and can never be moved to.
         $this->assertNotContains(ProductRequest::WAITING_MAPPING, $request->displayStages());
@@ -1690,7 +1690,8 @@ class ProductRequestTest extends TestCase
 
         $request->refresh();
 
-        $this->assertSame(ProductRequest::PHOTOSHOOT_COMPLETED, $request->status);
+        // The shoot is done, so the request moves on to the descriptions.
+        $this->assertSame(ProductRequest::AI_CONTENT, $request->status);
         // Done is done: a past date no longer counts as late.
         $this->assertFalse($request->isShootOverdue());
     }
@@ -1959,7 +1960,7 @@ class ProductRequestTest extends TestCase
 
         // No re-submission and nothing typed in — the request advances on its
         // own, through SKU Verified to the first stage with work in it.
-        $this->assertPassedVerified($request, ProductRequest::AI_CONTENT);
+        $this->assertPassedVerified($request, ProductRequest::WAITING_IMAGES);
         $this->assertSame(2, $request->mapped_skus);
         $this->assertSame(0, $request->pending_skus);
 
@@ -1990,7 +1991,7 @@ class ProductRequestTest extends TestCase
 
         $this->assertSame(60, $request->mapped_skus);
         $this->assertSame(0, $request->pending_skus);
-        $this->assertPassedVerified($request, ProductRequest::AI_CONTENT);
+        $this->assertPassedVerified($request, ProductRequest::WAITING_IMAGES);
     }
 
     /**
@@ -2044,7 +2045,7 @@ class ProductRequestTest extends TestCase
         $this->markMapped($request);
 
         $this->actingAs($user)->post(route('product-requests.transition', $request), [
-            'to_status' => ProductRequest::WAITING_IMAGES,
+            'to_status' => ProductRequest::AI_CONTENT,
             'remarks'   => 'Booking the studio',
         ])->assertRedirect();
 
@@ -2056,12 +2057,12 @@ class ProductRequestTest extends TestCase
         $this->assertTrue($trail->contains(fn ($a) => $a->to_status === ProductRequest::WAITING_MAPPING));
         $this->assertTrue($trail->contains(fn ($a) => $a->to_status === ProductRequest::SKU_VERIFIED));
 
-        // Verified moved it on to the copy by itself; the manual move starts there.
-        $this->assertTrue($trail->contains(fn ($a) => $a->to_status === ProductRequest::AI_CONTENT));
+        // Verified moved it on to the shoot by itself; the manual move starts there.
+        $this->assertTrue($trail->contains(fn ($a) => $a->to_status === ProductRequest::WAITING_IMAGES));
 
         $last = $trail->last();
-        $this->assertSame(ProductRequest::AI_CONTENT, $last->from_status);
-        $this->assertSame(ProductRequest::WAITING_IMAGES, $last->to_status);
+        $this->assertSame(ProductRequest::WAITING_IMAGES, $last->from_status);
+        $this->assertSame(ProductRequest::AI_CONTENT, $last->to_status);
         $this->assertSame('Booking the studio', $last->remarks);
         $this->assertSame($user->id, $last->user_id);
     }
@@ -3095,7 +3096,8 @@ class ProductRequestTest extends TestCase
         $user    = $this->brandManager();
         $request = $this->submitFor($user, $this->plainSite(), "AC-1\nAC-2");
         $request->skus()->update(['in_shopify' => true]);   // the products exist
-        app(ProductRequestWorkflow::class)->autoAdvance($request->refresh());
+        // The shoot is done, so the descriptions are the current step.
+        $request->update(['status' => ProductRequest::AI_CONTENT, 'photoshoot_status' => ProductRequest::SHOOT_COMPLETED]);
         $this->assertSame(ProductRequest::AI_CONTENT, $request->fresh()->status);
 
         // One supplied by the brand team, one deliberately left.
@@ -3104,7 +3106,7 @@ class ProductRequestTest extends TestCase
 
         app(ProductRequestWorkflow::class)->autoAdvance($request->refresh());
 
-        $this->assertSame(ProductRequest::WAITING_IMAGES, $request->fresh()->status);   // the shoot comes next
+        $this->assertTrue($request->fresh()->contentIsSettled());
     }
 
     /** No shoot: "Images received" is the person's say-so, then it goes live by itself. */
@@ -4052,10 +4054,9 @@ class ProductRequestTest extends TestCase
         $this->assertNotContains(ProductRequest::IMAGE_EDITING, $stages);
         $this->assertCount(7, $stages);
 
-        // The copy is written from the products, not from the photographs, so it
-        // sits before the shoot rather than waiting on it.
-        $this->assertLessThan(
-            array_search(ProductRequest::WAITING_IMAGES, $stages, true),
+        // With a shoot the order is shoot (step 2), then descriptions (step 3).
+        $this->assertGreaterThan(
+            array_search(ProductRequest::PHOTOSHOOT_COMPLETED, $stages, true),
             array_search(ProductRequest::AI_CONTENT, $stages, true),
         );
     }

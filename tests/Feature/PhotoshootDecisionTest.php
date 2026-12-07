@@ -307,7 +307,8 @@ class PhotoshootDecisionTest extends TestCase
 
         $request->refresh();
 
-        $this->assertSame(ProductRequest::PHOTOSHOOT_COMPLETED, $request->status);
+        // Shot: it moves on to the descriptions.
+        $this->assertSame(ProductRequest::AI_CONTENT, $request->status);
         $this->assertFalse($request->isWaitingOnPhotoshoot());
         $this->assertContains(ProductRequest::PUBLISHED, $request->allowedTransitions());
 

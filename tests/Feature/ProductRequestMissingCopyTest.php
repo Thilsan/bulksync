@@ -159,9 +159,8 @@ class ProductRequestMissingCopyTest extends TestCase
 
     /**
      * The generation has to be somewhere in the workflow, not only in a banner.
-     * A request using the generator shows a Content Creation phase, and it sits
-     * before the photoshoot because the copy is written from the products rather
-     * than from the photographs.
+     * A request using the generator shows a Content Creation phase. With a
+     * photoshoot it comes after it: shoot is step 2, descriptions step 3.
      */
     public function test_the_content_step_appears_in_the_workflow_above_the_photoshoot(): void
     {
@@ -172,7 +171,7 @@ class ProductRequestMissingCopyTest extends TestCase
         $labels = array_column($request->refresh()->phaseProgress(), 'label');
 
         $this->assertContains('Content Creation', $labels);
-        $this->assertLessThan(
+        $this->assertGreaterThan(
             array_search('Photoshoot', $labels, true),
             array_search('Content Creation', $labels, true),
         );

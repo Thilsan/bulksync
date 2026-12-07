@@ -285,7 +285,7 @@
             {{-- Only once the request has gone past the photoshoot without the
                  pictures. Before that the status card says what is happening. --}}
             @php
-                $pipeline   = \App\Models\ProductRequest::PIPELINE;
+                $pipeline   = $request->pipeline();
                 $pastShoots = array_search($request->status, $pipeline, true)
                     > array_search(\App\Models\ProductRequest::IMAGE_EDITING, $pipeline, true);
             @endphp
