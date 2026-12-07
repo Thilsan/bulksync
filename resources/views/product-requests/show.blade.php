@@ -546,7 +546,7 @@
                                 @if($blocked)
                                     <p class="text-[11px] font-medium text-red-600">{{ number_format($notOnShopify) }} not on Shopify</p>
                                 @else
-                                    <p class="text-[11px] text-gray-500">{{ count($phase['stages']) }} {{ \Illuminate\Support\Str::plural('step', count($phase['stages'])) }}</p>
+                                    <p class="text-[11px] text-gray-500">{{ count($phase['stages']) > 1 ? 'Steps ' . ($phase['start'] + 1) . '–' . ($phase['start'] + count($phase['stages'])) : 'Step ' . ($phase['start'] + 1) }}</p>
                                 @endif
                             </div>
                         @endforeach
