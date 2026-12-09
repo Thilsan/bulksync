@@ -17,10 +17,12 @@ use App\Services\OneDriveService;
 use App\Services\ImageProcessingService;
 use App\Services\PhotoroomService;
 use App\Services\SetLayoutService;
+use App\Services\ShopifyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -269,6 +271,83 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'Fetching ' . $skus->count() . ' ' . Str::plural('product', $skus->count())
             . ' from Shopify. Nothing is sent to Photoroom until you start the run.',
         );
+    }
+
+    /** The store's collections, for the picker on the Shopify tab. */
+    public function shopifyCollections(): JsonResponse
+    {
+        try {
+            return response()->json(['collections' => $this->shopifyForActiveStore()->listCollections()]);
+        } catch (\Throwable $e) {
+            Log::warning('PhotoEditor: could not list collections: ' . $e->getMessage());
+
+            return response()->json(['error' => 'Could not read the collections from Shopify.'], 502);
+        }
+    }
+
+    /**
+     * The next batch of SKUs from one collection, ready to paste into the form.
+     *
+     * Products this system has already edited and pushed are left out unless
+     * asked for, so running the same collection again hands over the next
+     * batch rather than the first one twice — which is what makes a collection
+     * of a thousand watches workable at 200 a run. "Edited" means a pushed
+     * photo for that SKU on this store; one still waiting for review has not
+     * reached the shelf and does not count.
+     */
+    public function shopifyCollectionSkus(Request $request): JsonResponse
+    {
+        // By hand rather than validate(): this is fetched by script, and a
+        // failed validate() here answered with a redirect, not a 422.
+        $collection = (string) $request->query('collection', '');
+
+        if (!preg_match('/^\d+$/', $collection)) {
+            return response()->json(['error' => 'Choose a collection first.'], 422);
+        }
+
+        $validated = ['collection' => $collection];
+
+        try {
+            $all = $this->shopifyForActiveStore()->skusInCollection($validated['collection']);
+        } catch (\Throwable $e) {
+            Log::warning('PhotoEditor: could not read a collection: ' . $e->getMessage());
+
+            return response()->json(['error' => 'Could not read that collection from Shopify.'], 502);
+        }
+
+        $done = [];
+
+        if (!$request->boolean('include_done') && $all !== []) {
+            $storeId = Store::getActive()?->id;
+
+            foreach (array_chunk($all, 500) as $chunk) {
+                $rows = PhotoEditItem::query()
+                    ->where('status', 'pushed')
+                    ->whereHas('session', fn ($q) => $storeId === null ? $q->whereNull('store_id') : $q->where('store_id', $storeId))
+                    ->where(fn ($q) => $q->whereIn('sku_detected', $chunk)->orWhereIn('variant_sku', $chunk))
+                    ->get(['sku_detected', 'variant_sku']);
+
+                foreach ($rows as $r) {
+                    $done[$r->sku_detected] = true;
+                    $done[$r->variant_sku]  = true;
+                }
+            }
+        }
+
+        $todo  = array_values(array_filter($all, fn ($sku) => !isset($done[$sku])));
+        $batch = array_slice($todo, 0, self::MAX_SHOPIFY_SKUS);
+
+        return response()->json([
+            'skus'      => $batch,
+            'total'     => count($all),
+            'already'   => count($all) - count($todo),
+            'remaining' => count($todo) - count($batch),
+        ]);
+    }
+
+    private function shopifyForActiveStore(): ShopifyService
+    {
+        return app()->makeWith(ShopifyService::class, ['store' => Store::getActive()]);
     }
 
     public function store(Request $request): RedirectResponse

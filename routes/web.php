@@ -171,6 +171,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/photo-editor',                 [PhotoEditorController::class, 'store'])->name('photo-editor.store');
     Route::post('/photo-editor/from-shopify',     [PhotoEditorController::class, 'storeFromShopify'])->name('photo-editor.store-shopify');
     Route::get('/photo-editor/history',          [PhotoEditorController::class, 'history'])->name('photo-editor.history');
+    // Before "{session}" for the same reason as "history".
+    Route::get('/photo-editor/shopify-collections',     [PhotoEditorController::class, 'shopifyCollections'])->name('photo-editor.shopify-collections');
+    Route::get('/photo-editor/shopify-collection-skus', [PhotoEditorController::class, 'shopifyCollectionSkus'])->name('photo-editor.shopify-collection-skus');
     Route::get('/photo-editor/{session}',        [PhotoEditorController::class, 'show'])->name('photo-editor.show');
     Route::get('/photo-editor/{session}/status', [PhotoEditorController::class, 'status'])->name('photo-editor.status');
 

@@ -119,6 +119,33 @@
                      a collection grid, and a product with five images should
                      not quietly cost five credits. --}}
                 <div x-show="source === 'shopify'" x-cloak class="space-y-4">
+                    {{-- Or pick a collection and let it fill the box below.
+                         Products already edited and pushed are left out, so
+                         running the same collection again gives the next
+                         batch of 200 instead of the first one twice. --}}
+                    <div class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+                        <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Or pick a collection</p>
+                        <div class="mt-2 flex flex-wrap items-center gap-3">
+                            <select x-model="collection" @focus="loadCollections()"
+                                    class="min-w-56 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
+                                <option value="" x-text="collectionsLoading ? 'Loading collections…' : 'Choose a collection'"></option>
+                                <template x-for="c in collections" :key="c.id">
+                                    <option :value="c.id" x-text="c.title"></option>
+                                </template>
+                            </select>
+                            <label class="flex items-center gap-2 text-xs text-gray-600">
+                                <input type="checkbox" x-model="includeDone" class="rounded border-gray-300">
+                                Include photos already edited
+                            </label>
+                            <button type="button" @click="fillFromCollection()"
+                                    :disabled="!collection || fillBusy"
+                                    class="rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">
+                                <span x-text="fillBusy ? 'Reading…' : 'Fill SKUs'"></span>
+                            </button>
+                        </div>
+                        <p x-show="fillNote" x-text="fillNote" class="mt-2 text-xs text-gray-600"></p>
+                        <p x-show="fillError" x-text="fillError" class="mt-2 text-xs text-red-600"></p>
+                    </div>
                     <div>
                         <textarea id="skus" name="skus" rows="6"
                                   :required="source === 'shopify'"
@@ -309,6 +336,44 @@ function photoEditForm() {
         source: '{{ $photoUpload ? 'onedrive' : old('source', 'onedrive') }}',
 
         matchingMode: '{{ old('matching_mode', 'sku_barcode') }}',
+
+        // Shopify collection picker
+        collections: [], collectionsLoading: false, collection: '', includeDone: false,
+        fillBusy: false, fillNote: '', fillError: '',
+
+        async loadCollections() {
+            if (this.collections.length || this.collectionsLoading) return;
+            this.collectionsLoading = true;
+            try {
+                const r = await fetch('{{ route('photo-editor.shopify-collections') }}', { headers: { Accept: 'application/json' } });
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.error || 'failed');
+                this.collections = j.collections;
+            } catch (e) {
+                this.fillError = e.message || 'Could not load collections.';
+            } finally {
+                this.collectionsLoading = false;
+            }
+        },
+
+        async fillFromCollection() {
+            this.fillBusy = true; this.fillNote = ''; this.fillError = '';
+            try {
+                const q = new URLSearchParams({ collection: this.collection, include_done: this.includeDone ? 1 : 0 });
+                const r = await fetch('{{ route('photo-editor.shopify-collection-skus') }}?' + q, { headers: { Accept: 'application/json' } });
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.error || 'Could not read that collection.');
+                document.getElementById('skus').value = j.skus.join('\n');
+                this.fillNote = j.skus.length + ' SKUs filled in · ' + j.total + ' in the collection'
+                    + (j.already ? ', ' + j.already + ' already edited' : '')
+                    + (j.remaining ? ', ' + j.remaining + ' more for the next run' : '') + '.';
+                if (!j.skus.length) this.fillNote = 'Nothing left to edit in this collection (' + j.total + ' products, ' + j.already + ' already edited).';
+            } catch (e) {
+                this.fillError = e.message;
+            } finally {
+                this.fillBusy = false;
+            }
+        },
 
         // Straightening
         inputRotation:  '{{ old('input_rotation', '') }}',

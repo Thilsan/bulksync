@@ -2082,6 +2082,79 @@ class ShopifyService
         ]);
     }
 
+    // ── Picking products by collection ─────────────────────────────────────
+
+    /**
+     * Every collection on the store, custom and smart, for a picker.
+     *
+     * @return list<array{id: string, title: string}>  numeric ids, A–Z
+     */
+    public function listCollections(int $max = 1000): array
+    {
+        $out    = [];
+        $cursor = null;
+
+        do {
+            $data = $this->graphql(
+                'query($c:String){collections(first:100,after:$c,sortKey:TITLE){edges{node{id title}}pageInfo{hasNextPage endCursor}}}',
+                ['c' => $cursor],
+                'listCollections',
+            );
+
+            foreach ($data['collections']['edges'] ?? [] as $edge) {
+                $out[] = [
+                    'id'    => $this->numericId($edge['node']['id'] ?? ''),
+                    'title' => (string) ($edge['node']['title'] ?? ''),
+                ];
+            }
+
+            $page   = $data['collections']['pageInfo'] ?? [];
+            $cursor = ($page['hasNextPage'] ?? false) ? ($page['endCursor'] ?? null) : null;
+        } while ($cursor && count($out) < $max);
+
+        return $out;
+    }
+
+    /**
+     * One SKU per product in a collection: the first variant's.
+     *
+     * One, not all of them, because a product's variants share a gallery and
+     * the photo editor takes a single picture per SKU. Products with no SKU
+     * are left out — there is nothing to look them up by later.
+     *
+     * @return list<string>  in the collection's own order
+     */
+    public function skusInCollection(string $collectionId, int $maxProducts = 5000): array
+    {
+        $skus   = [];
+        $seen   = 0;
+        $cursor = null;
+
+        do {
+            $data = $this->graphql(
+                'query($id:ID!,$c:String){collection(id:$id){products(first:100,after:$c){edges{node{variants(first:1){edges{node{sku}}}}}pageInfo{hasNextPage endCursor}}}}',
+                ['id' => "gid://shopify/Collection/{$collectionId}", 'c' => $cursor],
+                "skusInCollection({$collectionId})",
+            );
+
+            $products = $data['collection']['products'] ?? [];
+
+            foreach ($products['edges'] ?? [] as $edge) {
+                $seen++;
+                $sku = trim((string) ($edge['node']['variants']['edges'][0]['node']['sku'] ?? ''));
+
+                if ($sku !== '') {
+                    $skus[] = $sku;
+                }
+            }
+
+            $page   = $products['pageInfo'] ?? [];
+            $cursor = ($page['hasNextPage'] ?? false) ? ($page['endCursor'] ?? null) : null;
+        } while ($cursor && $seen < $maxProducts);
+
+        return array_values(array_unique($skus));
+    }
+
     // ── Publishing a product request ───────────────────────────────────────
 
     /** One GraphQL call, errors raised — the publishing calls all go through here. */
