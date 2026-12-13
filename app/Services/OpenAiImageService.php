@@ -150,32 +150,48 @@ class OpenAiImageService
                 . 'opening, and no buttons, zips, pockets, logos or labels that are not visible in this photo.';
         }
 
-        $lines[] = 'Edit this product photograph for an online store catalogue. Keep the product exactly as '
-            . 'photographed: the same side facing the camera, the same angle, shape, proportions, colours, '
-            . 'materials, texture, stitching, trims, prints, logos, labels and any text on it. Do not turn it '
-            . 'around, flip or mirror it, and do not redraw, restyle, recolour, add or remove any part of it. '
-            . 'Show the whole product, uncropped, centred, with clear space on every side.';
+        $ghost = !empty($edits['ghost_mannequin']);
+
+        if ($ghost) {
+            /*
+             * The task first and in plain words, the way it was asked of Codex,
+             * which returned clean results on the very photos this engine
+             * fumbled. The earlier opener was a long list of things not to
+             * change, ending "add or remove any part of it", and the mannequin's
+             * shoulders were read as part of the garment — kept, or grown into
+             * straps. Saying what to remove first, and that the mannequin is
+             * not the product, leaves nothing to be read that way.
+             */
+            $lines[] = 'Remove the mannequin from this garment photo and put the garment on a clean background, '
+                . 'for an online store catalogue. Remove everything that is not the garment: the mannequin '
+                . '(shoulders, neck, torso, arms, legs, base), the stand, hanger and any clamps. Show the garment '
+                . 'as if worn by an invisible body (a ghost mannequin shot), keeping its natural worn shape. '
+                . 'Keep the garment itself exactly as photographed: the same side facing the camera, the same '
+                . 'angle, design, shape, proportions, colours, fabric texture, lace, stitching, trims, zips, '
+                . 'prints, logos, labels and any text on it. The garment has only the parts its own fabric shows '
+                . 'in the photo: nothing of the mannequin is kept or recoloured into garment, so no straps, '
+                . 'sleeves, collar or bodice are added, and the garment ends where its own fabric ends. '
+                . 'Show the whole garment, uncropped, centred, with clear space on every side.';
+        } else {
+            $lines[] = 'Edit this product photograph for an online store catalogue. Keep the product exactly as '
+                . 'photographed: the same side facing the camera, the same angle, shape, proportions, colours, '
+                . 'materials, texture, stitching, trims, prints, logos, labels and any text on it. Do not turn it '
+                . 'around, flip or mirror it, and do not redraw, restyle, recolour, add or remove any part of the product itself. '
+                . 'Show the whole product, uncropped, centred, with clear space on every side.';
+        }
 
         $noun = trim((string) ($edits['segmentation_prompt'] ?? ''));
         if ($noun !== '') {
             $lines[] = "The product is: {$noun}.";
         }
 
-        if (!empty($edits['ghost_mannequin'])) {
-            $lines[] = 'Remove the mannequin, stand, hanger and any clamps completely, and show the garment as '
-                . 'if worn by an invisible body (a ghost mannequin shot), keeping its natural worn shape. '
-                . 'Everything that is the mannequin\'s own material — its shoulders, shoulder caps, torso, neck, '
-                . 'arms, hips and legs, usually white, grey or a different colour from the garment — is deleted, '
-                . 'never recoloured. Do NOT turn a mannequin\'s shoulders or torso into straps, sleeves, a bodice '
-                . 'or any other part of the garment, and do not add any part the garment does not visibly have. '
-                . 'The garment ends exactly where its own fabric ends in the photo (for example at its top edge '
-                . 'or waistband); beyond that edge there is nothing, only the background.'
-                . ($back
-                    ? ' If, and only if, the garment itself has a collar or neckline that is visible in this photo, '
-                        . 'show it from behind where the mannequin\'s neck was. A garment with no collar, neckline, '
-                        . 'straps or sleeves in the photo (shorts, briefs, a waist cincher, a skirt) has nothing there: '
-                        . 'its top is simply its top edge, and the mannequin\'s neck and shoulders leave no trace.'
-                    : ' Where the neck or openings show the inside, show the garment\'s own inside fabric there.');
+        if ($ghost) {
+            $lines[] = $back
+                ? 'If, and only if, the garment itself has a collar or neckline that is visible in this photo, '
+                    . 'show it from behind where the mannequin\'s neck was. A garment with no collar, neckline, '
+                    . 'straps or sleeves in the photo (shorts, briefs, a waist cincher, a skirt) has nothing there: '
+                    . 'its top is simply its top edge, and the mannequin\'s neck and shoulders leave no trace.'
+                : 'Where the neck or openings show the inside, show the garment\'s own inside fabric there.';
         } elseif (!empty($edits['flat_lay'])) {
             $lines[] = 'Remove any hanger or mannequin and present the garment as a neat flat lay, seen from '
                 . 'directly above.';
@@ -193,6 +209,17 @@ class OpenAiImageService
         if (!empty($edits['remove_price_tag'])) {
             $lines[] = 'Remove any paper price tag, barcode ticket or swing tag and the string or plastic loop '
                 . 'holding it. Keep labels that are sewn or printed onto the product.';
+        }
+
+        /*
+         * Set by the job on a second attempt: what was wrong with the first,
+         * in the checker's words. A bare retry of the same instruction tends to
+         * make the same mistake; being told what it was does not.
+         */
+        $fix = trim((string) ($edits['retry_problems'] ?? ''));
+        if ($fix !== '') {
+            $lines[] = 'A previous attempt at this edit was rejected: ' . $fix . '. Correct exactly that. '
+                . 'Change nothing else about the product, and add nothing to it.';
         }
 
         $lines[] = $this->backgroundInstruction($edits);

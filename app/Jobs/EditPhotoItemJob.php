@@ -18,6 +18,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * Fetch one image from OneDrive, run it through Photoroom, and keep the result
@@ -27,7 +28,7 @@ class EditPhotoItemJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public int $timeout = 300; // ghost mannequin generation is slow
+    public int $timeout = 900; // ghost mannequin is slow, and an OpenAI edit can be tried up to three times
     public int $tries   = 2;
     public int $backoff = 30;
 
@@ -507,21 +508,11 @@ class EditPhotoItemJob implements ShouldQueue
                 $edited = $photoroom->edit($input, $itemEdits, $item->filename);
                 $requests++;
             } else {
-                $edited = app(OpenAiImageService::class)->edit(
-                    $input,
-                    $itemEdits + ['back_view' => (bool) $item->back_view],
-                    $item->filename,
-                );
+                [$edited, $checkedMode, $checkNote] = $this->editWithOpenAi($input, $itemEdits, $item, $imageService);
 
-                /*
-                 * OpenAI paints its white rather than cutting to it, so it comes
-                 * back off-white and the framing below cannot find the product.
-                 * Made exact here, for the two backgrounds that are meant to be
-                 * empty; a brand colour or a kept scene is left as drawn.
-                 */
-                $bgMode = (string) ($itemEdits['background_mode'] ?? 'white');
-                if (!empty($itemEdits['remove_background']) && in_array($bgMode, ['white', 'transparent'], true)) {
-                    $edited = $imageService->cleanGeneratedBackground($edited, $bgMode === 'transparent');
+                if ($checkedMode !== null) {
+                    $appliedMode = $checkedMode;
+                    $redrawNote  = $checkNote;
                 }
             }
 
@@ -1234,6 +1225,92 @@ class EditPhotoItemJob implements ShouldQueue
      * Remove the stand without typing one goes to Ghost Mannequin, every
      * time, on every view.
      */
+    /**
+     * One OpenAI edit, looked at before anyone is shown it.
+     *
+     * OpenAI redraws the whole photograph, and a redraw can come back clean and
+     * wrong: straps grown from a mannequin's shoulders, a lost lace hem, a
+     * stand left standing. Every edit is paid for, so Gemini compares the
+     * result with the original and, when it finds a clear problem, the edit is
+     * run again with that problem named — a bare retry of the same words tends
+     * to repeat the same mistake. After the last try the best effort is kept
+     * and marked, so a person looks at exactly the ones that need it.
+     *
+     * Off when Gemini is not configured or OPENAI_VERIFY is false; a check that
+     * cannot run leaves the result as it always was, unmarked.
+     *
+     * @return array{0: string, 1: ?string, 2: ?string}  image, mode to record, note
+     */
+    private function editWithOpenAi(string $input, array $itemEdits, PhotoEditItem $item, ImageProcessingService $imageService): array
+    {
+        $openAi = app(OpenAiImageService::class);
+        $gemini = app(\App\Services\GeminiService::class);
+
+        $verify = (bool) config('services.openai.verify', true)
+            && filled(config('services.gemini.api_key'));
+        $tries  = $verify ? 1 + max(0, (int) config('services.openai.verify_retries', 2)) : 1;
+
+        $wantsStandGone = !empty($itemEdits['ghost_mannequin']);
+        $bgMode         = (string) ($itemEdits['background_mode'] ?? 'white');
+        $edited         = '';
+        $problems       = [];
+
+        for ($attempt = 1; $attempt <= $tries; $attempt++) {
+            $edits = $itemEdits + ['back_view' => (bool) $item->back_view];
+
+            if ($problems !== []) {
+                $edits['retry_problems'] = implode('; ', $problems);
+            }
+
+            $edited = $openAi->edit($input, $edits, $item->filename);
+
+            /*
+             * OpenAI paints its white rather than cutting to it, so it comes
+             * back off-white and the framing below cannot find the product.
+             * Made exact here, for the two backgrounds that are meant to be
+             * empty; a brand colour or a kept scene is left as drawn.
+             */
+            if (!empty($itemEdits['remove_background']) && in_array($bgMode, ['white', 'transparent'], true)) {
+                $edited = $imageService->cleanGeneratedBackground($edited, $bgMode === 'transparent');
+            }
+
+            if (!$verify) {
+                return [$edited, null, null];
+            }
+
+            $verdict = $gemini->checkOpenAiEdit($input, $edited, $wantsStandGone);
+
+            if ($verdict === null) {
+                Log::warning('EditPhotoItemJob: OpenAI result could not be checked', ['item' => $this->itemId]);
+
+                return [$edited, null, null];
+            }
+
+            if ($verdict['ok']) {
+                if ($attempt > 1) {
+                    Log::info('EditPhotoItemJob: OpenAI result passed the check on a retry', [
+                        'item' => $this->itemId, 'attempt' => $attempt,
+                    ]);
+                }
+
+                return [$edited, 'openai_checked', null];
+            }
+
+            $problems = $verdict['problems'];
+
+            Log::info('EditPhotoItemJob: OpenAI result failed the check', [
+                'item' => $this->itemId, 'attempt' => $attempt, 'problems' => $problems,
+            ]);
+        }
+
+        return [
+            $edited,
+            'openai_flagged',
+            'Checked automatically after ' . $tries . ' ' . Str::plural('attempt', $tries)
+                . ' and still not right: ' . implode('; ', $problems) . '. Look at this one before it goes to Shopify.',
+        ];
+    }
+
     /**
      * The same edits with every generative apparel mode off and the background
      * coming away — a plain cutout of whatever image it is handed.

@@ -34,5 +34,7 @@
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <!-- Large so feature tests see every photo of a run queued at once; PhotoLaneTest sets its own. -->
         <env name="PHOTO_LANE_WINDOW" value="1000"/>
+        <!-- The Gemini check on OpenAI results would call the real API from any test that edits with OpenAI and has a key in .env. Tests that want it switch it on themselves. -->
+        <env name="OPENAI_VERIFY" value="false"/>
     </php>
 </phpunit>

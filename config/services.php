@@ -102,9 +102,13 @@ return [
     'openai' => [
         'api_key'       => env('OPENAI_API_KEY'),
         'image_model'   => env('OPENAI_IMAGE_MODEL') ?: 'gpt-image-2',
-        'image_quality' => env('OPENAI_IMAGE_QUALITY') ?: 'medium',   // low | medium | high
+        'image_quality' => env('OPENAI_IMAGE_QUALITY') ?: 'high',     // low | medium | high — medium lost lace and stitching detail
         'image_edge'    => (int) (env('OPENAI_IMAGE_EDGE') ?: 2048), // longest side requested, px
         'timeout'       => (int) (env('OPENAI_IMAGE_TIMEOUT') ?: 240),
+        // Gemini looks at every OpenAI result against the original and, on a
+        // clear problem, the edit is run again with the problem named.
+        'verify'         => filter_var(env('OPENAI_VERIFY', true), FILTER_VALIDATE_BOOLEAN),
+        'verify_retries' => (int) (env('OPENAI_VERIFY_RETRIES') ?: 2),
     ],
 
     'photoroom' => [

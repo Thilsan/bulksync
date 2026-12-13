@@ -553,6 +553,10 @@ class PhotoEditorOpenAiEngineTest extends TestCase
         $this->assertStringNotContainsString('show the back of the collar seen from behind', $prompt);
         $this->assertStringContainsString('only if', strtolower($prompt));
         $this->assertStringContainsString('shorts', $prompt);
-        $this->assertStringContainsString('never recoloured', $prompt);
+        $this->assertStringContainsString('no straps', $prompt);
+        // The task leads, and the mannequin is plainly not the product.
+        $this->assertStringContainsString('Remove the mannequin from this garment photo', $prompt);
+        $this->assertStringContainsString('Remove everything that is not the garment', $prompt);
+        $this->assertStringNotContainsString('add or remove any part of it', $prompt);
     }
 }

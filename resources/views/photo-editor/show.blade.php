@@ -361,7 +361,7 @@
                     </template>
                     <template x-if="item.apparel_mode_applied && item.apparel_mode_applied !== 'none'">
                         <span class="pointer-events-none absolute bottom-2 left-2 rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                              :class="['cutout_unnamed', 'ghost_redraw_kept', 'ghost_recut_accepted'].includes(item.apparel_mode_applied) ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'"
+                              :class="['cutout_unnamed', 'ghost_redraw_kept', 'ghost_recut_accepted', 'openai_flagged'].includes(item.apparel_mode_applied) ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'"
                               x-text="({
                                   segmented:         'mannequin segmented out',
                                   kept_background:   'background kept',
@@ -402,6 +402,13 @@
                                        request was read off the screen as
                                        having cost two. --}}
                                   ghost_recut_accepted: 'redrawn · accepted',
+
+                                  {{-- OpenAI results are compared with the original
+                                       by Gemini before anyone sees them. Green
+                                       passed; amber failed every attempt and is
+                                       the one to look at. --}}
+                                  openai_checked: 'checked · matches original',
+                                  openai_flagged: 'check this one',
                               }[item.apparel_mode_applied] || 'cutout only')"></span>
                     </template>
 

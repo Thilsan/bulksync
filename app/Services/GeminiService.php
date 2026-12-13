@@ -526,6 +526,101 @@ Return only valid JSON. No markdown, no code blocks, no extra text.";
     }
 
     /**
+     * Compare an OpenAI-edited product photo with the photograph it came from,
+     * and say whether it can be trusted.
+     *
+     * OpenAI redraws the whole picture, so it can hand back something that
+     * looks clean and is wrong: straps grown from a mannequin's shoulders, a
+     * hem that lost its lace, a colour a shade off, a mannequin's shoulder
+     * left standing. Nothing else in the pipeline looks at the result, and
+     * every edit is paid for, so this is the one look before a person does.
+     *
+     * One call for all of it, rather than one per question: the images are
+     * the cost, not the questions.
+     *
+     * @return array{ok: bool, problems: list<string>}|null  null when Gemini
+     *         could not be asked or would not say — the caller then keeps the
+     *         result unchecked rather than guessing either way.
+     */
+    public function checkOpenAiEdit(string $originalBytes, string $editedBytes, bool $mannequinShouldBeGone): ?array
+    {
+        $originalBytes = $this->shrinkForApi($originalBytes);
+        $editedBytes   = $this->shrinkForApi($editedBytes);
+
+        $stand = $mannequinShouldBeGone
+            ? 'The edit was also meant to remove every trace of the mannequin, dress form, hanger or stand. '
+            : 'The mannequin or stand, if there was one, was not meant to change.';
+
+        $prompt = "You will see two photographs for an online store catalogue. The FIRST is the original product photograph. The SECOND is the result of an AI edit that was only meant to put the product on a clean white background. {$stand}
+
+The edit must NOT have changed the product itself. Compare the two and report only CLEAR problems:
+
+- \"invented_parts\": true if the second image shows a part the product in the first image does not have — for example straps, sleeves, a collar, a bodice or extra panels made out of a mannequin's shoulders or torso, extra trims, or a closure, pocket or logo that is not in the original.
+- \"missing_or_changed\": true if the product has lost or changed something it has in the first image — lace, trims, seams, print, logo, label, hardware, text — or its shape, length or proportions are clearly different.
+- \"colour_changed\": true if the product's colour is clearly different (lighter, paler, a different shade or tint) from the first image.
+- \"stand_visible\": true if any part of a mannequin, dress form, hanger, stand, neck, shoulder piece, torso, arm or leg that is not the product is still visible in the second image. Judge this only if the edit was meant to remove the stand; otherwise answer false.
+- \"cropped\": true if part of the product is cut off by the edge of the second image.
+
+Ordinary differences are expected and are NOT problems: slightly different lighting, a cleaner white background, soft re-rendering of fabric texture, small changes in how fabric hangs once a stand is gone, and the product being centred or resized. Be strict about the five problems above and relaxed about everything else.
+
+Return a JSON object with exactly these fields: invented_parts, missing_or_changed, colour_changed, stand_visible, cropped (all booleans) and reason (a short plain sentence naming what is wrong, or an empty string if nothing is). Return only valid JSON. No markdown, no code blocks, no extra text.";
+
+        $payload = [
+            'contents' => [[
+                'parts' => [
+                    ['text' => $prompt],
+                    ['inline_data' => [
+                        'mime_type' => $this->detectMimeType($originalBytes),
+                        'data'      => base64_encode($originalBytes),
+                    ]],
+                    ['inline_data' => [
+                        'mime_type' => $this->detectMimeType($editedBytes),
+                        'data'      => base64_encode($editedBytes),
+                    ]],
+                ],
+            ]],
+            'generationConfig' => [
+                'responseMimeType' => 'application/json',
+                'temperature'      => 0.1,
+            ],
+        ];
+
+        $response = $this->postWithRetry($payload);
+        if (!$response) return null;
+
+        $text = $response->json('candidates.0.content.parts.0.text') ?? '';
+        if (!$text) return null;
+
+        $data = json_decode($text, true);
+        if (!is_array($data) || !array_key_exists('invented_parts', $data)) return null;
+
+        $labels = [
+            'invented_parts'     => 'it added a part the product does not have (such as straps, sleeves or a collar)',
+            'missing_or_changed' => 'it lost or changed a detail or the shape of the product',
+            'colour_changed'     => 'the product\'s colour changed',
+            'stand_visible'      => 'part of the mannequin or stand is still visible',
+            'cropped'            => 'part of the product is cut off',
+        ];
+
+        $problems = [];
+        foreach ($labels as $key => $label) {
+            if ($key === 'stand_visible' && !$mannequinShouldBeGone) {
+                continue;
+            }
+            if (!empty($data[$key])) {
+                $problems[] = $label;
+            }
+        }
+
+        $reason = trim((string) ($data['reason'] ?? ''));
+        if ($problems !== [] && $reason !== '') {
+            $problems[] = $reason;
+        }
+
+        return ['ok' => $problems === [], 'problems' => $problems];
+    }
+
+    /**
      * Look at one finished image and say whether any part of a mannequin,
      * dress form, hanger or stand is still visible in it — checked against
      * the delivered result itself, not trusted from whatever the
