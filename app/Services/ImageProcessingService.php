@@ -1317,6 +1317,23 @@ class ImageProcessingService
                 return false;
             };
 
+            // The brightest light crossed in the cell or beside it: what a pixel
+            // in this cell is measured against.
+            $peakAround = static function (int $px, int $py) use ($peak, $mask, $pw, $ph): float {
+                $best = 0.0;
+                for ($dy = -1; $dy <= 1; $dy++) {
+                    for ($dx = -1; $dx <= 1; $dx++) {
+                        $x = $px + $dx;
+                        $y = $py + $dy;
+                        if ($x >= 0 && $y >= 0 && $x < $pw && $y < $ph && $mask[$y * $pw + $x] === "\1") {
+                            $best = max($best, (float) $peak[$y * $pw + $x]);
+                        }
+                    }
+                }
+
+                return $best;
+            };
+
             imagealphablending($img, false);
             imagesavealpha($img, true);
             $fill = $transparent
@@ -1330,8 +1347,24 @@ class ImageProcessingService
                     $px  = min($pw - 1, (int) ($x * $scale));
                     $key = $py * $pw + $px;
                     $cellCache[$key] ??= $reached($px, $py);
+                    if ($cellCache[$key] && !isset($peak[$key]) ) {
+                        $peak[$key] = $peakAround($px, $py);
+                    }
 
-                    if ($cellCache[$key] && $isBackground(imagecolorat($img, $x, $y))) {
+                    if (!$cellCache[$key]) {
+                        continue;
+                    }
+
+                    $c = imagecolorat($img, $x, $y);
+
+                    /*
+                     * The same rule as the flood, applied to the pixel itself:
+                     * no darker than the light that was crossed to reach this
+                     * cell. Without it a pale garment's edge, which sits inside
+                     * a reached cell, was painted white in four-pixel steps —
+                     * visible as a staircase down a pale pink collar.
+                     */
+                    if ($isBackground($c) && $luma($c) >= ($peak[$key] ?? 0) - 4) {
                         imagesetpixel($img, $x, $y, $fill);
                     }
                 }

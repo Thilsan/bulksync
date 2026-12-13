@@ -172,6 +172,23 @@ class PhotoUploadEditTest extends TestCase
             ->assertDontSee(route('photo-editor.configure', $run), false);
     }
 
+    public function test_a_completed_shoot_offers_re_edit_but_a_shopify_ready_one_does_not(): void
+    {
+        $editor = $this->editor();
+        $done = $this->upload();
+        $this->editRun($done, $editor, ['status' => 'completed', 'total_files' => 3, 'edited_files' => 3, 'pushed_files' => 0]);
+        $done->update(['prefix' => 'photoshoots/done']);
+        $live = $this->upload();
+        $this->editRun($live, $editor, ['status' => 'completed', 'total_files' => 3, 'edited_files' => 3, 'pushed_files' => 3]);
+
+        $this->actingAs($editor)->get(route('photo-uploads.show', $done))
+            ->assertOk()->assertSee('Completed')->assertSee('Re-edit')
+            ->assertSee(route('photo-editor.index', ['photo_upload' => $done->id]), false);
+
+        $this->actingAs($editor)->get(route('photo-uploads.show', $live))
+            ->assertOk()->assertSee('Shopify Ready')->assertDontSee('Re-edit');
+    }
+
     public function test_the_list_shows_shopify_ready_once_pushed(): void
     {
         $upload = $this->upload();

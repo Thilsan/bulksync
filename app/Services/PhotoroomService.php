@@ -425,6 +425,11 @@ class PhotoroomService
                     'note'  => 'Measured: 16.6% and 16.7% left and right, well looser than anything else in the catalogue. Taken at face value from one sample; if bras are not meant to sit this small, this is the entry to correct.',
                     'edits' => ['width' => 2000, 'height' => 2000, 'padding' => 0.17],
                 ],
+                'shapewear' => [
+                    'label' => 'Shapewear',
+                    'note'  => 'Measured off 6207mbfrontview6.1 on a 2000 square: 8.90% top and 9.75% bottom, the garment filling 81.35% of the height and 62.6% of the width, centred to within 0.4% vertically. Rounded to 9%. One sample, a pair of high-waist shorts: shapewear is taller than it is wide, so the height is what holds it, but a short wide cincher has not been sampled.',
+                    'edits' => ['width' => 2000, 'height' => 2000, 'padding' => 0.09],
+                ],
                 'bags' => [
                     'label' => 'Bags',
                     'note'  => 'Base 20% up from the bottom, measured across three bags that agreed on it — 19.8%, 19.9% and 18.6%. 18% on the other three sides, which is scale rather than measurement: those same bags filled 49%, 70% and 53% of the height and agreed on nothing, so this one is a judgement and the entry to change if bags read too small or too large.',
@@ -1959,6 +1964,7 @@ class PhotoroomService
         'women/skirts'    => 'the skirt',
         'women/swim-wear' => 'the swimsuit',
         'women/bras'      => 'the bra',
+        'women/shapewear' => 'the shapewear garment',
         'women/bags'      => 'the bag',
         'women/belts'     => 'the belt',
         'women/sunglasses' => 'the sunglasses',

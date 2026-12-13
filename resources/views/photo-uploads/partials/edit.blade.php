@@ -91,5 +91,16 @@
         @else
             <span class="text-xs text-gray-400">by {{ $run->user?->name }}</span>
         @endif
+
+        {{-- Everything is edited but nothing is on Shopify yet: offer another
+             run. It starts a fresh session for the same shoot/folder, which
+             then becomes the one the status follows. --}}
+        @if ($status === PhotoUpload::EDIT_COMPLETED && $canStart)
+            <a href="{{ $editUrl }}"
+               class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-brand-300 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50"
+               title="Start a new batch for this {{ $folder ? 'folder' : 'shoot' }}. Edits not yet on Shopify are replaced by the new run.">
+                Re-edit
+            </a>
+        @endif
     @endif
 </div>

@@ -215,6 +215,18 @@ class PhotoEditorFramingTest extends TestCase
             'women/skirts'    => ['0.1',  'center'],
             'women/swim-wear' => ['0.1',  'center'],
             'women/bras'      => ['0.17', 'center'],
+
+            /*
+             * 8.90% top and 9.75% bottom off 6207mbfrontview6.1 on a 2000
+             * square, the shorts filling 81.35% of the height and 62.6% of
+             * the width, within half a percent of centre. Rounded to 9%: a
+             * little tighter than the 10% house rule, as gowns are, because
+             * a tall garment fills more of the frame.
+             *
+             * One sample, and a pair of high-waist shorts. A short, wide
+             * cincher has not been sampled.
+             */
+            'women/shapewear' => ['0.09', 'center'],
             'women/bags'      => ['0.18', 'bottom'],
             'women/belts'     => ['0.11', 'center'],
 

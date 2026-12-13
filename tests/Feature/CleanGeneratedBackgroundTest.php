@@ -80,6 +80,58 @@ class CleanGeneratedBackgroundTest extends TestCase
         }
     }
 
+    /**
+     * The fade from the white studio into a pale garment is garment, not
+     * background. The flood runs on a 500 px copy, and the pixels around each
+     * of its cells used to be painted white wholesale, so on a real photograph
+     * a pale pink collar came out with a staircase down its edge. Only an image
+     * larger than the copy shows it, hence the size.
+     */
+    public function test_a_pale_garments_soft_edge_is_not_cut_into_steps(): void
+    {
+        $w = 1400;
+        $h = 1800;
+        $im = imagecreatetruecolor($w, $h);
+        imagefill($im, 0, 0, imagecolorallocate($im, 252, 252, 252));
+
+        // A pale pink body with a 24 px fade, its edge running at a slant.
+        for ($y = 300; $y < 1500; $y++) {
+            $edge = 450 + (int) (($y - 300) * 0.25);
+            for ($x = $edge - 24; $x < 1000; $x++) {
+                $t = min(1, ($x - ($edge - 24)) / 24);
+                imagesetpixel($im, $x, $y, imagecolorallocate(
+                    $im,
+                    (int) round(252 + (242 - 252) * $t),
+                    (int) round(252 + (226 - 252) * $t),
+                    (int) round(252 + (228 - 252) * $t),
+                ));
+            }
+        }
+
+        ob_start();
+        imagepng($im);
+        $in  = ob_get_clean();
+        $out = app(ImageProcessingService::class)->cleanGeneratedBackground($in);
+
+        $a = imagecreatefromstring($in);
+        $b = imagecreatefromstring($out);
+        $repainted = $total = 0;
+
+        // Every pixel in the 24 px fade, away from the top and bottom corners.
+        for ($y = 400; $y < 1400; $y += 2) {
+            $edge = 450 + (int) (($y - 300) * 0.25);
+            for ($x = $edge - 24; $x < $edge; $x++) {
+                $total++;
+                $repainted += imagecolorat($a, $x, $y) !== imagecolorat($b, $x, $y) ? 1 : 0;
+            }
+        }
+
+        // Only the outer part of the fade, the part within a few levels of the
+        // white itself, may be taken. The old code repainted about 40% of it,
+        // wholesale, a cell at a time; this leaves about 21%.
+        $this->assertLessThan(0.30, $repainted / $total);
+    }
+
     public function test_the_background_still_becomes_pure_white(): void
     {
         $in  = $this->photo([60, 80, 140], 246);
