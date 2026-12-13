@@ -1232,22 +1232,42 @@ class ImageProcessingService
                 return $imageContent;
             }
 
+            /*
+             * Background never gets darker than the background already
+             * crossed to reach it.
+             *
+             * "Light and grey" alone is not a background: an ivory robe, a pale
+             * pink slip or a white satin sleeve is light and grey too, and a
+             * flood that only asked for that walked straight in and painted
+             * them white — a pale garment came back 98-100% bleached, with
+             * even a soft edge to cross. But a garment is always a little
+             * darker than the white right beside it, while OpenAI's own
+             * vignette only ever gets *brighter* moving in from the corners.
+             * So each cell remembers the brightest light it has seen on its
+             * way in, and the flood will not step down from that by more than
+             * a few levels.
+             */
+            $isBackground = $isLight;
+            $peak         = new \SplFixedArray($pw * $ph);
+
             // Flood from every light border pixel.
             $mask  = str_repeat("\0", $pw * $ph);
             $queue = new \SplQueue();
 
-            $seed = function (int $x, int $y) use ($proxy, $isLight, $pw, &$mask, $queue) {
+            $luma = static fn (int $c) => ((($c >> 16) & 0xFF) * 3 + (($c >> 8) & 0xFF) * 6 + ($c & 0xFF)) / 10;
+
+            $seed = function (int $x, int $y) use ($proxy, $isBackground, $luma, $pw, &$mask, $queue, $peak) {
                 $i = $y * $pw + $x;
-                if ($mask[$i] === "\0" && $isLight(imagecolorat($proxy, $x, $y))) {
+                $c = imagecolorat($proxy, $x, $y);
+                if ($mask[$i] === "\0" && $isBackground($c)) {
                     $mask[$i] = "\1";
+                    $peak[$i] = $luma($c);
                     $queue->enqueue($i);
                 }
             };
 
             for ($x = 0; $x < $pw; $x++) { $seed($x, 0); $seed($x, $ph - 1); }
             for ($y = 0; $y < $ph; $y++) { $seed(0, $y); $seed($pw - 1, $y); }
-
-            $luma = static fn (int $c) => ((($c >> 16) & 0xFF) * 3 + (($c >> 8) & 0xFF) * 6 + ($c & 0xFF)) / 10;
 
             while (!$queue->isEmpty()) {
                 $i  = $queue->dequeue();
@@ -1269,8 +1289,10 @@ class ImageProcessingService
                     }
 
                     $c = imagecolorat($proxy, $nx, $ny);
-                    if ($isLight($c) && abs($luma($c) - $here) <= 6) {
+                    $lc = $luma($c);
+                    if ($isBackground($c) && abs($lc - $here) <= 3 && $lc >= $peak[$i] - 4) {
                         $mask[$j] = "\1";
+                        $peak[$j] = max($peak[$i], $lc);
                         $queue->enqueue($j);
                     }
                 }
@@ -1309,7 +1331,7 @@ class ImageProcessingService
                     $key = $py * $pw + $px;
                     $cellCache[$key] ??= $reached($px, $py);
 
-                    if ($cellCache[$key] && $isLight(imagecolorat($img, $x, $y))) {
+                    if ($cellCache[$key] && $isBackground(imagecolorat($img, $x, $y))) {
                         imagesetpixel($img, $x, $y, $fill);
                     }
                 }
