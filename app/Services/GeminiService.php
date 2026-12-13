@@ -596,7 +596,8 @@ The edit must NOT have changed the product itself. Compare the two and report on
 
 - \"invented_parts\": true if the second image shows a part the product in the first image does not have — for example straps, sleeves, a collar, a bodice or extra panels made out of a mannequin's shoulders or torso, extra trims, or a closure, pocket or logo that is not in the original.
 - \"missing_or_changed\": true if the product has lost or changed something it has in the first image — lace, trims, seams, print, logo, label, hardware, text — or its shape, length or proportions are clearly different.
-- \"colour_changed\": true if the product's colour is clearly different (lighter, paler, a different shade or tint) from the first image.
+  Also count it as missing_or_changed if a label, brand name or any lettering on the product reads differently in the second image (different letters, a different brand, new words), or if lace or a pattern has been redrawn into a visibly different design.
+- \"colour_changed\": true if the product's colour is clearly different (lighter, paler, a different shade or tint) from the first image. Be strict here: a garment that looks noticeably lighter, paler, brighter or flatter than in the first image (for example mid-grey satin turned pale silver) is a colour change.
 - \"stand_visible\": true if any part of a mannequin, dress form, hanger, stand, neck, shoulder piece, torso, arm or leg that is not the product is still visible in the second image. Judge this only if the edit was meant to remove the stand; otherwise answer false.
 - \"cropped\": true if part of the product is cut off by the edge of the second image.
 

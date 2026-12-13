@@ -1383,6 +1383,274 @@ class ImageProcessingService
     }
 
     /**
+     * Brings an AI-redrawn garment back to the colour and brightness of the
+     * photograph it was made from.
+     *
+     * OpenAI relights what it draws towards a bright catalogue look: a mid-grey
+     * satin robe came back about a third lighter and paler, and no wording of
+     * the prompt held it. So the colour is put right here, in code.
+     *
+     * The garment's pixels are found in both pictures — in the original by
+     * cutting the studio background away, in the result as everything that is
+     * not its white or transparent background — and a tone curve per colour
+     * channel is built from three points (shadow, middle, highlight) of how the
+     * original's garment sat against the result's. White stays white, so the
+     * background is untouched, and the curve is anchored at the ends so
+     * highlights are not clipped.
+     *
+     * Deliberately timid. It only looks at pixels darker than a light cut-off
+     * in both pictures, so mannequin whites and highlights cannot pull it, and
+     * it does nothing when the original has no clean light studio background,
+     * when too little of either picture is garment, or when the two already
+     * agree. A wrong correction is worse than none.
+     */
+    public function matchGarmentTone(string $original, string $edited): string
+    {
+        try {
+            $cut = 215;      // luma above this is background, mannequin white or highlight: ignored
+            $min = 0.03;     // share of the picture the garment must cover, in each
+
+            $orig = @imagecreatefromstring($original);
+            $edit = @imagecreatefromstring($edited);
+
+            if (!$orig || !$edit) {
+                return $edited;
+            }
+
+            imagepalettetotruecolor($edit);
+
+            $proxy = function ($im) {
+                $w = imagesx($im);
+                $h = imagesy($im);
+                $s = min(1.0, 400 / max($w, $h));
+                $p = imagecreatetruecolor(max(1, (int) round($w * $s)), max(1, (int) round($h * $s)));
+                imagealphablending($p, false);
+                imagecopyresampled($p, $im, 0, 0, 0, 0, imagesx($p), imagesy($p), $w, $h);
+
+                return $p;
+            };
+
+            $po = $proxy($orig);
+            $pe = $proxy($edit);
+            $mask = $this->studioGarmentMask($po);
+
+            if ($mask === null) {
+                return $edited;     // not a light studio shot, or no garment found
+            }
+
+            $gather = function ($p, ?array $mask) use ($cut): array {
+                $w      = imagesx($p);
+                $h      = imagesy($p);
+                $chan   = [[], [], []];
+                $inMask = 0;
+
+                for ($y = 0; $y < $h; $y++) {
+                    for ($x = 0; $x < $w; $x++) {
+                        if ($mask !== null && !$mask[$y * $w + $x]) {
+                            continue;
+                        }
+                        $c = imagecolorat($p, $x, $y);
+                        if ((($c >> 24) & 0x7F) > 40) {
+                            continue;       // transparent: not garment
+                        }
+                        $r = ($c >> 16) & 255; $g = ($c >> 8) & 255; $b = $c & 255;
+                        if ($r > 250 && $g > 250 && $b > 250) {
+                            continue;       // the white background itself
+                        }
+                        $inMask++;
+                        if (0.299 * $r + 0.587 * $g + 0.114 * $b < $cut) {
+                            $chan[0][] = $r; $chan[1][] = $g; $chan[2][] = $b;
+                        }
+                    }
+                }
+
+                return ['px' => $w * $h, 'inMask' => $inMask, 'used' => count($chan[0]), 'chan' => $chan];
+            };
+
+            $o = $gather($po, $mask);
+            $e = $gather($pe, null);
+
+            foreach ([$o, $e] as $st) {
+                if ($st['used'] < $min * $st['px'] || $st['used'] < 0.4 * $st['inMask']) {
+                    return $edited;
+                }
+            }
+
+            $q = static function (array $v, float $f): int {
+                sort($v);
+
+                return $v[(int) min(count($v) - 1, max(0, round($f * (count($v) - 1))))];
+            };
+
+            $luts = [];
+            $moved = 0;
+
+            for ($k = 0; $k < 3; $k++) {
+                $xs = [0];
+                $ys = [0];
+
+                foreach ([0.10, 0.50, 0.90] as $f) {
+                    $ex = $q($e['chan'][$k], $f);
+                    $ox = $q($o['chan'][$k], $f);
+                    // Never more than a firm nudge: a wild gap means the two
+                    // are not the same garment region, not a colour error.
+                    $ox = max($ex - 70, min($ex + 70, $ox));
+                    if ($ex > end($xs) && $ox >= end($ys)) {
+                        $xs[] = $ex;
+                        $ys[] = $ox;
+                    }
+                }
+
+                $xs[] = 255;
+                $ys[] = 255;
+                $moved = max($moved, abs($q($o['chan'][$k], 0.5) - $q($e['chan'][$k], 0.5)));
+
+                $lut = [];
+                for ($v = 0; $v < 256; $v++) {
+                    for ($i = 1; $i < count($xs); $i++) {
+                        if ($v <= $xs[$i]) {
+                            $span = max(1, $xs[$i] - $xs[$i - 1]);
+                            $lut[$v] = (int) round($ys[$i - 1] + ($ys[$i] - $ys[$i - 1]) * ($v - $xs[$i - 1]) / $span);
+                            break;
+                        }
+                    }
+                    $lut[$v] = max(0, min(255, $lut[$v] ?? $v));
+                }
+                $luts[$k] = $lut;
+            }
+
+            if ($moved < 6) {
+                return $edited;     // already agree
+            }
+
+            $w = imagesx($edit);
+            $h = imagesy($edit);
+            imagealphablending($edit, false);
+            imagesavealpha($edit, true);
+
+            for ($y = 0; $y < $h; $y++) {
+                for ($x = 0; $x < $w; $x++) {
+                    $c = imagecolorat($edit, $x, $y);
+                    $r = ($c >> 16) & 255; $g = ($c >> 8) & 255; $b = $c & 255;
+                    $lo = min($r, $g, $b);
+                    if ($lo >= 254) {
+                        continue;                       // background white
+                    }
+                    // Fade in over the first few levels off white so the edge has no halo.
+                    $f  = min(1.0, (255 - $lo) / 12);
+                    $nr = (int) round($r + ($luts[0][$r] - $r) * $f);
+                    $ng = (int) round($g + ($luts[1][$g] - $g) * $f);
+                    $nb = (int) round($b + ($luts[2][$b] - $b) * $f);
+                    imagesetpixel($edit, $x, $y, ($c & 0x7F000000) | ($nr << 16) | ($ng << 8) | $nb);
+                }
+            }
+
+            ob_start();
+            imagepng($edit, null, 6);
+
+            return (string) ob_get_clean();
+        } catch (\Throwable $e) {
+            return $edited;
+        }
+    }
+
+    /**
+     * Where the garment is in a studio photograph, on a small proxy: a grid
+     * (row-major booleans) or null when there is no clear answer.
+     *
+     * The backdrop is the light colour round the edge; the garment is the
+     * biggest connected patch clearly darker than it (the turntable wheels and
+     * floor shadows are small and separate). Each row is then filled from the
+     * patch's left to its right edge, so lace and highlights inside the garment
+     * count as garment too.
+     *
+     * @return list<bool>|null
+     */
+    private function studioGarmentMask($p): ?array
+    {
+        $w = imagesx($p);
+        $h = imagesy($p);
+
+        $luma = [];
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                $c = imagecolorat($p, $x, $y);
+                $luma[$y * $w + $x] = 0.299 * (($c >> 16) & 255) + 0.587 * (($c >> 8) & 255) + 0.114 * ($c & 255);
+            }
+        }
+
+        $ring = [];
+        $edge = max(2, (int) round(min($w, $h) * 0.03));
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = 0; $x < $w; $x++) {
+                if ($x < $edge || $y < $edge || $x >= $w - $edge || $y >= $h - $edge) {
+                    $ring[] = $luma[$y * $w + $x];
+                }
+            }
+        }
+        sort($ring);
+        $bg = $ring[(int) (count($ring) / 2)];
+
+        if ($bg < 170) {
+            return null;        // a dark or coloured backdrop: not for this
+        }
+
+        $dark = [];
+        foreach ($luma as $i => $l) {
+            $dark[$i] = $l < $bg - 35;
+        }
+
+        // Biggest 4-connected patch of darker pixels.
+        $seen = [];
+        $best = [];
+        for ($i = 0, $n = $w * $h; $i < $n; $i++) {
+            if (!$dark[$i] || isset($seen[$i])) {
+                continue;
+            }
+            $stack = [$i];
+            $seen[$i] = true;
+            $cells = [];
+            while ($stack) {
+                $j = array_pop($stack);
+                $cells[] = $j;
+                $x = $j % $w;
+                foreach ([$x > 0 ? $j - 1 : -1, $x < $w - 1 ? $j + 1 : -1, $j - $w, $j + $w] as $k) {
+                    if ($k >= 0 && $k < $n && $dark[$k] && !isset($seen[$k])) {
+                        $seen[$k] = true;
+                        $stack[] = $k;
+                    }
+                }
+            }
+            if (count($cells) > count($best)) {
+                $best = $cells;
+            }
+        }
+
+        if (count($best) < 0.03 * $w * $h) {
+            return null;
+        }
+
+        $lo = array_fill(0, $h, PHP_INT_MAX);
+        $hi = array_fill(0, $h, -1);
+        foreach ($best as $j) {
+            $y = intdiv($j, $w);
+            $x = $j % $w;
+            $lo[$y] = min($lo[$y], $x);
+            $hi[$y] = max($hi[$y], $x);
+        }
+
+        $mask = array_fill(0, $w * $h, false);
+        for ($y = 0; $y < $h; $y++) {
+            for ($x = $lo[$y]; $x <= $hi[$y]; $x++) {
+                $mask[$y * $w + $x] = true;
+            }
+        }
+
+        return $mask;
+    }
+
+
+    /**
      * Place an image on an exact canvas, scaled to fit inside the padding and
      * centred. The fallback for a result frameToStandard() could not frame, so
      * the photo still leaves at the size the run asked for.

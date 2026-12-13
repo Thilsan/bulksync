@@ -1272,6 +1272,12 @@ class EditPhotoItemJob implements ShouldQueue
              */
             if (!empty($itemEdits['remove_background']) && in_array($bgMode, ['white', 'transparent'], true)) {
                 $edited = $imageService->cleanGeneratedBackground($edited, $bgMode === 'transparent');
+
+                // OpenAI relights the garment brighter and paler than it was
+                // photographed; put its colour back to the photograph's.
+                if (config('services.openai.match_colour', true)) {
+                    $edited = $imageService->matchGarmentTone($input, $edited);
+                }
             }
 
             if (!$verify) {

@@ -559,4 +559,14 @@ class PhotoEditorOpenAiEngineTest extends TestCase
         $this->assertStringContainsString('Remove everything that is not the garment', $prompt);
         $this->assertStringNotContainsString('add or remove any part of it', $prompt);
     }
+
+    public function test_the_prompt_forbids_rewriting_labels_and_lettering(): void
+    {
+        foreach ([['remove_background' => true], ['ghost_mannequin' => true], ['ghost_mannequin' => true, 'back_view' => true]] as $edits) {
+            $prompt = app(OpenAiImageService::class)->buildPrompt($edits);
+
+            $this->assertStringContainsString('letter for letter', $prompt);
+            $this->assertStringContainsString('Never write, change or invent', $prompt);
+        }
+    }
 }

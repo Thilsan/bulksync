@@ -115,6 +115,9 @@ return [
         // clear problem, the edit is run again with the problem named.
         'verify'         => filter_var(env('OPENAI_VERIFY', true), FILTER_VALIDATE_BOOLEAN),
         'verify_retries' => (int) (env('OPENAI_VERIFY_RETRIES') ?: 2),
+        // After the edit, the garment's colour and brightness are matched back
+        // to the original photograph (OpenAI brightens and pales what it draws).
+        'match_colour'   => filter_var(env('OPENAI_MATCH_COLOUR', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'photoroom' => [

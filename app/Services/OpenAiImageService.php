@@ -212,6 +212,26 @@ class OpenAiImageService
         }
 
         /*
+         * Left alone, the model relights the garment to a "catalogue" look: a
+         * mid-grey satin robe came back about a third brighter and paler. The
+         * colour has to be held to the photo, not to what looks like a
+         * studio shot.
+         */
+        $lines[] = 'Keep the garment\'s colour, brightness and contrast exactly as in the photo. Do not lighten, '
+            . 'brighten, bleach, desaturate or "clean up" the fabric colour; shadows, folds and the sheen of '
+            . 'satin or silk keep the same tones as photographed. Only the background becomes clean.';
+
+        /*
+         * A sewn-in brand label is tiny, and the model fills it with plausible
+         * letters of its own — a robe by one house came back reading another's
+         * name. Say so, and give it a way out that is not inventing text.
+         */
+        $lines[] = 'Any sewn-in or printed label, brand name or other lettering on the product must stay exactly as '
+            . 'in the photo, letter for letter, in the same place and size. Never write, change or invent '
+            . 'lettering. If a label is too small to read, keep it as a small unreadable label of the same '
+            . 'colour and shape rather than writing new letters.';
+
+        /*
          * Set by the job on a second attempt: what was wrong with the first,
          * in the checker's words. A bare retry of the same instruction tends to
          * make the same mistake; being told what it was does not.
