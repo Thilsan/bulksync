@@ -56,13 +56,14 @@ class ProductRequestController extends Controller implements HasMiddleware
     public const QUEUES = [
         'photoshoot' => [
             'title'          => 'Photoshoot',
-            'description'    => 'Requests waiting on images, scheduled shoots and completed shoots.',
+            'description'    => 'Requests waiting on images, and scheduled, running and completed shoots.',
             'owner_field'    => 'photographer_id',
             'owner_fields'   => ['photographer_id'],
             'owner_label'    => 'Photoshoot Coordinator',
             'stages'         => [
                 ProductRequest::WAITING_IMAGES,
                 ProductRequest::PHOTOSHOOT_SCHEDULED,
+                ProductRequest::PHOTOSHOOT_IN_PROGRESS,
                 ProductRequest::PHOTOSHOOT_COMPLETED,
             ],
         ],
@@ -122,7 +123,7 @@ class ProductRequestController extends Controller implements HasMiddleware
             'waiting_mapping_skus' => (int) $base()->where('status', ProductRequest::WAITING_MAPPING)->sum('total_skus')
                                     - (int) $base()->where('status', ProductRequest::WAITING_MAPPING)->sum('mapped_skus'),
             'in_progress'       => $base()->inProgress()->count(),
-            'waiting_photoshoot'=> $base()->whereIn('status', [ProductRequest::WAITING_IMAGES, ProductRequest::PHOTOSHOOT_SCHEDULED])->count(),
+            'waiting_photoshoot'=> $base()->whereIn('status', [ProductRequest::WAITING_IMAGES, ProductRequest::PHOTOSHOOT_SCHEDULED, ProductRequest::PHOTOSHOOT_IN_PROGRESS])->count(),
             'qa_review'         => $base()->where('status', ProductRequest::QA_REVIEW)->count(),
             'on_hold'           => $base()->onHold()->count(),
             // Publishing closes a request, so live and done are the same number.
@@ -306,7 +307,7 @@ class ProductRequestController extends Controller implements HasMiddleware
                                   dueDate: $data['due_date'] ?? null,
                               ),
                 'priority' => $this->bulkPriority($productRequest, $data['priority'], $user),
-                'status'   => $this->workflow->transition($productRequest, $data['to_status'], $user, $data['remarks'] ?? null),
+                'status'   => $this->setStatus($productRequest, $data['to_status'], $user, $data['remarks'] ?? null),
                 default    => false,
             };
 
@@ -316,7 +317,7 @@ class ProductRequestController extends Controller implements HasMiddleware
         $message = "{$done} " . str('request')->plural($done) . ' updated.';
 
         if ($skipped > 0) {
-            $message .= " {$skipped} skipped — the change did not apply at their current stage.";
+            $message .= " {$skipped} skipped — already at that status.";
         }
 
         return back()->with($done > 0 ? 'success' : 'warning', $message);
@@ -1583,12 +1584,9 @@ class ProductRequestController extends Controller implements HasMiddleware
             ? $productRequest->publishGaps()
             : [];
 
-        $moved = $this->workflow->transition(
-            $productRequest,
-            $data['to_status'],
-            $user,
-            trim(($data['remarks'] ?? '') . ($skipped ? ' Skipped: ' . implode('; ', $skipped) . '.' : '')) ?: null,
-        );
+        $remarks = trim(($data['remarks'] ?? '') . ($skipped ? ' Skipped: ' . implode('; ', $skipped) . '.' : '')) ?: null;
+
+        $moved = $this->setStatus($productRequest, $data['to_status'], $user, $remarks);
 
         if (!$moved) {
             // Named blocks first: "not allowed from SKU Verified" tells somebody
@@ -1610,6 +1608,86 @@ class ProductRequestController extends Controller implements HasMiddleware
         }
 
         return back()->with($skipped ? 'warning' : 'success', $message);
+    }
+
+    /**
+     * Move a request to a status, by the usual rules or, outside them, by hand.
+     *
+     * Anyone on the request can set any status (an integration issue, a shoot
+     * running over, a published request reopened), because real work does not
+     * always follow the usual path. A move the rules would not make is logged
+     * as set manually, so the trail shows it was a person's call.
+     */
+    private function setStatus(ProductRequest $productRequest, string $to, User $user, ?string $remarks): bool
+    {
+        $manual = !$productRequest->canTransitionTo($to)
+            && array_key_exists($to, $productRequest->manualStatusOptions());
+
+        $moved = $this->workflow->transition(
+            $productRequest,
+            $to,
+            $user,
+            trim(($manual ? 'Status set manually. ' : '') . ($remarks ?? '')) ?: null,
+            force: $manual,
+        );
+
+        if ($moved) {
+            $this->matchShootToStage($productRequest, $user);
+        }
+
+        return $moved;
+    }
+
+    /**
+     * Keep the Photoshoot Schedule in step with a stage someone set by hand.
+     *
+     * The schedule shows the shoot's own status. If a request is moved to
+     * Photoshoot In Progress here while the shoot still reads Scheduled, the
+     * two disagree, and the next automatic check would move the request to
+     * match the shoot. Only requests that need a shoot are touched.
+     */
+    private function matchShootToStage(ProductRequest $productRequest, User $user): void
+    {
+        if ($productRequest->photoshoot_decision !== 'yes') {
+            return;
+        }
+
+        $shoot = match ($productRequest->status) {
+            ProductRequest::PHOTOSHOOT_SCHEDULED   => ProductRequest::SHOOT_SCHEDULED,
+            ProductRequest::PHOTOSHOOT_IN_PROGRESS => ProductRequest::SHOOT_IN_PROGRESS,
+            ProductRequest::PHOTOSHOOT_COMPLETED,
+            ProductRequest::IMAGE_EDITING          => ProductRequest::SHOOT_COMPLETED,
+            default                                => null,
+        };
+
+        if ($shoot === null || $productRequest->photoshoot_status === $shoot) {
+            return;
+        }
+
+        // The schedule will not call a shoot booked or running without a date.
+        // With none given, a shoot already marked done goes back to Pending (a
+        // reshoot to book) so it does not push the request forward again;
+        // otherwise the shoot is left as it is.
+        if ($shoot !== ProductRequest::SHOOT_COMPLETED && !$productRequest->photoshoot_scheduled_at) {
+            if (!in_array($productRequest->photoshoot_status, [ProductRequest::SHOOT_COMPLETED, ProductRequest::SHOOT_CANCELLED], true)) {
+                return;
+            }
+
+            $shoot = ProductRequest::SHOOT_PENDING;
+        }
+
+        $was = $productRequest->photoshoot_status;
+
+        $productRequest->update(['photoshoot_status' => $shoot]);
+
+        $this->workflow->log(
+            request:     $productRequest,
+            action:      'photoshoot',
+            description: 'Photoshoot ' . strtolower(ProductRequest::SHOOT_STATUSES[$shoot]),
+            actor:       $user,
+            remarks:     'Matched to the status set on the request'
+                . ($was ? ' (was ' . strtolower(ProductRequest::SHOOT_STATUSES[$was] ?? $was) . ').' : '.'),
+        );
     }
 
     /**
@@ -1832,6 +1910,10 @@ class ProductRequestController extends Controller implements HasMiddleware
             return back()->with('warning', 'This request is closed.');
         }
 
+        if (!$productRequest->imagesCheckedSinceShoot()) {
+            return back()->with('warning', 'The last shoot is finished. Check the images again first, so only the products still without a picture are sent.');
+        }
+
         $skus = $productRequest->skusNeedingShoot()->orderBy('id')->pluck('sku');
 
         if ($skus->isEmpty()) {
@@ -1848,7 +1930,10 @@ class ProductRequestController extends Controller implements HasMiddleware
             ]);
         }
 
-        $productRequest->skusNeedingShoot()->update(['photoshoot_requested_at' => now()]);
+        // By SKU rather than skusNeedingShoot(): resetting the shoot to Pending
+        // above changes what that would match, and the balance from the last
+        // shoot has to be stamped for this one.
+        $productRequest->skus()->whereIn('sku', $skus)->update(['photoshoot_requested_at' => now()]);
 
         $this->workflow->decidePhotoshoot($productRequest->refresh(), true, $user);
 

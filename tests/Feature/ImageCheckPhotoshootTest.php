@@ -79,7 +79,8 @@ class ImageCheckPhotoshootTest extends TestCase
         $this->assertSame('done', $this->request->fresh()->images_check_status);
         $this->assertTrue($this->request->skus()->where('sku', 'A-1')->first()->has_images);
         $this->assertFalse($this->request->skus()->where('sku', 'A-2')->first()->has_images);
-        $this->assertSame(['live' => 3, 'with' => 1, 'without' => 2, 'requested' => 0], $this->request->imageCheckSummary());
+        $this->assertSame(['live' => 3, 'with' => 1, 'without' => 2, 'requested' => 0, 'balance' => 0, 'fresh' => true],
+            $this->request->imageCheckSummary());
     }
 
     public function test_requesting_a_photoshoot_sends_the_missing_ones_and_tells_the_coordinator(): void
@@ -150,5 +151,72 @@ class ImageCheckPhotoshootTest extends TestCase
             ->assertSee('Send to photoshoot team')
             ->assertSee('A-2')
             ->assertSee('Check images again');
+    }
+
+    // ── The balance after a shoot ────────────────────────────────────────────
+
+    /** Send all three to a shoot, then mark it completed in the Photoshoot Schedule. */
+    private function shootAllThenComplete(): void
+    {
+        Notification::fake();
+        $this->request->skus()->update(['has_images' => false]);
+        $this->actingAs($this->owner)->post(route('product-requests.request-photoshoot', $this->request))->assertSessionHas('success');
+
+        $this->actingAs($this->coordinator)->put(route('product-requests.photoshoot-room.update', $this->request), [
+            'photoshoot_status'       => ProductRequest::SHOOT_COMPLETED,
+            'photoshoot_scheduled_at' => now()->format('Y-m-d H:i'),
+        ])->assertSessionHasNoErrors();
+    }
+
+    public function test_products_still_without_a_picture_after_the_shoot_are_the_balance(): void
+    {
+        $this->shootAllThenComplete();
+
+        // Only A-1 was shot and edited; the check after the shoot says so.
+        $this->travel(1)->minutes();
+        $this->request->skus()->where('sku', 'A-1')->update(['has_images' => true, 'photoshoot_requested_at' => null]);
+        $this->request->update(['images_checked_at' => now()]);
+
+        $r = $this->request->fresh();
+        $summary = $r->imageCheckSummary();
+
+        $this->assertSame(0, $summary['requested']);
+        $this->assertSame(2, $summary['balance']);
+        $this->assertTrue($summary['fresh']);
+        $this->assertSame(2, $r->skusNeedingShoot()->count());
+
+        $this->actingAs($this->owner)->get(route('product-requests.show', $r))
+            ->assertOk()
+            ->assertSee('Request photoshoot for the balance (2)')
+            ->assertSee('No photo after shoot');
+
+        // Sending the balance books a fresh shoot for just those two.
+        $this->actingAs($this->owner)->post(route('product-requests.request-photoshoot', $r))->assertSessionHas('success');
+
+        $r->refresh();
+        $this->assertSame(ProductRequest::SHOOT_PENDING, $r->photoshoot_status);
+        $this->assertNull($r->photoshoot_scheduled_at);
+        $this->assertSame(2, $r->skus()->where('photoshoot_requested_at', '>=', now()->subSecond())->count());
+        $this->assertSame(0, $r->skusNeedingShoot()->count());
+    }
+
+    public function test_the_balance_waits_for_a_check_after_the_shoot(): void
+    {
+        $this->shootAllThenComplete();
+
+        // The last check was before the shoot finished, so its "no picture"
+        // may be out of date: nothing is offered and nothing can be sent.
+        $this->request->update(['images_checked_at' => now()->subHour()]);
+        $r = $this->request->fresh();
+
+        $this->assertFalse($r->imageCheckSummary()['fresh']);
+
+        $this->actingAs($this->owner)->get(route('product-requests.show', $r))
+            ->assertOk()
+            ->assertSee('Check images again to see which products still need a photoshoot')
+            ->assertDontSee('Request photoshoot for');
+
+        $this->actingAs($this->owner)->post(route('product-requests.request-photoshoot', $r))->assertSessionHas('warning');
+        $this->assertSame(ProductRequest::SHOOT_COMPLETED, $r->fresh()->photoshoot_status);
     }
 }

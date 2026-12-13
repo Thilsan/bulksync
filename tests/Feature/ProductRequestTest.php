@@ -316,9 +316,10 @@ class ProductRequestTest extends TestCase
         $this->assertNotContains(ProductRequest::WAITING_MAPPING, $request->displayStages());
         $this->assertNotContains(ProductRequest::WAITING_MAPPING, $request->allowedTransitions());
 
-        // Submitted, SKU Verified, AI Content, the three image stages, Published.
-        // QA is retired: the person who writes the copy checks it and publishes.
-        $this->assertCount(7, $request->displayStages());
+        // Submitted, SKU Verified, AI Content, the four image stages (waiting,
+        // scheduled, in progress, completed), Published. QA is retired: the
+        // person who writes the copy checks it and publishes.
+        $this->assertCount(8, $request->displayStages());
         $this->assertContains(ProductRequest::AI_CONTENT, $request->displayStages());
         $this->assertNotContains(ProductRequest::QA_REVIEW, $request->displayStages());
     }
@@ -2167,9 +2168,14 @@ class ProductRequestTest extends TestCase
             }
         }
 
-        $this->actingAs($user)->get(route('product-requests.show', $request))
+        $html = $this->actingAs($user)->get(route('product-requests.show', $request))
             ->assertOk()
-            ->assertDontSee('In Progress');
+            ->getContent();
+
+        // "Photoshoot In Progress" is a stage name (the Change status dialog and
+        // the phase tooltip list it); only a bare "In Progress" would mean the
+        // page calls the request unfinished.
+        $this->assertDoesNotMatchRegularExpression('/(?<!Photoshoot )In Progress/', $html);
     }
 
     public function test_a_request_left_on_a_retired_stage_still_works(): void
@@ -3903,14 +3909,14 @@ class ProductRequestTest extends TestCase
         $this->assertSame('mine', $request->ownershipFor($manager));
         Notification::assertSentTo($manager, ProductRequestAssigned::class);
 
-        // Image Editing is retired, so a request still parked there belongs to
-        // whoever runs it rather than to a Photo Editor nobody appoints now.
+        // Photo Editing is set by hand only, and belongs to whoever runs the
+        // request rather than to a Photo Editor nobody appoints now.
         $request->update(['status' => ProductRequest::IMAGE_EDITING]);
         $request->refresh();
 
         $this->assertSame('E-Commerce Team', $request->currentGuide()['role']);
         $this->assertSame('assigned_to', $request->currentGuide()['field']);
-        $this->assertContains(ProductRequest::IMAGE_EDITING, ProductRequest::RETIRED_STAGES);
+        $this->assertNotContains(ProductRequest::IMAGE_EDITING, ProductRequest::RETIRED_STAGES);
 
         // The editor's own assignment is not lost — it is still shown and can be
         // cleared, which is the point of retiring a role instead of deleting it.
@@ -4061,9 +4067,11 @@ class ProductRequestTest extends TestCase
             $this->assertContains($stage, $stages);
         }
 
-        // Editing is part of the shoot, so it is not a stage of its own.
+        // Photo Editing is set by hand only, so it is not a stage of its own.
+        // The shoot has three: scheduled, in progress, completed.
         $this->assertNotContains(ProductRequest::IMAGE_EDITING, $stages);
-        $this->assertCount(7, $stages);
+        $this->assertContains(ProductRequest::PHOTOSHOOT_IN_PROGRESS, $stages);
+        $this->assertCount(8, $stages);
 
         // With a shoot the order is shoot (step 2), then descriptions (step 3).
         $this->assertGreaterThan(

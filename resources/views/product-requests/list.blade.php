@@ -96,7 +96,8 @@
                         <label class="block text-xs font-medium text-gray-600 mb-1">Move to</label>
                         <select name="to_status" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                             @foreach(\App\Models\ProductRequest::STATUS_LABELS as $value => $label)
-                                @continue($value === \App\Models\ProductRequest::CANCELLED)
+                                @continue($value === \App\Models\ProductRequest::CANCELLED
+                                          || in_array($value, \App\Models\ProductRequest::RETIRED_STAGES, true))
                                 <option value="{{ $value }}">{{ $label }}</option>
                             @endforeach
                         </select>
@@ -125,7 +126,7 @@
             </div>
 
             <p x-show="action === 'status'" x-cloak class="text-xs text-gray-400 mt-2">
-                Requests where that move isn't allowed from their current stage are skipped, and counted in the result.
+                Every selected request is set to this status, even outside the usual flow. Moves outside the flow are logged as set manually.
             </p>
         </form>
     </div>

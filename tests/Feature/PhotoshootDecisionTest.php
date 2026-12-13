@@ -235,27 +235,34 @@ class PhotoshootDecisionTest extends TestCase
 
     /**
      * A request that asked for photographs is not finished until it has them.
-     * Publishing says the products are live with their pictures, so the studio
-     * has to deliver before anybody can say that.
+     * Publishing says the products are live with their pictures, so the usual
+     * path waits for the studio. A person can still set it by hand (the shoot
+     * was done outside the schedule, say), and the trail records that they did.
      */
-    public function test_an_unfinished_shoot_stops_the_request_being_published(): void
+    public function test_an_unfinished_shoot_keeps_publishing_off_the_usual_path(): void
     {
         $request = $this->request(decision: 'yes', shootStatus: ProductRequest::SHOOT_PENDING);
 
         $this->assertTrue($request->isWaitingOnPhotoshoot());
         $this->assertNotContains(ProductRequest::PUBLISHED, $request->allowedTransitions());
+        $this->assertNotContains(ProductRequest::PUBLISHED, $request->manualTransitions());
         $this->assertFalse($request->canTransitionTo(ProductRequest::PUBLISHED));
+        $this->assertStringContainsString('Photoshoot Schedule', (string) $request->publishBlockedBecause());
 
-        // Refused, and told what would unblock it.
+        // Offered only under Set status manually.
+        $this->assertArrayHasKey(ProductRequest::PUBLISHED, $request->manualStatusOptions());
+
         $this->actingAs($this->admin)
             ->post(route('product-requests.transition', $request), [
                 'to_status' => ProductRequest::PUBLISHED,
+                'remarks'   => 'Shot outside the studio',
             ])
             ->assertRedirect()
-            ->assertSessionHasErrors('to_status');
+            ->assertSessionHasNoErrors();
 
-        $this->assertNotSame(ProductRequest::PUBLISHED, $request->refresh()->status);
-        $this->assertStringContainsString('Photoshoot Schedule', (string) $request->publishBlockedBecause());
+        $this->assertSame(ProductRequest::PUBLISHED, $request->refresh()->status);
+        $this->assertStringStartsWith('Status set manually.', (string) $request->activities()
+            ->where('action', 'status_changed')->latest('id')->value('remarks'));
     }
 
     public function test_a_finished_shoot_lets_it_be_published(): void

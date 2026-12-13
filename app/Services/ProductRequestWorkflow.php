@@ -35,13 +35,15 @@ class ProductRequestWorkflow
         ProductRequest::SKU_VERIFIED         => ['ecommerce'],
         ProductRequest::WAITING_IMAGES       => ['photographer', 'ecommerce'],
         ProductRequest::PHOTOSHOOT_SCHEDULED => ['photographer'],
+        ProductRequest::PHOTOSHOOT_IN_PROGRESS => ['photographer'],
         ProductRequest::PHOTOSHOOT_COMPLETED => ['ecommerce'],
-        ProductRequest::IMAGE_EDITING        => ['ecommerce'],          // retired stage
+        ProductRequest::IMAGE_EDITING        => ['ecommerce', 'photographer'],
         // Content is the E-Commerce owner's job now — one person per category
         // writes the copy, reviews it and publishes it.
         ProductRequest::AI_CONTENT           => ['ecommerce'],
         ProductRequest::QA_REVIEW            => ['ecommerce'],
         ProductRequest::READY_FOR_UPLOAD     => ['ecommerce'],         // retired stage
+        ProductRequest::INTEGRATION_ISSUE    => ['ecommerce'],
         // Publishing closes the request, so the brand side hears about it.
         ProductRequest::PUBLISHED            => ['brand_manager', 'ecommerce'],
         ProductRequest::COMPLETED            => ['brand_manager', 'ecommerce'],
@@ -71,6 +73,15 @@ class ProductRequestWorkflow
         $from = $request->status;
 
         $request->fill(['status' => $to]);
+
+        // Reopened by hand: it is no longer published or cancelled, so the
+        // stamps that say it was must go, or reporting counts it as closed.
+        if (in_array($from, ProductRequest::CLOSED_STATUSES, true)
+            && !in_array($to, ProductRequest::CLOSED_STATUSES, true)) {
+            $request->published_at = null;
+            $request->completed_at = null;
+            $request->cancelled_at = null;
+        }
 
         // Stamp the milestone timestamps the dashboard and reporting read.
         // Publishing is the end of the road, so it stamps completion too —
@@ -281,8 +292,9 @@ class ProductRequestWorkflow
                     ->exists()
                     ? 'the images are in' : null,
 
-            ProductRequest::PHOTOSHOOT_COMPLETED,
-            ProductRequest::IMAGE_EDITING => 'the images are done',
+            // Photo Editing is set by hand, so it waits for a person to move it
+            // on rather than finishing as soon as the shoot has.
+            ProductRequest::PHOTOSHOOT_COMPLETED => 'the images are done',
 
             default => null,
         };
@@ -771,13 +783,24 @@ class ProductRequestWorkflow
     public function syncStageWithShoot(ProductRequest $request, ?User $actor = null): bool
     {
         $target = match ($request->photoshoot_status) {
-            ProductRequest::SHOOT_SCHEDULED,
-            ProductRequest::SHOOT_IN_PROGRESS => ProductRequest::PHOTOSHOOT_SCHEDULED,
+            ProductRequest::SHOOT_SCHEDULED   => ProductRequest::PHOTOSHOOT_SCHEDULED,
+            ProductRequest::SHOOT_IN_PROGRESS => ProductRequest::PHOTOSHOOT_IN_PROGRESS,
             ProductRequest::SHOOT_COMPLETED   => ProductRequest::PHOTOSHOOT_COMPLETED,
             default                           => null,
         };
 
         if ($target === null || $request->status === $target || !$request->canTransitionTo($target)) {
+            return false;
+        }
+
+        // Forwards only. canTransitionTo() also allows one step back, and that
+        // let the shoot pull a request back off a stage someone set by hand
+        // (Photo Editing, say, once the shoot was marked completed).
+        $stages = $request->displayStages();
+        $here   = array_search($request->status, $stages, true);
+        $there  = array_search($target, $stages, true);
+
+        if ($here !== false && $there !== false && $there < $here) {
             return false;
         }
 

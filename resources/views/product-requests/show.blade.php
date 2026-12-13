@@ -130,7 +130,13 @@
             <div class="min-w-0">
                 <h2 class="font-display text-2xl leading-tight text-gray-900 truncate">{{ $request->displayName() }}</h2>
                 <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border {{ $request->hasSkusMissingFromShopify() ? $request->listStatusColor() : $request->statusColor() }}">{{ $request->hasSkusMissingFromShopify() ? 'SKU Not Mapped' : $request->statusLabel() }}</span>
+                    {{-- Clicking the badge opens Change status: the quickest way to
+                         put the request where it actually is. --}}
+                    <button type="button" @click="showTransition = true" title="Change status"
+                            class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border hover:ring-2 hover:ring-brand-200 transition {{ $request->hasSkusMissingFromShopify() ? $request->listStatusColor() : $request->statusColor() }}">
+                        {{ $request->hasSkusMissingFromShopify() ? 'SKU Not Mapped' : $request->statusLabel() }}
+                        <svg class="w-3 h-3 opacity-60" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
                     @if($request->isPartiallyPublished())
                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-50 text-amber-700 border-amber-200"
                               title="{{ $request->publishProgress()['live'] }} of {{ $request->publishProgress()['total'] }} SKUs are live on Shopify">{{ $request->partialPublishLabel() }}</span>
@@ -184,6 +190,9 @@
             </button>
             <div x-show="open" x-cloak x-transition.origin.top.right
                  class="absolute right-0 mt-1.5 w-56 bg-white rounded-xl border border-gray-200 shadow-lg py-1.5 z-30 text-sm">
+                {{-- Open to everyone, closed requests too: reopening a
+                     published request is one of the reasons to use it. --}}
+                <button type="button" @click="open = false; showTransition = true" class="w-full text-left px-3.5 py-2 text-gray-700 hover:bg-gray-50">Change status</button>
                 @unless($closed)
                     <button type="button" @click="open = false; tab = 'details'; editing = true; $nextTick(() => document.getElementById('tabs').scrollIntoView({ behavior: 'smooth' }))" class="w-full text-left px-3.5 py-2 text-gray-700 hover:bg-gray-50">Edit details</button>
                     @unless($onHold)
@@ -191,11 +200,6 @@
                     @endunless
                     @if($guide['field'])
                         <button type="button" @click="open = false; showHandover = true" class="w-full text-left px-3.5 py-2 text-gray-700 hover:bg-gray-50">Hand over</button>
-                    @endif
-                    @if($me->is_super_admin && !empty($transitions))
-                        <button type="button" @click="open = false; showTransition = true" class="w-full text-left px-3.5 py-2 text-gray-700 hover:bg-gray-50">
-                            Change stage <span class="text-xs text-gray-400">· correction</span>
-                        </button>
                     @endif
                     <div class="my-1 border-t border-gray-100"></div>
                     <button type="button" @click="open = false; showCancel = true" class="w-full text-left px-3.5 py-2 text-red-600 hover:bg-red-50">Cancel request</button>
@@ -386,8 +390,12 @@
                         => 'Moves on when the shoot is booked in the Photoshoot Schedule.',
                     $request->status === \App\Models\ProductRequest::WAITING_IMAGES
                         => 'Click "Images received" when they arrive.',
-                    $request->status === \App\Models\ProductRequest::PHOTOSHOOT_SCHEDULED
+                    in_array($request->status, [\App\Models\ProductRequest::PHOTOSHOOT_SCHEDULED, \App\Models\ProductRequest::PHOTOSHOOT_IN_PROGRESS], true)
                         => 'Moves on when the shoot is marked done in the Photoshoot Schedule.',
+                    $request->status === \App\Models\ProductRequest::IMAGE_EDITING
+                        => 'Change the status when the photos are edited.',
+                    $request->status === \App\Models\ProductRequest::INTEGRATION_ISSUE
+                        => 'Change the status once the integration problem is fixed.',
                     default
                         => ($request->publishesToShopify() ? 'Goes live when you click Publish.' : 'Goes live by itself once the products are published on Shopify.'),
                 };
@@ -421,6 +429,7 @@
                         ? ['Photoshoot', 'The products go to the studio and the shoot gets booked.']
                         : ['Images', 'The product images are collected.'],
                     \App\Models\ProductRequest::PHOTOSHOOT_SCHEDULED => ['Photoshoot', 'The products are photographed on the booked date.'],
+                    \App\Models\ProductRequest::PHOTOSHOOT_IN_PROGRESS => ['Photoshoot', 'The products are being photographed.'],
                     \App\Models\ProductRequest::PHOTOSHOOT_COMPLETED => ['Photos done', 'The finished photos are ready for the website.'],
                     \App\Models\ProductRequest::PUBLISHED            => ['Live', 'The products go live on the website.'],
                     default                     => [$request->stageLabel($upcoming), null],
@@ -1318,8 +1327,17 @@
                                         @if($live)
                                             <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium {{ $pub ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500' }}">{{ $pub ? 'Published' : 'Draft' }}</span>
                                             @if($sku->has_images === false)
-                                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium {{ $sku->photoshoot_requested_at ? 'bg-violet-50 text-violet-700' : 'bg-red-50 text-red-600' }}"
-                                                      title="{{ $sku->photoshoot_requested_at ? 'Sent for a photoshoot' : 'No picture on Shopify' }}">{{ $sku->photoshoot_requested_at ? 'Shoot requested' : 'No photo' }}</span>
+                                                @php
+                                                    // Sent to a shoot that is over and still no picture: part of the balance.
+                                                    $withStudio = $sku->photoshoot_requested_at && $request->shootIsOpen();
+                                                    [$photoLabel, $photoTitle] = match (true) {
+                                                        $withStudio                     => ['Shoot requested', 'Sent for a photoshoot'],
+                                                        (bool) $sku->photoshoot_requested_at => ['No photo after shoot', 'Was in the last shoot and still has no picture on Shopify'],
+                                                        default                         => ['No photo', 'No picture on Shopify'],
+                                                    };
+                                                @endphp
+                                                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium {{ $withStudio ? 'bg-violet-50 text-violet-700' : 'bg-red-50 text-red-600' }}"
+                                                      title="{{ $photoTitle }}">{{ $photoLabel }}</span>
                                             @endif
                                         @else
                                             <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-700">Not on Shopify</span>
@@ -1660,7 +1678,7 @@
                     @php
                         $img = $request->imageCheckSummary();
                         $imgRunning = $request->images_check_status === 'running';
-                        $toShoot = $img['without'] - $img['requested'];
+                        $toShoot = $img['fresh'] ? $img['without'] - $img['requested'] : 0;
                     @endphp
                     @if(!$closed && $img['live'] > 0)
                         <div class="border-t border-gray-100 pt-3 space-y-2">
@@ -1684,8 +1702,20 @@
                                 @csrf
                                 <button type="submit" @disabled($imgRunning) class="{{ $btnAlt }} w-full disabled:opacity-60">{{ $imgRunning ? 'Checking…' : ($request->images_checked_at ? 'Check images again' : 'Check images') }}</button>
                             </form>
+                            @if($img['balance'] > 0 && !$img['fresh'] && !$imgRunning)
+                                <p class="text-xs text-amber-700">
+                                    The shoot is {{ strtolower($request->shootStatusLabel()) }}. Check images again to see which products still need a photoshoot.
+                                </p>
+                            @endif
                             @if($toShoot > 0)
-                                <button type="button" @click="showShoot = true" class="{{ $btnMain }} w-full">Request photoshoot for {{ number_format($toShoot) }}</button>
+                                @if($img['balance'] > 0)
+                                    <p class="text-xs text-gray-500">
+                                        {{ number_format($img['balance']) }} {{ \Illuminate\Support\Str::plural('product', $img['balance']) }} from the last shoot still {{ $img['balance'] === 1 ? 'has' : 'have' }} no picture.
+                                    </p>
+                                @endif
+                                <button type="button" @click="showShoot = true" class="{{ $btnMain }} w-full">
+                                    Request photoshoot for {{ $img['balance'] > 0 ? 'the balance (' . number_format($toShoot) . ')' : number_format($toShoot) }}
+                                </button>
                             @endif
                             @if($img['requested'] > 0)
                                 <p class="text-xs text-violet-700">
@@ -1835,24 +1865,57 @@
     <div x-show="showTransition" x-cloak class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div class="absolute inset-0 bg-gray-900/40" @click="showTransition = false"></div>
         <div class="relative bg-white rounded-xl shadow-2xl w-full max-w-md">
-            <form method="POST" action="{{ route('product-requests.transition', $request) }}">
+            @php
+                // Usual next steps first; every other status after them, for
+                // when the request is somewhere the usual path does not cover.
+                $manualOptions = array_diff_key($request->manualStatusOptions(), array_flip($transitions));
+                $firstChoice   = in_array($request->suggestedNextStatus(), $transitions, true)
+                    ? $request->suggestedNextStatus()
+                    : ($transitions[0] ?? array_key_first($manualOptions));
+                $shootStages   = [\App\Models\ProductRequest::PHOTOSHOOT_SCHEDULED, \App\Models\ProductRequest::PHOTOSHOOT_IN_PROGRESS];
+            @endphp
+            <form method="POST" action="{{ route('product-requests.transition', $request) }}"
+                  x-data="{ to: @js($firstChoice), manual: @js(array_keys($manualOptions)), shoot: @js($shootStages) }">
                 @csrf
                 <div class="px-5 py-4 border-b border-gray-100">
-                    <h3 class="text-base font-semibold text-gray-900">Move to next stage</h3>
+                    <h3 class="text-base font-semibold text-gray-900">Change status</h3>
                     <p class="text-sm text-gray-500 mt-0.5">Now: {{ $request->statusLabel() }}</p>
                 </div>
                 <div class="px-5 py-4 space-y-4">
                     <div>
                         <label class="block text-xs font-medium text-gray-600 mb-1.5">Move to</label>
-                        <select name="to_status" required
+                        <select name="to_status" required x-model="to"
                                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                            @foreach($transitions as $status)
-                                <option value="{{ $status }}" @selected($status === $request->suggestedNextStatus())>
-                                    {{ $request->stageLabel($status) }}@if($status === $request->suggestedNextStatus()) (suggested)@endif
-                                </option>
-                            @endforeach
+                            @if(!empty($transitions))
+                                <optgroup label="Next steps">
+                                    @foreach($transitions as $status)
+                                        <option value="{{ $status }}">
+                                            {{ $request->stageLabel($status) }}@if($status === $request->suggestedNextStatus()) (suggested)@endif
+                                        </option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
+                            @if(!empty($manualOptions))
+                                <optgroup label="Set status manually">
+                                    @foreach($manualOptions as $status => $label)
+                                        <option value="{{ $status }}">{{ $label }}</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
                         </select>
+                        <p x-show="manual.includes(to)" x-cloak class="mt-1.5 text-xs text-amber-700">
+                            Outside the usual flow. It is logged as set manually; add a note so the team knows why.
+                        </p>
                     </div>
+
+                    @if($request->needsPhotoshoot())
+                        <div x-show="shoot.includes(to)" x-cloak>
+                            <label class="block text-xs font-medium text-gray-600 mb-1.5">Shoot date <span class="text-gray-400 font-normal">(updates the Photoshoot Schedule)</span></label>
+                            <input type="datetime-local" name="photoshoot_scheduled_at"
+                                   value="{{ $request->photoshoot_scheduled_at?->format('Y-m-d\TH:i') }}"
+                                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                    @endif
 
                     @if($request->hasSkuBalance())
                         <p class="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-900">

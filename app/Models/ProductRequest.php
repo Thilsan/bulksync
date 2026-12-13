@@ -16,10 +16,12 @@ class ProductRequest extends Model
     public const SKU_VERIFIED         = 'sku_verified';
     public const WAITING_IMAGES       = 'waiting_for_images';
     public const PHOTOSHOOT_SCHEDULED = 'photoshoot_scheduled';
+    public const PHOTOSHOOT_IN_PROGRESS = 'photoshoot_in_progress';
     public const PHOTOSHOOT_COMPLETED = 'photoshoot_completed';
     public const IMAGE_EDITING        = 'image_editing';
     public const AI_CONTENT           = 'ai_content_generation';
     public const QA_REVIEW            = 'qa_review';
+    public const INTEGRATION_ISSUE    = 'integration_issue';
     public const READY_FOR_UPLOAD     = 'ready_for_upload';
     public const PUBLISHED            = 'published';
     public const COMPLETED            = 'completed';
@@ -70,7 +72,6 @@ class ProductRequest extends Model
      * makes the pipeline read as stalled when it is simply not used.
      */
     public const RETIRED_STAGES = [
-        self::IMAGE_EDITING,
         self::READY_FOR_UPLOAD,
         self::COMPLETED,
         self::QA_REVIEW,
@@ -87,10 +88,15 @@ class ProductRequest extends Model
         self::AI_CONTENT,
         self::WAITING_IMAGES,
         self::PHOTOSHOOT_SCHEDULED,
+        self::PHOTOSHOOT_IN_PROGRESS,
         self::PHOTOSHOOT_COMPLETED,
         self::IMAGE_EDITING,
         self::QA_REVIEW,
         self::READY_FOR_UPLOAD,
+        // Set by hand when Shopify, Cegid or another system will not take the
+        // products. It sits just before publishing because that is where an
+        // integration problem stops a request.
+        self::INTEGRATION_ISSUE,
         self::PUBLISHED,
         self::COMPLETED,
     ];
@@ -101,10 +107,12 @@ class ProductRequest extends Model
         self::SKU_VERIFIED         => 'SKU Mapped',
         self::WAITING_IMAGES       => 'Waiting for Images',
         self::PHOTOSHOOT_SCHEDULED => 'Photoshoot Scheduled',
+        self::PHOTOSHOOT_IN_PROGRESS => 'Photoshoot In Progress',
         self::PHOTOSHOOT_COMPLETED => 'Photoshoot Completed',
-        self::IMAGE_EDITING        => 'Image Editing',
+        self::IMAGE_EDITING        => 'Photo Editing',
         self::AI_CONTENT           => 'AI Content Generation',
         self::QA_REVIEW            => 'QA Review',
+        self::INTEGRATION_ISSUE    => 'Integration Issue',
         self::READY_FOR_UPLOAD     => 'Ready for Upload',
         self::PUBLISHED            => 'Published',
         self::COMPLETED            => 'Completed',
@@ -118,10 +126,12 @@ class ProductRequest extends Model
         self::SKU_VERIFIED         => 'bg-teal-50 text-teal-700 border-teal-200',
         self::WAITING_IMAGES       => 'bg-orange-50 text-orange-700 border-orange-200',
         self::PHOTOSHOOT_SCHEDULED => 'bg-purple-50 text-purple-700 border-purple-200',
+        self::PHOTOSHOOT_IN_PROGRESS => 'bg-violet-50 text-violet-700 border-violet-200',
         self::PHOTOSHOOT_COMPLETED => 'bg-purple-50 text-purple-700 border-purple-200',
         self::IMAGE_EDITING        => 'bg-indigo-50 text-indigo-700 border-indigo-200',
         self::AI_CONTENT           => 'bg-orange-50 text-orange-700 border-orange-200',
         self::QA_REVIEW            => 'bg-sky-50 text-sky-700 border-sky-200',
+        self::INTEGRATION_ISSUE    => 'bg-red-50 text-red-700 border-red-200',
         self::READY_FOR_UPLOAD     => 'bg-blue-50 text-blue-700 border-blue-200',
         self::PUBLISHED            => 'bg-emerald-50 text-emerald-700 border-emerald-200',
         self::COMPLETED            => 'bg-gray-100 text-gray-700 border-gray-200',
@@ -168,19 +178,26 @@ class ProductRequest extends Model
             'field' => 'photographer_id',
             'what'  => 'Shoot the products on the scheduled date, then mark the photoshoot completed.',
         ],
+        self::PHOTOSHOOT_IN_PROGRESS => [
+            'role'  => 'Photoshoot Coordinator',
+            'role_key' => 'photographer',
+            'field' => 'photographer_id',
+            'what'  => 'The products are being photographed. Mark the photoshoot completed when the shoot is done.',
+        ],
         self::PHOTOSHOOT_COMPLETED => [
             'role'  => 'Photoshoot Coordinator',
             'role_key' => 'photographer',
             'field' => 'photographer_id',
             'what'  => 'Finish the images — edited, cropped and ready for the website — then move the request on to content.',
         ],
-        // Retired stage: editing is part of the photoshoot now. Kept so a request
-        // still sitting here reads sensibly and can be moved on.
+        // Set by hand when the photos need editing before they go on the
+        // products. Not part of the automatic flow. Owned by whoever runs the
+        // request: the photographer slot is hidden on requests with no shoot.
         self::IMAGE_EDITING => [
             'role'  => 'E-Commerce Team',
             'role_key' => 'ecommerce',
             'field' => 'assigned_to',
-            'what'  => 'Editing is done as part of the photoshoot now. Check the images are on the products, then move the request on to content.',
+            'what'  => 'Get the photos edited (retouch, crop, background) so they are ready for the website, then change the status.',
         ],
         self::AI_CONTENT => [
             'role'  => 'E-Commerce Team',
@@ -200,6 +217,12 @@ class ProductRequest extends Model
             'role_key' => 'ecommerce',
             'field' => 'assigned_to',
             'what'  => 'Upload the products so they go live, then mark the request as Published.',
+        ],
+        self::INTEGRATION_ISSUE => [
+            'role'  => 'E-Commerce Team',
+            'role_key' => 'ecommerce',
+            'field' => 'assigned_to',
+            'what'  => 'An integration problem (Shopify, Cegid or another system) is stopping this request. Get it fixed, then move the request on.',
         ],
         self::PUBLISHED => [
             'role'  => 'E-Commerce Team',
@@ -1289,10 +1312,55 @@ class ProductRequest extends Model
         return $this->skus()->whereNotNull('images_problem_at');
     }
 
-    /** No picture and nobody has asked for a shoot for it yet. */
+    /**
+     * No picture, and not waiting on a shoot that is still to happen.
+     *
+     * A shoot request only holds while that shoot is open. Once it is
+     * completed or called off, a product that still has no picture was not
+     * covered by it (often only some of the products get shot and edited) and
+     * is the balance, ready to be sent for another shoot.
+     */
     public function skusNeedingShoot(): HasMany
     {
-        return $this->skusWithoutImages()->whereNull('photoshoot_requested_at');
+        return $this->shootIsOpen()
+            ? $this->skusWithoutImages()->whereNull('photoshoot_requested_at')
+            : $this->skusWithoutImages();
+    }
+
+    /**
+     * When the last shoot was marked completed or cancelled, or null when the
+     * trail does not say (older requests, or no shoot yet).
+     */
+    public function shootFinishedAt(): ?\Illuminate\Support\Carbon
+    {
+        $at = $this->activities()
+            ->where('action', 'photoshoot')
+            ->whereIn('description', [
+                'Photoshoot ' . strtolower(self::SHOOT_STATUSES[self::SHOOT_COMPLETED]),
+                'Photoshoot ' . strtolower(self::SHOOT_STATUSES[self::SHOOT_CANCELLED]),
+            ])
+            ->max('created_at');
+
+        return $at ? \Illuminate\Support\Carbon::parse($at) : null;
+    }
+
+    /**
+     * Have the pictures been checked since the shoot finished?
+     *
+     * Before that, "no picture" is what Shopify said before the edited photos
+     * went up, and sending those products to the studio again would reshoot
+     * work already done.
+     */
+    public function imagesCheckedSinceShoot(): bool
+    {
+        if ($this->shootIsOpen()) {
+            return true;
+        }
+
+        $finished = $this->shootFinishedAt();
+
+        return $finished === null
+            || ($this->images_checked_at !== null && $this->images_checked_at->gte($finished));
     }
 
     public function imageCheckSummary(): array
@@ -1304,11 +1372,19 @@ class ProductRequest extends Model
             . 'coalesce(sum(case when has_images = 0 and photoshoot_requested_at is not null then 1 else 0 end),0) as requested'
         )->first();
 
+        $requested = (int) ($row->requested ?? 0);
+        $open      = $this->shootIsOpen();
+
         return [
-            'live'     => (int) ($row->live ?? 0),
-            'with'     => (int) ($row->with_images ?? 0),
-            'without'  => (int) ($row->without_images ?? 0),
-            'requested'=> (int) ($row->requested ?? 0),
+            'live'      => (int) ($row->live ?? 0),
+            'with'      => (int) ($row->with_images ?? 0),
+            'without'   => (int) ($row->without_images ?? 0),
+            // Waiting on the shoot that is still to happen.
+            'requested' => $open ? $requested : 0,
+            // Were in a shoot that is now over, and still have no picture.
+            'balance'   => $open ? 0 : $requested,
+            // Safe to send the balance: checked since the shoot finished.
+            'fresh'     => $this->imagesCheckedSinceShoot(),
         ];
     }
 
@@ -1739,18 +1815,17 @@ class ProductRequest extends Model
         ],
         'photoshoot' => [
             'label'  => 'Photoshoot',
-            // IMAGE_EDITING is retired but still listed, so a request parked on it
-            // shows inside a phase rather than falling outside the stepper. It
-            // belongs here rather than with the copy: editing is what the people
-            // who took the pictures do to them.
+            // IMAGE_EDITING (Photo Editing) is set by hand only. It belongs
+            // here rather than with the copy: editing is what the people who
+            // took the pictures do to them.
             'stages' => [
-                self::WAITING_IMAGES, self::PHOTOSHOOT_SCHEDULED,
+                self::WAITING_IMAGES, self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_IN_PROGRESS,
                 self::PHOTOSHOOT_COMPLETED, self::IMAGE_EDITING,
             ],
         ],
         'launch' => [
             'label'  => 'Review & Launch',
-            'stages' => [self::QA_REVIEW, self::READY_FOR_UPLOAD, self::PUBLISHED, self::COMPLETED],
+            'stages' => [self::QA_REVIEW, self::READY_FOR_UPLOAD, self::INTEGRATION_ISSUE, self::PUBLISHED, self::COMPLETED],
         ],
     ];
 
@@ -1774,7 +1849,12 @@ class ProductRequest extends Model
             // Supplier images are already in hand; anything else must be gathered.
             self::WAITING_IMAGES => $this->needsImagesGathered(),
 
-            self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_COMPLETED => $this->needsPhotoshoot(),
+            self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_IN_PROGRESS,
+            self::PHOTOSHOOT_COMPLETED => $this->needsPhotoshoot(),
+
+            // Set by hand only, so they show in the stepper only while the
+            // request is on them (the check above).
+            self::INTEGRATION_ISSUE => false,
 
             // Retired stages. Editing is part of the photoshoot — the people who
             // take the pictures finish them — so there is no separate editing
@@ -1782,6 +1862,8 @@ class ProductRequest extends Model
             // hand-off and no separate completion. Any of these still shows on a
             // request that is sitting on it from before the change, because the
             // check above returns early for the current stage.
+            // Photo Editing is no longer retired, but it is still set by hand
+            // only, so the same rule applies to it.
             self::IMAGE_EDITING, self::READY_FOR_UPLOAD, self::COMPLETED,
             self::QA_REVIEW => false,
 
@@ -1891,8 +1973,34 @@ class ProductRequest extends Model
     {
         return array_values(array_diff(
             $this->allowedTransitions(),
-            [self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_COMPLETED],
+            [self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_IN_PROGRESS, self::PHOTOSHOOT_COMPLETED],
         ));
+    }
+
+    /**
+     * Every status a user can set by hand, whatever the workflow rules say.
+     *
+     * The rules above cover the usual path. Real work does not always follow
+     * it: an integration breaks, a shoot runs over, a published request has to
+     * be reopened. Anyone working on the request can put it where it actually
+     * is. Retired stages are left out; the current one is too, because moving
+     * to it would change nothing.
+     *
+     * @return array<string, string>  status => label for this request
+     */
+    public function manualStatusOptions(): array
+    {
+        $hidden = [self::READY_FOR_UPLOAD, self::COMPLETED, self::QA_REVIEW, $this->status];
+
+        $out = [];
+
+        foreach (array_merge($this->pipeline(), [self::CANCELLED]) as $status) {
+            if (!in_array($status, $hidden, true)) {
+                $out[$status] = $this->stageLabel($status);
+            }
+        }
+
+        return $out;
     }
 
     /** Position within displayStages() — drives the stepper and the progress bar. */
@@ -2411,10 +2519,12 @@ class ProductRequest extends Model
         return $query->whereIn('status', [
             self::WAITING_IMAGES,
             self::PHOTOSHOOT_SCHEDULED,
+            self::PHOTOSHOOT_IN_PROGRESS,
             self::PHOTOSHOOT_COMPLETED,
             self::IMAGE_EDITING,
             self::AI_CONTENT,
             self::QA_REVIEW,
+            self::INTEGRATION_ISSUE,
         ]);
     }
 
