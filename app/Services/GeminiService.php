@@ -9,7 +9,46 @@ use Illuminate\Support\Facades\Log;
 class GeminiService
 {
     private string $apiKey = '';
-    private string $endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+    /**
+     * The model in use, shared by every instance in the process.
+     *
+     * Google retires models for new accounts without warning — gemini-2.5-flash
+     * answers 404 "no longer available to new users" on a recent key — and every
+     * Gemini feature here went quiet with it. So the name is configuration
+     * (GEMINI_MODEL), and a retired model switches itself to the fallback
+     * (GEMINI_FALLBACK_MODEL) the first time Google says so.
+     */
+    private static ?string $model = null;
+
+    private function model(): string
+    {
+        return self::$model ??= (string) config('services.gemini.model', 'gemini-2.5-flash');
+    }
+
+    private function endpoint(): string
+    {
+        return 'https://generativelanguage.googleapis.com/v1beta/models/' . $this->model() . ':generateContent';
+    }
+
+    /** True, after switching, when the response says the model has been retired. */
+    private function switchedFromRetiredModel(\Illuminate\Http\Client\Response $response): bool
+    {
+        if ($response->status() !== 404 || !str_contains($response->body(), 'no longer available')) {
+            return false;
+        }
+
+        $fallback = (string) config('services.gemini.fallback_model', 'gemini-3.5-flash');
+
+        if ($fallback === '' || $fallback === $this->model()) {
+            return false;
+        }
+
+        Log::warning('Gemini model retired for this key; switching', ['from' => $this->model(), 'to' => $fallback]);
+        self::$model = $fallback;
+
+        return true;
+    }
 
     /**
      * When the last request went out, as a float timestamp. Static so the pacing
@@ -889,13 +928,20 @@ Return only valid JSON. No markdown, no code blocks, no extra text.";
                 // from there into the log, in plain text, on every timeout.
                 $response = Http::timeout(30)
                     ->withHeaders(['x-goog-api-key' => $this->apiKey])
-                    ->post($this->endpoint, $payload);
+                    ->post($this->endpoint(), $payload);
 
                 if ($response->successful()) {
                     return $response;
                 }
 
                 Log::warning('Gemini API error', ['attempt' => $attempt, 'status' => $response->status(), 'body' => self::scrub($response->body())]);
+
+                // A retired model is not an outage: move to the fallback and go
+                // again straight away, without spending one of the retries.
+                if ($this->switchedFromRetiredModel($response)) {
+                    $retries = max($retries, $attempt + 1);
+                    continue;
+                }
 
                 // A 429 carries two very different meanings. "Slow down" is
                 // worth waiting out; "your balance is empty" is not, and
@@ -990,7 +1036,7 @@ Return only valid JSON. No markdown, no code blocks, no extra text.";
             // enough to run before every session, real enough to prove spend.
             $response = Http::timeout(15)
                 ->withHeaders(['x-goog-api-key' => $this->apiKey])
-                ->post($this->endpoint, [
+                ->post($this->endpoint(), [
                     'contents'         => [['parts' => [['text' => 'hi']]]],
                     'generationConfig' => ['maxOutputTokens' => 1],
                 ]);

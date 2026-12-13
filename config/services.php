@@ -49,6 +49,12 @@ return [
     'gemini' => [
         'api_key' => env('GEMINI_API_KEY'),
 
+        // Google retires models for newer keys (2.5-flash now answers 404
+        // "no longer available to new users"). GEMINI_MODEL pins one; if the
+        // chosen model is reported retired the service moves to the fallback.
+        'model'          => env('GEMINI_MODEL') ?: 'gemini-2.5-flash',
+        'fallback_model' => env('GEMINI_FALLBACK_MODEL') ?: 'gemini-3.5-flash',
+
         /*
          * Requests per minute to pace ourselves to. Speed costs nothing — Gemini
          * bills per token, not per request — so this exists only to stay inside
