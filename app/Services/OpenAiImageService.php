@@ -171,7 +171,10 @@ class OpenAiImageService
                 . 'The garment ends exactly where its own fabric ends in the photo (for example at its top edge '
                 . 'or waistband); beyond that edge there is nothing, only the background.'
                 . ($back
-                    ? ' Where the mannequin\'s neck was, show the back of the collar seen from behind.'
+                    ? ' If, and only if, the garment itself has a collar or neckline that is visible in this photo, '
+                        . 'show it from behind where the mannequin\'s neck was. A garment with no collar, neckline, '
+                        . 'straps or sleeves in the photo (shorts, briefs, a waist cincher, a skirt) has nothing there: '
+                        . 'its top is simply its top edge, and the mannequin\'s neck and shoulders leave no trace.'
                     : ' Where the neck or openings show the inside, show the garment\'s own inside fabric there.');
         } elseif (!empty($edits['flat_lay'])) {
             $lines[] = 'Remove any hanger or mannequin and present the garment as a neat flat lay, seen from '

@@ -538,4 +538,21 @@ class PhotoEditorOpenAiEngineTest extends TestCase
         $this->assertStringContainsString('soft, natural shadow', $soft);
         $this->assertStringNotContainsString('No shadow', $soft);
     }
+
+    /**
+     * A back view of shorts or a waist cincher has no collar. The prompt used
+     * to say "show the back of the collar where the mannequin's neck was", so
+     * the model built straps out of the mannequin's shoulders.
+     */
+    public function test_a_back_view_never_asks_for_a_collar_unconditionally(): void
+    {
+        $prompt = app(OpenAiImageService::class)->buildPrompt([
+            'remove_background' => true, 'ghost_mannequin' => true, 'back_view' => true,
+        ]);
+
+        $this->assertStringNotContainsString('show the back of the collar seen from behind', $prompt);
+        $this->assertStringContainsString('only if', strtolower($prompt));
+        $this->assertStringContainsString('shorts', $prompt);
+        $this->assertStringContainsString('never recoloured', $prompt);
+    }
 }
