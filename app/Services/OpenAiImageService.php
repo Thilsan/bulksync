@@ -74,9 +74,26 @@ class OpenAiImageService
 
         $transparent = $this->wantsTransparency($edits);
 
+        /*
+         * The model sees the photo shrunk to about 1,500 image tokens, so lace
+         * reaches it as a blur and it draws a lace of its own: a fine, open
+         * chantilly came back as heavy guipure. Sharp close-ups of the same
+         * photo, sent alongside it, let it copy the real lace instead.
+         */
+        $details = config('services.openai.detail_refs', true) ? $this->detailCrops($imageContent) : [];
+        $prompt  = $this->buildPrompt($edits);
+
+        if ($details !== []) {
+            $prompt .= "\n\nThe first image is the photo to edit. The other images are sharp close-ups of the same photo "
+                . '(its top, middle and bottom), sent only so you can see the fine detail. Copy the lace, embroidery, '
+                . 'trims and fabric texture from these close-ups exactly: the same lace motifs, the same fineness and '
+                . 'openness of the pattern, the same scalloped edges, in the same places. Do not replace the lace with '
+                . 'a bolder or different lace. Output one image: the edited first photo.';
+        }
+
         $fields = [
             'model'         => $this->model(),
-            'prompt'        => $this->buildPrompt($edits),
+            'prompt'        => $prompt,
             'size'          => $this->outputSize((int) ($info[0] ?? 0), (int) ($info[1] ?? 0)),
             'quality'       => (string) config('services.openai.image_quality', 'high'),
             'output_format' => 'png',
@@ -89,6 +106,10 @@ class OpenAiImageService
             ->attach('image[]', $imageContent, pathinfo($filename, PATHINFO_FILENAME) . '.' . $ext, [
                 'Content-Type' => $mime,
             ]);
+
+        foreach ($details as $i => $detail) {
+            $request = $request->attach('image[]', $detail, 'detail-' . ($i + 1) . '.jpg', ['Content-Type' => 'image/jpeg']);
+        }
 
         $response = $request->post(self::ENDPOINT, $fields);
 
@@ -123,6 +144,40 @@ class OpenAiImageService
         ]);
 
         return $image;
+    }
+
+    /**
+     * Three overlapping bands of the photo (top, middle, bottom), each at up to
+     * 1536 px, as JPEGs. Empty when the photo is too small to gain anything
+     * from a close-up, or cannot be read.
+     *
+     * @return list<string>
+     */
+    private function detailCrops(string $imageContent): array
+    {
+        $src = @imagecreatefromstring($imageContent);
+
+        if (!$src || max(imagesx($src), imagesy($src)) < 2000) {
+            return [];
+        }
+
+        $W     = imagesx($src);
+        $H     = imagesy($src);
+        $crops = [];
+
+        foreach ([[0.0, 0.40], [0.30, 0.70], [0.60, 1.0]] as [$from, $to]) {
+            $y     = (int) round($H * $from);
+            $h     = (int) round($H * ($to - $from));
+            $scale = min(1.0, 1536 / max($W, $h));
+            $band  = imagecreatetruecolor(max(1, (int) round($W * $scale)), max(1, (int) round($h * $scale)));
+            imagecopyresampled($band, $src, 0, 0, 0, $y, imagesx($band), imagesy($band), $W, $h);
+
+            ob_start();
+            imagejpeg($band, null, 92);
+            $crops[] = (string) ob_get_clean();
+        }
+
+        return $crops;
     }
 
     /**

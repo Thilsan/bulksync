@@ -1476,6 +1476,18 @@ class ImageProcessingService
                 }
             }
 
+            /*
+             * The mask has to be the whole garment, not a piece of it. On a
+             * silver robe lit brighter at the top, only the shaded lower skirt
+             * stood out from the backdrop, and the edit was darkened to match
+             * that shadow. The edit's garment fills its own frame about as
+             * much as the original's does (both are cropped to it), so a mask
+             * covering well under that share has missed part of the garment.
+             */
+            if ($o['inMask'] / $o['px'] < 0.6 * ($e['inMask'] / $e['px'])) {
+                return $edited;
+            }
+
             $q = static function (array $v, float $f): int {
                 sort($v);
 
@@ -1572,8 +1584,11 @@ class ImageProcessingService
 
             $W  = imagesx($img);
             $H  = imagesy($img);
-            $bw = max(8, (int) round(($box['x1'] - $box['x0']) * $W));
-            $bh = max(8, (int) round(($box['y1'] - $box['y0']) * $H));
+            // Grown by the box's own size, but never by less than a label's
+            // width: a rough box around just the size tag left the brand label
+            // above it outside the close-up, and so outside the paste.
+            $bw = max(8, (int) round(($box['x1'] - $box['x0']) * $W), (int) round($W * 0.05));
+            $bh = max(8, (int) round(($box['y1'] - $box['y0']) * $H), (int) round($H * 0.04));
             $x  = max(0, (int) floor($box['x0'] * $W) - $bw);
             $y  = max(0, (int) floor($box['y0'] * $H) - $bh);
             $w  = min($W, (int) ceil($box['x1'] * $W) + $bw) - $x;
@@ -2369,6 +2384,18 @@ class ImageProcessingService
         return str_starts_with($imageContent, "\x89PNG\r\n\x1a\n");
     }
 
+    /** The JPEG's EXIF orientation (1–8), or 1 when it has none. */
+    private function exifOrientation(string $imageContent): int
+    {
+        if (!str_starts_with($imageContent, "\xFF\xD8") || !function_exists('exif_read_data')) {
+            return 1;
+        }
+
+        $exif = @exif_read_data('data://image/jpeg;base64,' . base64_encode($imageContent));
+
+        return (int) ($exif['Orientation'] ?? 1);
+    }
+
     private function isWide(string $imageContent): bool
     {
         // Header only — most of a portrait batch is answered here without ever
@@ -2376,7 +2403,17 @@ class ImageProcessingService
         $info = @getimagesizefromstring($imageContent);
 
         if ($info) {
-            return (int) $info[0] > (int) $info[1];
+            /*
+             * A camera that stores the photo sideways and says so in EXIF
+             * (orientation 5–8) is decoded upright, so it has to be judged by
+             * its upright shape. Read raw, a portrait looked wide and got a
+             * second, wrong quarter turn.
+             */
+            $quarterTurned = in_array($this->exifOrientation($imageContent), [5, 6, 7, 8], true);
+
+            return $quarterTurned
+                ? (int) $info[1] > (int) $info[0]
+                : (int) $info[0] > (int) $info[1];
         }
 
         // Unreadable header (CMYK TIFF and friends) — pay for the decode.

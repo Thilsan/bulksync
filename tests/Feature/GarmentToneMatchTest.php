@@ -71,6 +71,22 @@ class GarmentToneMatchTest extends TestCase
         $this->assertSame($edited, app(ImageProcessingService::class)->matchGarmentTone($blank, $edited));
     }
 
+    public function test_a_garment_only_partly_found_in_the_original_is_left_alone(): void
+    {
+        // Top half lit nearly as bright as the backdrop: only the shaded lower
+        // half stands out, and matching to it would darken the whole edit.
+        $original = $this->picture([228, 228, 226], [205, 207, 203], [205, 207, 203]);
+        $im = imagecreatefromstring($original);
+        imagefilledrectangle($im, 150, 450, 450, 700, imagecolorallocate($im, 130, 136, 128));
+        ob_start();
+        imagepng($im);
+        $original = (string) ob_get_clean();
+
+        $edited = $this->picture([255, 255, 255], [170, 172, 168], [190, 192, 188]);
+
+        $this->assertSame($edited, app(ImageProcessingService::class)->matchGarmentTone($original, $edited));
+    }
+
     public function test_unreadable_input_comes_back_unchanged(): void
     {
         $this->assertSame('not an image', app(ImageProcessingService::class)->matchGarmentTone('x', 'not an image'));

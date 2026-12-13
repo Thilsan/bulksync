@@ -129,6 +129,10 @@ return [
         // After the edit, the garment's colour and brightness are matched back
         // to the original photograph (OpenAI brightens and pales what it draws).
         'match_colour'   => filter_var(env('OPENAI_MATCH_COLOUR', true), FILTER_VALIDATE_BOOLEAN),
+        // Sharp close-ups of the photo are sent with it so lace and fine
+        // texture are copied rather than redrawn (the photo itself reaches the
+        // model shrunk). Adds input tokens only.
+        'detail_refs'    => filter_var(env('OPENAI_DETAIL_REFS', true), FILTER_VALIDATE_BOOLEAN),
         // The garment's real neck label is pasted back over the one OpenAI
         // draws (it invents the lettering). Needs a Gemini key to find it.
         'restore_label'  => filter_var(env('OPENAI_RESTORE_LABEL', true), FILTER_VALIDATE_BOOLEAN),
