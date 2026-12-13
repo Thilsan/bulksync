@@ -126,6 +126,68 @@ class OpenAiImageService
     }
 
     /**
+     * OpenAI's own look at an edit: the original and the result side by side,
+     * judged by the same rules as Gemini's check (GeminiService::editCheckPrompt).
+     * ['ok' => bool, 'problems' => [...]], or null when it gave no usable answer.
+     */
+    public function checkEdit(string $originalBytes, string $editedBytes, bool $mannequinShouldBeGone): ?array
+    {
+        if (!$this->isConfigured()) {
+            return null;
+        }
+
+        $images = app(ImageProcessingService::class);
+        $parts  = [['type' => 'text', 'text' => GeminiService::editCheckPrompt($mannequinShouldBeGone)]];
+
+        foreach ([$originalBytes, $editedBytes] as $bytes) {
+            try {
+                $bytes = $images->scaleDownForAnalysis($bytes);
+            } catch (\Throwable) {
+                // send it as it is
+            }
+            $mime    = (@getimagesizefromstring($bytes))['mime'] ?? 'image/png';
+            $parts[] = ['type' => 'image_url', 'image_url' => [
+                'url'    => 'data:' . $mime . ';base64,' . base64_encode($bytes),
+                'detail' => 'high',
+            ]];
+        }
+
+        $model = (string) config('services.openai.check_model', 'gpt-5.5');
+        $body  = [
+            'model'           => $model,
+            'messages'        => [['role' => 'user', 'content' => $parts]],
+            'response_format' => ['type' => 'json_object'],
+        ];
+
+        // The gpt-5 family refuses any temperature but its default.
+        if (str_starts_with($model, 'gpt-4')) {
+            $body['temperature'] = 0.1;
+        }
+
+        try {
+            $response = Http::withToken((string) config('services.openai.api_key'))
+                ->timeout((int) config('services.openai.check_timeout', 90))
+                ->retry(2, 3000, throw: false)
+                ->post('https://api.openai.com/v1/chat/completions', $body);
+        } catch (\Throwable $e) {
+            Log::warning('OpenAI result check failed', ['error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if (!$response->successful()) {
+            Log::warning('OpenAI result check refused', [
+                'status' => $response->status(),
+                'error'  => $response->json('error.message') ?? $response->body(),
+            ]);
+
+            return null;
+        }
+
+        return GeminiService::readEditCheck((string) $response->json('choices.0.message.content'), $mannequinShouldBeGone);
+    }
+
+    /**
      * The edit settings, written out as an instruction.
      *
      * The first paragraph is the one that matters most and is always sent:
@@ -172,6 +234,17 @@ class OpenAiImageService
                 . 'in the photo: nothing of the mannequin is kept or recoloured into garment, so no straps, '
                 . 'sleeves, collar or bodice are added, and the garment ends where its own fabric ends. '
                 . 'Show the whole garment, uncropped, centred, with clear space on every side.';
+
+            /*
+             * Without this the model treats the photo as a sketch to improve
+             * on: a closed lace robe came back opened up, with its centre lace
+             * moved to the front edges and a new neckline. The garment is the
+             * product, so its design is copied, not redrawn.
+             */
+            $lines[] = 'Do not redesign the garment. Copy it from the photo: the same cut, neckline, collar, '
+                . 'closure and how far it is open, the same lace and pattern in the same places, the same seams, '
+                . 'belt and knot, the same length and drape. Only the parts the mannequin covered or showed through '
+                . 'are filled in; every part of the garment that is visible stays as it is.';
         } else {
             $lines[] = 'Edit this product photograph for an online store catalogue. Keep the product exactly as '
                 . 'photographed: the same side facing the camera, the same angle, shape, proportions, colours, '
@@ -191,19 +264,29 @@ class OpenAiImageService
                     . 'show it from behind where the mannequin\'s neck was. A garment with no collar, neckline, '
                     . 'straps or sleeves in the photo (shorts, briefs, a waist cincher, a skirt) has nothing there: '
                     . 'its top is simply its top edge, and the mannequin\'s neck and shoulders leave no trace.'
-                : 'Where the neck or openings show the inside, show the garment\'s own inside fabric there.';
+                : 'Where the neck or openings show the inside, show the garment\'s own inside fabric there. '
+                    . 'Anything printed, drawn or stitched onto the mannequin itself (neckline guide lines, seam '
+                    . 'lines, markings on its torso) is not part of the garment and must not become a panel, '
+                    . 'camisole, bodice or neckline. Where the mannequin showed through an opening or sheer '
+                    . 'fabric, show the garment\'s own inside or the plain background there, without making '
+                    . 'the opening any bigger or smaller.';
         } elseif (!empty($edits['flat_lay'])) {
             $lines[] = 'Remove any hanger or mannequin and present the garment as a neat flat lay, seen from '
                 . 'directly above.';
         }
 
         if (!empty($edits['ironing'])) {
-            $lines[] = 'Make the garment look freshly steamed and pressed, ready for a premium online store: '
-                . 'remove every wrinkle, crease, fold line, crumple and puckering from the body, sleeves, '
-                . 'collar and hem. Hems and cuffs lie straight and even, the collar sits flat and round, and '
-                . 'the left and right sides hang symmetrically. Keep the fabric\'s own texture and sheen, so '
-                . 'it still looks like real cloth, not plastic, and keep every seam, print, trim, label and '
-                . 'button exactly where it is.';
+            /*
+             * Smoothing only. This used to ask for a collar that "sits flat and
+             * round" and sides that "hang symmetrically", and the model took
+             * that as leave to reshape the garment: necklines, collars and lace
+             * came back redesigned.
+             */
+            $lines[] = 'Make the garment look freshly steamed and pressed: smooth out wrinkles, creases and '
+                . 'crumples in the fabric. This is smoothing only: do not change the garment\'s shape, cut, '
+                . 'neckline, collar or drape to do it. Keep the fabric\'s own texture and sheen, so it still '
+                . 'looks like real cloth, not plastic, and keep every seam, print, trim, label and button '
+                . 'exactly where it is.';
         }
 
         if (!empty($edits['remove_price_tag'])) {

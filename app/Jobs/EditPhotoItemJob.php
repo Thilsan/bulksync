@@ -1247,13 +1247,20 @@ class EditPhotoItemJob implements ShouldQueue
         $gemini = app(\App\Services\GeminiService::class);
 
         $verify = (bool) config('services.openai.verify', true)
-            && filled(config('services.gemini.api_key'));
+            && (filled(config('services.gemini.api_key')) || $openAi->isConfigured());
         $tries  = $verify ? 1 + max(0, (int) config('services.openai.verify_retries', 2)) : 1;
 
         $wantsStandGone = !empty($itemEdits['ghost_mannequin']);
         $bgMode         = (string) ($itemEdits['background_mode'] ?? 'white');
         $edited         = '';
         $problems       = [];
+
+        // OpenAI writes its own letters on a neck label; the real one is
+        // pasted back from the photograph (see LabelRestoreService).
+        $labels      = (bool) config('services.openai.restore_label', true) && filled(config('services.gemini.api_key'))
+            ? app(\App\Services\LabelRestoreService::class)
+            : null;
+        $labelFailed = false;
 
         for ($attempt = 1; $attempt <= $tries; $attempt++) {
             $edits = $itemEdits + ['back_view' => (bool) $item->back_view];
@@ -1280,16 +1287,35 @@ class EditPhotoItemJob implements ShouldQueue
                 }
             }
 
-            if (!$verify) {
-                return [$edited, null, null];
+            if ($labels) {
+                [$edited, $labelStatus] = $labels->restore($input, $edited);
+                $labelFailed = $labelStatus === \App\Services\LabelRestoreService::FAILED;
+
+                Log::info('EditPhotoItemJob: neck label', ['item' => $this->itemId, 'attempt' => $attempt, 'status' => $labelStatus]);
             }
 
-            $verdict = $gemini->checkOpenAiEdit($input, $edited, $wantsStandGone);
+            if (!$verify) {
+                return $labelFailed ? $this->labelFlag($edited) : [$edited, null, null];
+            }
 
+            $verdict = $this->checkEdit($openAi, $gemini, $input, $edited, $wantsStandGone);
+
+            /*
+             * Nobody answered. This used to pass the photo unmarked, and on a
+             * day Gemini was timing out every result went through unchecked
+             * without anyone knowing. A person looks at it instead.
+             */
             if ($verdict === null) {
                 Log::warning('EditPhotoItemJob: OpenAI result could not be checked', ['item' => $this->itemId]);
 
-                return [$edited, null, null];
+                return [
+                    $edited,
+                    'openai_flagged',
+                    'The automatic check against the original photo could not run (neither checker answered), so '
+                        . 'nothing has confirmed this one kept the garment, colour and label unchanged.'
+                        . ($labelFailed ? ' The neck label could not be copied back from the original either.' : '')
+                        . ' Look at it before it goes to Shopify.',
+                ];
             }
 
             if ($verdict['ok']) {
@@ -1299,7 +1325,7 @@ class EditPhotoItemJob implements ShouldQueue
                     ]);
                 }
 
-                return [$edited, 'openai_checked', null];
+                return $labelFailed ? $this->labelFlag($edited) : [$edited, 'openai_checked', null];
             }
 
             $problems = $verdict['problems'];
@@ -1313,7 +1339,56 @@ class EditPhotoItemJob implements ShouldQueue
             $edited,
             'openai_flagged',
             'Checked automatically after ' . $tries . ' ' . Str::plural('attempt', $tries)
-                . ' and still not right: ' . implode('; ', $problems) . '. Look at this one before it goes to Shopify.',
+                . ' and still not right: ' . implode('; ', $problems) . '.'
+                . ($labelFailed ? ' The neck label could not be copied back from the original either.' : '')
+                . ' Look at this one before it goes to Shopify.',
+        ];
+    }
+
+    /**
+     * Compare the result with the original. The chosen checker
+     * (services.openai.checker) goes first; when it gives no answer — a
+     * timeout, an outage, a spent quota — the other one is asked.
+     */
+    private function checkEdit(OpenAiImageService $openAi, \App\Services\GeminiService $gemini, string $input, string $edited, bool $standGone): ?array
+    {
+        $checkers = [
+            'gemini' => fn () => filled(config('services.gemini.api_key')) ? $gemini->checkOpenAiEdit($input, $edited, $standGone) : null,
+            'openai' => fn () => $openAi->checkEdit($input, $edited, $standGone),
+        ];
+
+        $first = config('services.openai.checker', 'gemini') === 'openai' ? 'openai' : 'gemini';
+
+        foreach ([$first, $first === 'openai' ? 'gemini' : 'openai'] as $name) {
+            try {
+                $verdict = $checkers[$name]();
+            } catch (\App\Exceptions\GeminiQuotaException $e) {
+                Log::warning('EditPhotoItemJob: Gemini check out of quota', ['item' => $this->itemId]);
+                $verdict = null;
+            }
+
+            if ($verdict !== null) {
+                Log::info('EditPhotoItemJob: result checked', ['item' => $this->itemId, 'checker' => $name, 'ok' => $verdict['ok']]);
+
+                return $verdict;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The photo's own label could not be put back, so the one on it may carry
+     * letters OpenAI made up — another brand's name, even. Flagged for a
+     * person to look at rather than passed.
+     */
+    private function labelFlag(string $edited): array
+    {
+        return [
+            $edited,
+            'openai_flagged',
+            'The neck label could not be copied back from the original photo automatically, so the label on this '
+                . 'one may show made-up lettering. Check the label before it goes to Shopify.',
         ];
     }
 

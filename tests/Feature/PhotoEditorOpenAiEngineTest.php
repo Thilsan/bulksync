@@ -569,4 +569,22 @@ class PhotoEditorOpenAiEngineTest extends TestCase
             $this->assertStringContainsString('Never write, change or invent', $prompt);
         }
     }
+
+    public function test_the_ghost_mannequin_prompt_keeps_mannequin_markings_out_of_the_garment(): void
+    {
+        $prompt = app(OpenAiImageService::class)->buildPrompt(['ghost_mannequin' => true]);
+
+        $this->assertStringContainsString('neckline guide lines', $prompt);
+        $this->assertStringNotContainsString('open at the front', $prompt);
+    }
+
+    public function test_the_ghost_mannequin_prompt_forbids_redesigning_the_garment(): void
+    {
+        $prompt = app(OpenAiImageService::class)->buildPrompt(['ghost_mannequin' => true, 'ironing' => true]);
+
+        $this->assertStringContainsString('Do not redesign the garment', $prompt);
+        $this->assertStringContainsString('smoothing only', $prompt);
+        $this->assertStringNotContainsString('symmetrically', $prompt);
+        $this->assertStringNotContainsString('flat and round', $prompt);
+    }
 }

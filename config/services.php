@@ -55,6 +55,10 @@ return [
         'model'          => env('GEMINI_MODEL') ?: 'gemini-2.5-flash',
         'fallback_model' => env('GEMINI_FALLBACK_MODEL') ?: 'gemini-3.5-flash',
 
+        // Seconds to wait for one answer. 30 was too short for the newer
+        // models on a photo: the result check timed out and was skipped.
+        'timeout'        => (int) (env('GEMINI_TIMEOUT') ?: 60),
+
         /*
          * Requests per minute to pace ourselves to. Speed costs nothing — Gemini
          * bills per token, not per request — so this exists only to stay inside
@@ -111,13 +115,23 @@ return [
         'image_quality' => env('OPENAI_IMAGE_QUALITY') ?: 'high',     // low | medium | high — medium lost lace and stitching detail
         'image_edge'    => (int) (env('OPENAI_IMAGE_EDGE') ?: 2048), // longest side requested, px
         'timeout'       => (int) (env('OPENAI_IMAGE_TIMEOUT') ?: 240),
-        // Gemini looks at every OpenAI result against the original and, on a
-        // clear problem, the edit is run again with the problem named.
+        // Every OpenAI result is compared with the original and, on a clear
+        // problem, the edit is run again with the problem named.
         'verify'         => filter_var(env('OPENAI_VERIFY', true), FILTER_VALIDATE_BOOLEAN),
         'verify_retries' => (int) (env('OPENAI_VERIFY_RETRIES') ?: 2),
+        // Who does that check first: "gemini" (default — on 13 Dec 2026 it caught
+        // a redesigned robe that gpt-4o-mini passed) or "openai". The other one
+        // stands in when the first gives no answer; if neither does, the photo
+        // is flagged. OPENAI_CHECK_MODEL is the OpenAI vision model to ask.
+        'checker'        => env('OPENAI_CHECKER') ?: 'gemini',
+        'check_model'    => env('OPENAI_CHECK_MODEL') ?: 'gpt-5.5',
+        'check_timeout'  => (int) (env('OPENAI_CHECK_TIMEOUT') ?: 90),
         // After the edit, the garment's colour and brightness are matched back
         // to the original photograph (OpenAI brightens and pales what it draws).
         'match_colour'   => filter_var(env('OPENAI_MATCH_COLOUR', true), FILTER_VALIDATE_BOOLEAN),
+        // The garment's real neck label is pasted back over the one OpenAI
+        // draws (it invents the lettering). Needs a Gemini key to find it.
+        'restore_label'  => filter_var(env('OPENAI_RESTORE_LABEL', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'photoroom' => [

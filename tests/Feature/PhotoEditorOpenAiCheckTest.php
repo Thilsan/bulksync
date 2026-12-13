@@ -35,6 +35,17 @@ class PhotoEditorOpenAiCheckTest extends TestCase
 
     private int $geminiCalls = 0;
 
+    /** @var list<array<string,mixed>|null> what OpenAI's checker answers, one per call; null = it fails */
+    private array $openAiVerdicts = [];
+
+    private int $openAiChecks = 0;
+
+    /** Gemini fails every result check (as on a day it times out). */
+    private bool $geminiDown = false;
+
+    /** @var list<mixed> Gemini's answers about the neck label, in order */
+    private array $labelAnswers = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -80,6 +91,15 @@ class PhotoEditorOpenAiCheckTest extends TestCase
 
         Http::fake([
             'api.openai.com/*' => function (Request $request) {
+                if (str_ends_with($request->url(), '/chat/completions')) {
+                    $verdict = $this->openAiVerdicts[$this->openAiChecks] ?? null;
+                    $this->openAiChecks++;
+
+                    return $verdict === null
+                        ? Http::response(['error' => ['message' => 'down']], 500)
+                        : Http::response(['choices' => [['message' => ['content' => json_encode($verdict)]]]]);
+                }
+
                 $this->openAiCalls++;
                 foreach ($request->data() as $part) {
                     if (($part['name'] ?? '') === 'prompt') {
@@ -89,9 +109,19 @@ class PhotoEditorOpenAiCheckTest extends TestCase
 
                 return Http::response(['data' => [['b64_json' => base64_encode($this->png(1024, 1024))]]]);
             },
-            'generativelanguage.googleapis.com/*' => function () {
-                $verdict = $this->verdicts[min($this->geminiCalls, count($this->verdicts) - 1)];
+            'generativelanguage.googleapis.com/*' => function (Request $request) {
+                $prompt = $request->data()['contents'][0]['parts'][0]['text'] ?? '';
+                if (str_contains($prompt, 'brand label')) {
+                    $answer = array_shift($this->labelAnswers);
+
+                    return Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode($answer)]]]]]]);
+                }
+
                 $this->geminiCalls++;
+                if ($this->geminiDown) {
+                    return Http::response(['error' => ['message' => 'unavailable']], 503);
+                }
+                $verdict = $this->verdicts[min($this->geminiCalls - 1, count($this->verdicts) - 1)];
 
                 return Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode($verdict)]]]]]]);
             },
@@ -153,16 +183,53 @@ class PhotoEditorOpenAiCheckTest extends TestCase
         $this->assertNotNull($item->edited_path);
     }
 
-    public function test_a_check_that_cannot_run_leaves_the_result_unmarked(): void
+    public function test_without_gemini_openai_checks_the_result(): void
     {
         config(['services.gemini.api_key' => '']);
-        $this->verdicts = [$this->straps()];
+        $this->openAiVerdicts = [$this->ok()];
 
         $item = $this->editOne(['ghost_mannequin' => true]);
 
         $this->assertSame(1, $this->openAiCalls);
         $this->assertSame(0, $this->geminiCalls);
-        $this->assertNotContains($item->apparel_mode_applied, ['openai_checked', 'openai_flagged']);
+        $this->assertSame(1, $this->openAiChecks);
+        $this->assertSame('openai_checked', $item->apparel_mode_applied);
+    }
+
+    public function test_when_gemini_gives_no_answer_openai_checks_and_a_problem_is_fixed(): void
+    {
+        $this->geminiDown     = true;
+        $this->openAiVerdicts = [$this->straps(), $this->ok()];
+
+        $item = $this->editOne(['ghost_mannequin' => true]);
+
+        $this->assertSame(2, $this->openAiCalls, 'the edit was not run again');
+        $this->assertStringContainsString('added a part the product does not have', $this->prompts[1]);
+        $this->assertSame('openai_checked', $item->apparel_mode_applied);
+    }
+
+    public function test_a_result_nobody_could_check_is_flagged_not_passed(): void
+    {
+        $this->geminiDown     = true;
+        $this->openAiVerdicts = [];
+
+        $item = $this->editOne(['ghost_mannequin' => true]);
+
+        $this->assertSame(1, $this->openAiCalls);
+        $this->assertSame('openai_flagged', $item->apparel_mode_applied);
+        $this->assertStringContainsString('could not run', $item->error_message);
+    }
+
+    public function test_openai_can_be_made_the_first_checker(): void
+    {
+        config(['services.openai.checker' => 'openai']);
+        $this->verdicts       = [$this->straps()];
+        $this->openAiVerdicts = [$this->ok()];
+
+        $item = $this->editOne(['ghost_mannequin' => true]);
+
+        $this->assertSame(0, $this->geminiCalls);
+        $this->assertSame('openai_checked', $item->apparel_mode_applied);
     }
 
     public function test_the_check_can_be_switched_off(): void
@@ -184,5 +251,35 @@ class PhotoEditorOpenAiCheckTest extends TestCase
         // Removal asked for: it is a problem.
         $flagged = $this->editOne(['ghost_mannequin' => true]);
         $this->assertSame('openai_flagged', $flagged->apparel_mode_applied);
+    }
+
+    public function test_a_label_that_cannot_be_put_back_is_flagged_even_when_the_check_passes(): void
+    {
+        config(['services.openai.restore_label' => true]);
+        $this->verdicts = [$this->ok()];
+        $this->labelAnswers = [
+            ['found' => true, 'box_2d' => [100, 400, 150, 600]],                     // original: where
+            [['label' => 'brand', 'box_2d' => [300, 300, 450, 700]],                 // original: two pieces
+             ['label' => 'care', 'box_2d' => [500, 400, 700, 600]]],
+            ['found' => true, 'box_2d' => [100, 400, 150, 600]],                     // result: where
+            [['label' => 'brand', 'box_2d' => [333, 333, 666, 666]]],                // result: one piece
+        ];
+
+        $item = $this->editOne(['ghost_mannequin' => true]);
+
+        $this->assertSame('openai_flagged', $item->apparel_mode_applied);
+        $this->assertStringContainsString('neck label could not be copied back', $item->error_message);
+    }
+
+    public function test_a_garment_without_a_label_is_checked_as_usual(): void
+    {
+        config(['services.openai.restore_label' => true]);
+        $this->verdicts = [$this->ok()];
+        $this->labelAnswers = [['found' => false]];
+
+        $item = $this->editOne(['ghost_mannequin' => true]);
+
+        $this->assertSame('openai_checked', $item->apparel_mode_applied);
+        $this->assertNull($item->error_message);
     }
 }

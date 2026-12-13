@@ -1555,6 +1555,125 @@ class ImageProcessingService
     }
 
     /**
+     * A close-up round a rough box (fractions 0–1), for a second, more precise
+     * look: the box grown by its own size on every side. Returns the JPEG and
+     * where it sits in the picture [bytes, x, y, w, h], or null.
+     *
+     * @param  array{x0: float, y0: float, x1: float, y1: float}  $box
+     * @return array{0: string, 1: int, 2: int, 3: int, 4: int}|null
+     */
+    public function closeUp(string $imageBytes, array $box): ?array
+    {
+        try {
+            $img = @imagecreatefromstring($imageBytes);
+            if (!$img) {
+                return null;
+            }
+
+            $W  = imagesx($img);
+            $H  = imagesy($img);
+            $bw = max(8, (int) round(($box['x1'] - $box['x0']) * $W));
+            $bh = max(8, (int) round(($box['y1'] - $box['y0']) * $H));
+            $x  = max(0, (int) floor($box['x0'] * $W) - $bw);
+            $y  = max(0, (int) floor($box['y0'] * $H) - $bh);
+            $w  = min($W, (int) ceil($box['x1'] * $W) + $bw) - $x;
+            $h  = min($H, (int) ceil($box['y1'] * $H) + $bh) - $y;
+
+            if ($w < 16 || $h < 16) {
+                return null;
+            }
+
+            $crop = imagecreatetruecolor($w, $h);
+            imagecopy($crop, $img, 0, 0, $x, $y, $w, $h);
+            ob_start();
+            imagejpeg($crop, null, 92);
+
+            return [(string) ob_get_clean(), $x, $y, $w, $h];
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Puts the label from the original photograph over the one an AI redraw
+     * wrote its own letters on. Both rectangles are in pixels, from
+     * LabelRestoreService (Gemini, on a close-up). The real label is scaled to cover the drawn one,
+     * centred on it, and blended in over a narrow soft edge.
+     *
+     * Null when the two are not plausibly the same label — very different
+     * shapes — so that nothing is pasted on a guess.
+     *
+     * @param  array{0: int, 1: int, 2: int, 3: int}  $from
+     * @param  array{0: int, 1: int, 2: int, 3: int}  $onto
+     */
+    public function pasteLabel(string $originalBytes, array $from, string $editedBytes, array $onto): ?string
+    {
+        try {
+            $src = @imagecreatefromstring($originalBytes);
+            $dst = @imagecreatefromstring($editedBytes);
+            if (!$src || !$dst) {
+                return null;
+            }
+            imagepalettetotruecolor($dst);
+
+            $ow = $from[2] - $from[0];
+            $oh = $from[3] - $from[1];
+            $ew = $onto[2] - $onto[0];
+            $eh = $onto[3] - $onto[1];
+            if ($ow < 4 || $oh < 3 || $ew < 4 || $eh < 3) {
+                return null;
+            }
+
+            $ratio = ($ow / $oh) / ($ew / $eh);
+            if ($ratio < 0.6 || $ratio > 1.67) {
+                return null;
+            }
+
+            // Cover the drawn label completely, keeping the real one's shape.
+            $sc = max($ew / $ow, $eh / $oh) * 1.04;
+            $tw = max(1, (int) round($ow * $sc));
+            $th = max(1, (int) round($oh * $sc));
+            $tx = (int) round(($onto[0] + $onto[2]) / 2 - $tw / 2);
+            $ty = (int) round(($onto[1] + $onto[3]) / 2 - $th / 2);
+
+            $label = imagecreatetruecolor($tw, $th);
+            imagecopyresampled($label, $src, 0, 0, $from[0], $from[1], $tw, $th, $ow, $oh);
+
+            $W = imagesx($dst);
+            $H = imagesy($dst);
+            $feather = max(1, (int) round(min($tw, $th) * 0.05));
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+
+            for ($y = 0; $y < $th; $y++) {
+                $Y = $ty + $y;
+                if ($Y < 0 || $Y >= $H) {
+                    continue;
+                }
+                for ($x = 0; $x < $tw; $x++) {
+                    $X = $tx + $x;
+                    if ($X < 0 || $X >= $W) {
+                        continue;
+                    }
+                    $edge = min($x, $y, $tw - 1 - $x, $th - 1 - $y);
+                    $a = min(1.0, ($edge + 1) / ($feather + 1));
+                    $l = imagecolorat($label, $x, $y);
+                    $d = imagecolorat($dst, $X, $Y);
+                    $mix = fn (int $sh) => (int) round((($l >> $sh) & 255) * $a + (($d >> $sh) & 255) * (1 - $a));
+                    imagesetpixel($dst, $X, $Y, ($mix(16) << 16) | ($mix(8) << 8) | $mix(0));
+                }
+            }
+
+            ob_start();
+            imagepng($dst, null, 6);
+
+            return (string) ob_get_clean();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
      * Where the garment is in a studio photograph, on a small proxy: a grid
      * (row-major booleans) or null when there is no clear answer.
      *

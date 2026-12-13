@@ -586,24 +586,7 @@ Return only valid JSON. No markdown, no code blocks, no extra text.";
         $originalBytes = $this->shrinkForApi($originalBytes);
         $editedBytes   = $this->shrinkForApi($editedBytes);
 
-        $stand = $mannequinShouldBeGone
-            ? 'The edit was also meant to remove every trace of the mannequin, dress form, hanger or stand. '
-            : 'The mannequin or stand, if there was one, was not meant to change.';
-
-        $prompt = "You will see two photographs for an online store catalogue. The FIRST is the original product photograph. The SECOND is the result of an AI edit that was only meant to put the product on a clean white background. {$stand}
-
-The edit must NOT have changed the product itself. Compare the two and report only CLEAR problems:
-
-- \"invented_parts\": true if the second image shows a part the product in the first image does not have — for example straps, sleeves, a collar, a bodice or extra panels made out of a mannequin's shoulders or torso, extra trims, or a closure, pocket or logo that is not in the original.
-- \"missing_or_changed\": true if the product has lost or changed something it has in the first image — lace, trims, seams, print, logo, label, hardware, text — or its shape, length or proportions are clearly different.
-  Also count it as missing_or_changed if a label, brand name or any lettering on the product reads differently in the second image (different letters, a different brand, new words), or if lace or a pattern has been redrawn into a visibly different design.
-- \"colour_changed\": true if the product's colour is clearly different (lighter, paler, a different shade or tint) from the first image. Be strict here: a garment that looks noticeably lighter, paler, brighter or flatter than in the first image (for example mid-grey satin turned pale silver) is a colour change.
-- \"stand_visible\": true if any part of a mannequin, dress form, hanger, stand, neck, shoulder piece, torso, arm or leg that is not the product is still visible in the second image. Judge this only if the edit was meant to remove the stand; otherwise answer false.
-- \"cropped\": true if part of the product is cut off by the edge of the second image.
-
-Ordinary differences are expected and are NOT problems: slightly different lighting, a cleaner white background, soft re-rendering of fabric texture, small changes in how fabric hangs once a stand is gone, and the product being centred or resized. Be strict about the five problems above and relaxed about everything else.
-
-Return a JSON object with exactly these fields: invented_parts, missing_or_changed, colour_changed, stand_visible, cropped (all booleans) and reason (a short plain sentence naming what is wrong, or an empty string if nothing is). Return only valid JSON. No markdown, no code blocks, no extra text.";
+        $prompt = self::editCheckPrompt($mannequinShouldBeGone);
 
         $payload = [
             'contents' => [[
@@ -631,7 +614,45 @@ Return a JSON object with exactly these fields: invented_parts, missing_or_chang
         $text = $response->json('candidates.0.content.parts.0.text') ?? '';
         if (!$text) return null;
 
-        $data = json_decode($text, true);
+        return self::readEditCheck((string) $text, $mannequinShouldBeGone);
+    }
+
+    /**
+     * The result check's instruction, shared by both checkers (Gemini and
+     * OpenAI) so they judge an edit by the same rules.
+     */
+    public static function editCheckPrompt(bool $mannequinShouldBeGone): string
+    {
+        $stand = $mannequinShouldBeGone
+            ? 'The edit was also meant to remove every trace of the mannequin, dress form, hanger or stand. '
+            : 'The mannequin or stand, if there was one, was not meant to change.';
+
+        $prompt = "You will see two photographs for an online store catalogue. The FIRST is the original product photograph. The SECOND is the result of an AI edit that was only meant to put the product on a clean white background. {$stand}
+
+The edit must NOT have changed the product itself. Compare the two and report only CLEAR problems:
+
+- \"invented_parts\": true if the second image shows a part the product in the first image does not have — for example straps, sleeves, a collar, a bodice or extra panels made out of a mannequin's shoulders or torso, extra trims, or a closure, pocket or logo that is not in the original.
+- \"missing_or_changed\": true if the product has lost or changed something it has in the first image — lace, trims, seams, print, logo, label, hardware, text — or its shape, length or proportions are clearly different.
+  Also count it as missing_or_changed if a label, brand name or any lettering on the product reads differently in the second image (different letters, a different brand, new words), or if lace or a pattern has been redrawn into a visibly different design.
+- \"colour_changed\": true if the product's colour is clearly different (lighter, paler, a different shade or tint) from the first image. Be strict here: a garment that looks noticeably lighter, paler, brighter or flatter than in the first image (for example mid-grey satin turned pale silver) is a colour change.
+- \"stand_visible\": true if any part of a mannequin, dress form, hanger, stand, neck, shoulder piece, torso, arm or leg that is not the product is still visible in the second image. Judge this only if the edit was meant to remove the stand; otherwise answer false.
+- \"cropped\": true if part of the product is cut off by the edge of the second image.
+
+Ordinary differences are expected and are NOT problems: slightly different lighting, a cleaner white background, soft re-rendering of fabric texture, small changes in how fabric hangs once a stand is gone, and the product being centred or resized. Be strict about the five problems above and relaxed about everything else.
+
+Return a JSON object with exactly these fields: invented_parts, missing_or_changed, colour_changed, stand_visible, cropped (all booleans) and reason (a short plain sentence naming what is wrong, or an empty string if nothing is). Return only valid JSON. No markdown, no code blocks, no extra text.";
+
+
+        return $prompt;
+    }
+
+    /**
+     * A checker's JSON answer as ['ok' => bool, 'problems' => [...]], or null
+     * when it is not a usable answer.
+     */
+    public static function readEditCheck(string $text, bool $mannequinShouldBeGone): ?array
+    {
+        $data = json_decode(trim(preg_replace('/^```(?:json)?|```$/m', '', $text)), true);
         if (!is_array($data) || !array_key_exists('invented_parts', $data)) return null;
 
         $labels = [
@@ -884,6 +905,127 @@ Return only valid JSON. No markdown, no code blocks, no extra text.";
         }
     }
 
+    /**
+     * Where the garment's sewn-in neck label is, as fractions of the picture
+     * ['x0','y0','x1','y1'] (0–1); false when there is none; null when Gemini
+     * could not be asked or gave an answer that makes no sense. Used to put the real label back after an AI redraw, which writes
+     * its own letters on a label too small for it to copy.
+     */
+    public function locateNeckLabel(string $imageBytes): array|false|null
+    {
+        $imageBytes = $this->shrinkForApi($imageBytes);
+
+        $prompt = 'This is a garment photograph for an online store. Find the garment\'s sewn-in brand label at '
+            . 'the neck (the woven or printed tag inside the back of the collar, with any small size or care tag '
+            . 'attached directly under it). Return a JSON object with "found" (boolean) and "box_2d": '
+            . '[ymin, xmin, ymax, xmax] on a 0–1000 scale, a tight box round that label (and its attached size '
+            . 'tag) only. If there is no sewn-in label visible, or it is only a paper hang tag, return '
+            . '{"found": false}. Return only valid JSON.';
+
+        $response = $this->postWithRetry([
+            'contents' => [[
+                'parts' => [
+                    ['text' => $prompt],
+                    ['inline_data' => ['mime_type' => $this->detectMimeType($imageBytes), 'data' => base64_encode($imageBytes)]],
+                ],
+            ]],
+            'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.0],
+        ]);
+
+        if (!$response) {
+            return null;
+        }
+
+        $data = json_decode((string) ($response->json('candidates.0.content.parts.0.text') ?? ''), true);
+
+        if (is_array($data) && isset($data[0]) && is_array($data[0])) {
+            $data = $data[0];
+        }
+
+        if (!is_array($data) || !array_key_exists('found', $data)) {
+            return null;
+        }
+
+        if (!$data['found']) {
+            return false;
+        }
+
+        $box = $data['box_2d'] ?? null;
+
+        if (!is_array($box) || count($box) !== 4) {
+            return null;
+        }
+
+        [$y0, $x0, $y1, $x1] = array_map('floatval', array_values($box));
+
+        if ($x1 <= $x0 || $y1 <= $y0 || min($x0, $y0) < 0 || max($x1, $y1) > 1000) {
+            return null;
+        }
+
+        return ['x0' => $x0 / 1000, 'y0' => $y0 / 1000, 'x1' => $x1 / 1000, 'y1' => $y1 / 1000];
+    }
+
+    /**
+     * In a close-up of a garment's neck, each separate sewn-in label (brand
+     * label, size tag, care label), top to bottom, as fractions of the
+     * close-up ['x0','y0','x1','y1'] (0–1). Empty when there are none; null
+     * when Gemini could not be asked or answered nonsense.
+     *
+     * Asked on a close-up because a box on the whole photo is only good to a
+     * per cent or so of the picture, and on a robe that cut the first letter
+     * off the brand name.
+     *
+     * @return list<array{x0: float, y0: float, x1: float, y1: float}>|null
+     */
+    public function locateLabelPieces(string $closeUpBytes): ?array
+    {
+        $closeUpBytes = $this->shrinkForApi($closeUpBytes);
+
+        $prompt = 'This is a close-up of the inside back of a garment\'s neck. Find each separate sewn-in label: '
+            . 'the brand label, and any size tag or care label sewn next to it. Each separate piece of label '
+            . 'cloth is one entry. Return a JSON list, top to bottom, of {"label": "brand"|"size"|"care"|"other", '
+            . '"box_2d": [ymin, xmin, ymax, xmax]} on a 0–1000 scale. Each box must enclose that whole piece of '
+            . 'label cloth exactly, to its outer edges, with every letter inside it, and nothing of the garment '
+            . 'round it. Return [] if there is no sewn-in label. Return only valid JSON.';
+
+        $response = $this->postWithRetry([
+            'contents' => [[
+                'parts' => [
+                    ['text' => $prompt],
+                    ['inline_data' => ['mime_type' => $this->detectMimeType($closeUpBytes), 'data' => base64_encode($closeUpBytes)]],
+                ],
+            ]],
+            'generationConfig' => ['responseMimeType' => 'application/json', 'temperature' => 0.0],
+        ]);
+
+        if (!$response) {
+            return null;
+        }
+
+        $data = json_decode((string) ($response->json('candidates.0.content.parts.0.text') ?? ''), true);
+
+        if (!is_array($data)) {
+            return null;
+        }
+
+        $pieces = [];
+        foreach ($data as $entry) {
+            $box = is_array($entry) ? ($entry['box_2d'] ?? null) : null;
+            if (!is_array($box) || count($box) !== 4) {
+                return null;
+            }
+            [$y0, $x0, $y1, $x1] = array_map('floatval', array_values($box));
+            if ($x1 <= $x0 || $y1 <= $y0 || min($x0, $y0) < 0 || max($x1, $y1) > 1000) {
+                return null;
+            }
+            $pieces[] = ['x0' => $x0 / 1000, 'y0' => $y0 / 1000, 'x1' => $x1 / 1000, 'y1' => $y1 / 1000];
+        }
+
+        usort($pieces, fn ($a, $b) => $a['y0'] <=> $b['y0']);
+
+        return $pieces;
+    }
+
     private function detectMimeType(string $bytes): string
     {
         $header = substr($bytes, 0, 4);
@@ -927,7 +1069,7 @@ Return only valid JSON. No markdown, no code blocks, no extra text.";
                 // The key goes in a header, not the query string. As a query
                 // param it ended up inside every Guzzle exception message and
                 // from there into the log, in plain text, on every timeout.
-                $response = Http::timeout(30)
+                $response = Http::timeout((int) config('services.gemini.timeout', 60))
                     ->withHeaders(['x-goog-api-key' => $this->apiKey])
                     ->post($this->endpoint(), $payload);
 

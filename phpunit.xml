@@ -36,5 +36,6 @@
         <env name="PHOTO_LANE_WINDOW" value="1000"/>
         <!-- The Gemini check on OpenAI results would call the real API from any test that edits with OpenAI and has a key in .env. Tests that want it switch it on themselves. -->
         <env name="OPENAI_VERIFY" value="false"/>
+        <env name="OPENAI_RESTORE_LABEL" value="false"/>
     </php>
 </phpunit>
