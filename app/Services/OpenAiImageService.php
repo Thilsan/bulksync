@@ -163,7 +163,13 @@ class OpenAiImageService
 
         if (!empty($edits['ghost_mannequin'])) {
             $lines[] = 'Remove the mannequin, stand, hanger and any clamps completely, and show the garment as '
-                . 'if worn by an invisible body (a ghost mannequin shot), keeping its natural worn shape.'
+                . 'if worn by an invisible body (a ghost mannequin shot), keeping its natural worn shape. '
+                . 'Everything that is the mannequin\'s own material — its shoulders, shoulder caps, torso, neck, '
+                . 'arms, hips and legs, usually white, grey or a different colour from the garment — is deleted, '
+                . 'never recoloured. Do NOT turn a mannequin\'s shoulders or torso into straps, sleeves, a bodice '
+                . 'or any other part of the garment, and do not add any part the garment does not visibly have. '
+                . 'The garment ends exactly where its own fabric ends in the photo (for example at its top edge '
+                . 'or waistband); beyond that edge there is nothing, only the background.'
                 . ($back
                     ? ' Where the mannequin\'s neck was, show the back of the collar seen from behind.'
                     : ' Where the neck or openings show the inside, show the garment\'s own inside fabric there.');
