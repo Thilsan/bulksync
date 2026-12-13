@@ -124,6 +124,11 @@
                                 @if($item->isPartiallyPublished() && $item->status !== \App\Models\ProductRequest::PUBLISHED)
                                     <span class="mt-1 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-50 text-amber-700 border-amber-200 whitespace-nowrap">{{ $item->partialPublishLabel() }}</span>
                                 @endif
+                        @if($item->status_note)
+                            <p class="mt-1 max-w-[16rem] text-[11px] leading-snug text-gray-500 line-clamp-2" title="{{ $item->status_note }}">
+                                <svg class="inline w-3 h-3 -mt-0.5 mr-0.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 8h10M7 12h6m-9 8l3-3h11a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v11"/></svg>{{ $item->status_note }}
+                            </p>
+                        @endif
                             </td>
                             <td class="px-3 py-3.5">
                                 <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border {{ $item->priorityColor() }}">{{ $item->priorityLabel() }}</span>
@@ -160,6 +165,7 @@
                         \App\Models\ProductRequest::WAITING_MAPPING      => '#fbbf24',
                         \App\Models\ProductRequest::SKU_VERIFIED         => '#2dd4bf',
                         \App\Models\ProductRequest::WAITING_IMAGES       => '#fb923c',
+                        \App\Models\ProductRequest::PHOTOSHOOT_PENDING   => '#e879f9',
                         \App\Models\ProductRequest::PHOTOSHOOT_SCHEDULED => '#c084fc',
                         \App\Models\ProductRequest::PHOTOSHOOT_IN_PROGRESS => '#8b5cf6',
                         \App\Models\ProductRequest::PHOTOSHOOT_COMPLETED => '#a78bfa',

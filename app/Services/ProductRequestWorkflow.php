@@ -34,6 +34,7 @@ class ProductRequestWorkflow
         ProductRequest::WAITING_MAPPING      => ['brand_manager', 'ecommerce'],
         ProductRequest::SKU_VERIFIED         => ['ecommerce'],
         ProductRequest::WAITING_IMAGES       => ['photographer', 'ecommerce'],
+        ProductRequest::PHOTOSHOOT_PENDING   => ['photographer'],
         ProductRequest::PHOTOSHOOT_SCHEDULED => ['photographer'],
         ProductRequest::PHOTOSHOOT_IN_PROGRESS => ['photographer'],
         ProductRequest::PHOTOSHOOT_COMPLETED => ['ecommerce'],
@@ -72,7 +73,9 @@ class ProductRequestWorkflow
 
         $from = $request->status;
 
-        $request->fill(['status' => $to]);
+        // A note belongs to the status it was written for; the caller sets
+        // the new one, if any, after the move.
+        $request->fill(['status' => $to, 'status_note' => null]);
 
         // Reopened by hand: it is no longer published or cancelled, so the
         // stamps that say it was must go, or reporting counts it as closed.

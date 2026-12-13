@@ -15,6 +15,7 @@ class ProductRequest extends Model
     public const WAITING_MAPPING      = 'waiting_for_mapping';
     public const SKU_VERIFIED         = 'sku_verified';
     public const WAITING_IMAGES       = 'waiting_for_images';
+    public const PHOTOSHOOT_PENDING   = 'photoshoot_pending';
     public const PHOTOSHOOT_SCHEDULED = 'photoshoot_scheduled';
     public const PHOTOSHOOT_IN_PROGRESS = 'photoshoot_in_progress';
     public const PHOTOSHOOT_COMPLETED = 'photoshoot_completed';
@@ -87,6 +88,9 @@ class ProductRequest extends Model
         // generator look like it had nothing happening for weeks.
         self::AI_CONTENT,
         self::WAITING_IMAGES,
+        // Set by hand when the products are in and the shoot still has to be
+        // booked. Booking it moves the request on.
+        self::PHOTOSHOOT_PENDING,
         self::PHOTOSHOOT_SCHEDULED,
         self::PHOTOSHOOT_IN_PROGRESS,
         self::PHOTOSHOOT_COMPLETED,
@@ -106,6 +110,7 @@ class ProductRequest extends Model
         self::WAITING_MAPPING      => 'Waiting for Mapping',
         self::SKU_VERIFIED         => 'SKU Mapped',
         self::WAITING_IMAGES       => 'Waiting for Images',
+        self::PHOTOSHOOT_PENDING   => 'Photoshoot Pending',
         self::PHOTOSHOOT_SCHEDULED => 'Photoshoot Scheduled',
         self::PHOTOSHOOT_IN_PROGRESS => 'Photoshoot In Progress',
         self::PHOTOSHOOT_COMPLETED => 'Photoshoot Completed',
@@ -125,6 +130,7 @@ class ProductRequest extends Model
         self::WAITING_MAPPING      => 'bg-amber-50 text-amber-700 border-amber-200',
         self::SKU_VERIFIED         => 'bg-teal-50 text-teal-700 border-teal-200',
         self::WAITING_IMAGES       => 'bg-orange-50 text-orange-700 border-orange-200',
+        self::PHOTOSHOOT_PENDING   => 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200',
         self::PHOTOSHOOT_SCHEDULED => 'bg-purple-50 text-purple-700 border-purple-200',
         self::PHOTOSHOOT_IN_PROGRESS => 'bg-violet-50 text-violet-700 border-violet-200',
         self::PHOTOSHOOT_COMPLETED => 'bg-purple-50 text-purple-700 border-purple-200',
@@ -171,6 +177,12 @@ class ProductRequest extends Model
             'role_key' => 'photographer',
             'field' => 'photographer_id',
             'what'  => 'Gather the product images. If a photoshoot is needed, book it and set the shoot date when you move the request on.',
+        ],
+        self::PHOTOSHOOT_PENDING => [
+            'role'  => 'Photoshoot Coordinator',
+            'role_key' => 'photographer',
+            'field' => 'photographer_id',
+            'what'  => 'The products are ready to be photographed but no shoot is booked yet. Book it in the Photoshoot Schedule and the request moves on.',
         ],
         self::PHOTOSHOOT_SCHEDULED => [
             'role'  => 'Photoshoot Coordinator',
@@ -696,6 +708,7 @@ class ProductRequest extends Model
         'images_url',
         'images_quality_confirmed_at',
         'images_problem_note',
+        'status_note',
         'images_return_to',
         'photoshoot_required',
         'photoshoot_scheduled_at',
@@ -1819,7 +1832,7 @@ class ProductRequest extends Model
             // here rather than with the copy: editing is what the people who
             // took the pictures do to them.
             'stages' => [
-                self::WAITING_IMAGES, self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_IN_PROGRESS,
+                self::WAITING_IMAGES, self::PHOTOSHOOT_PENDING, self::PHOTOSHOOT_SCHEDULED, self::PHOTOSHOOT_IN_PROGRESS,
                 self::PHOTOSHOOT_COMPLETED, self::IMAGE_EDITING,
             ],
         ],
@@ -1854,7 +1867,7 @@ class ProductRequest extends Model
 
             // Set by hand only, so they show in the stepper only while the
             // request is on them (the check above).
-            self::INTEGRATION_ISSUE => false,
+            self::INTEGRATION_ISSUE, self::PHOTOSHOOT_PENDING => false,
 
             // Retired stages. Editing is part of the photoshoot — the people who
             // take the pictures finish them — so there is no separate editing
@@ -2518,6 +2531,7 @@ class ProductRequest extends Model
     {
         return $query->whereIn('status', [
             self::WAITING_IMAGES,
+            self::PHOTOSHOOT_PENDING,
             self::PHOTOSHOOT_SCHEDULED,
             self::PHOTOSHOOT_IN_PROGRESS,
             self::PHOTOSHOOT_COMPLETED,

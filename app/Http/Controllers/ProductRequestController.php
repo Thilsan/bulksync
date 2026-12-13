@@ -62,6 +62,7 @@ class ProductRequestController extends Controller implements HasMiddleware
             'owner_label'    => 'Photoshoot Coordinator',
             'stages'         => [
                 ProductRequest::WAITING_IMAGES,
+                ProductRequest::PHOTOSHOOT_PENDING,
                 ProductRequest::PHOTOSHOOT_SCHEDULED,
                 ProductRequest::PHOTOSHOOT_IN_PROGRESS,
                 ProductRequest::PHOTOSHOOT_COMPLETED,
@@ -123,7 +124,7 @@ class ProductRequestController extends Controller implements HasMiddleware
             'waiting_mapping_skus' => (int) $base()->where('status', ProductRequest::WAITING_MAPPING)->sum('total_skus')
                                     - (int) $base()->where('status', ProductRequest::WAITING_MAPPING)->sum('mapped_skus'),
             'in_progress'       => $base()->inProgress()->count(),
-            'waiting_photoshoot'=> $base()->whereIn('status', [ProductRequest::WAITING_IMAGES, ProductRequest::PHOTOSHOOT_SCHEDULED, ProductRequest::PHOTOSHOOT_IN_PROGRESS])->count(),
+            'waiting_photoshoot'=> $base()->whereIn('status', [ProductRequest::WAITING_IMAGES, ProductRequest::PHOTOSHOOT_PENDING, ProductRequest::PHOTOSHOOT_SCHEDULED, ProductRequest::PHOTOSHOOT_IN_PROGRESS])->count(),
             'qa_review'         => $base()->where('status', ProductRequest::QA_REVIEW)->count(),
             'on_hold'           => $base()->onHold()->count(),
             // Publishing closes a request, so live and done are the same number.
@@ -1632,6 +1633,12 @@ class ProductRequestController extends Controller implements HasMiddleware
         );
 
         if ($moved) {
+            // The note typed with the change, shown under the status in the
+            // list. transition() has just cleared the previous one.
+            if (filled($remarks)) {
+                $productRequest->update(['status_note' => mb_substr(trim($remarks), 0, 500)]);
+            }
+
             $this->matchShootToStage($productRequest, $user);
         }
 
@@ -1653,6 +1660,7 @@ class ProductRequestController extends Controller implements HasMiddleware
         }
 
         $shoot = match ($productRequest->status) {
+            ProductRequest::PHOTOSHOOT_PENDING     => ProductRequest::SHOOT_PENDING,
             ProductRequest::PHOTOSHOOT_SCHEDULED   => ProductRequest::SHOOT_SCHEDULED,
             ProductRequest::PHOTOSHOOT_IN_PROGRESS => ProductRequest::SHOOT_IN_PROGRESS,
             ProductRequest::PHOTOSHOOT_COMPLETED,

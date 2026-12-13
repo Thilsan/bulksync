@@ -396,6 +396,8 @@
                         => 'Change the status when the photos are edited.',
                     $request->status === \App\Models\ProductRequest::INTEGRATION_ISSUE
                         => 'Change the status once the integration problem is fixed.',
+                    $request->status === \App\Models\ProductRequest::PHOTOSHOOT_PENDING
+                        => 'Moves on when the shoot is booked in the Photoshoot Schedule.',
                     default
                         => ($request->publishesToShopify() ? 'Goes live when you click Publish.' : 'Goes live by itself once the products are published on Shopify.'),
                 };

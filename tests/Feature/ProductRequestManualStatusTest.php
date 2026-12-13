@@ -65,7 +65,8 @@ class ProductRequestManualStatusTest extends TestCase
 
     public function test_the_new_statuses_have_labels_and_colours(): void
     {
-        foreach ([ProductRequest::INTEGRATION_ISSUE, ProductRequest::PHOTOSHOOT_IN_PROGRESS, ProductRequest::IMAGE_EDITING] as $status) {
+        foreach ([ProductRequest::INTEGRATION_ISSUE, ProductRequest::PHOTOSHOOT_IN_PROGRESS, ProductRequest::IMAGE_EDITING,
+                  ProductRequest::PHOTOSHOOT_PENDING] as $status) {
             $this->assertArrayHasKey($status, ProductRequest::STATUS_LABELS);
             $this->assertArrayHasKey($status, ProductRequest::STATUS_COLORS);
             $this->assertArrayHasKey($status, ProductRequest::STAGE_GUIDE);
