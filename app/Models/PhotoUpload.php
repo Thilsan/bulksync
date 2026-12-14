@@ -140,36 +140,50 @@ class PhotoUpload extends Model
      * Live status is for after the edit: before that there is nothing on the
      * store to check. One already set stays changeable whatever the edit does.
      */
-    /** Statuses the automatic "Live" may replace. Wrong push and Not mapped are a person's call. */
+    /**
+     * Statuses the automatic update may replace. Wrong push and Not mapped are
+     * a person's call, and a shoot that is Live is never taken back down.
+     */
     public const LIVE_AUTO_REPLACES = [null, self::LIVE_ONGOING, self::LIVE_PARTIAL];
 
     /**
-     * Mark the shoot Live once every SKU on its request is published on
-     * Shopify. Only after the edit is done: before that the products may be
-     * live with the supplier's pictures, not this shoot's. Returns whether it
-     * changed anything.
+     * Follow Shopify: Live once every SKU on the request is published,
+     * Partially live once some are. Only after the edit is done: before that
+     * the products may be live with the supplier's pictures, not this shoot's.
+     * Returns whether it changed anything.
      */
-    public function markLiveIfPublished(): bool
+    public function applyShopifyLiveStatus(): bool
     {
         $request = $this->productRequest;
 
         if (!$request
             || !in_array($this->live_status, self::LIVE_AUTO_REPLACES, true)
-            || !in_array($this->editStatus(), [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY], true)
-            || !$request->isFullyLive()) {
+            || !in_array($this->editStatus(), [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY], true)) {
+            return false;
+        }
+
+        $progress = $request->publishProgress();
+
+        $target = match (true) {
+            $request->isFullyLive() => self::LIVE_LIVE,
+            $progress['live'] > 0   => self::LIVE_PARTIAL,
+            default                 => null,
+        };
+
+        if ($target === null || $target === $this->live_status) {
             return false;
         }
 
         $this->update([
-            'live_status'    => self::LIVE_LIVE,
-            'live_status_by' => null,       // shown as "automatically"
+            'live_status'    => $target,
+            'live_status_by' => null,       // shown as "Set automatically"
             'live_status_at' => now(),
         ]);
 
         return true;
     }
 
-    /** Run markLiveIfPublished() over every linked shoot that is not Live yet, or one request's. */
+    /** Run applyShopifyLiveStatus() over every linked shoot that is not Live yet, or one request's. */
     public static function syncLiveStatuses(?ProductRequest $request = null): int
     {
         $changed = 0;
@@ -183,7 +197,7 @@ class PhotoUpload extends Model
             ->withEditStatus()
             ->chunkById(100, function ($uploads) use (&$changed) {
                 foreach ($uploads as $upload) {
-                    $changed += (int) $upload->markLiveIfPublished();
+                    $changed += (int) $upload->applyShopifyLiveStatus();
                 }
             });
 

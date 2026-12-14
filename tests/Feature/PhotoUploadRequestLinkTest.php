@@ -191,7 +191,7 @@ class PhotoUploadRequestLinkTest extends TestCase
         $upload = PhotoUpload::create(array_merge([
             'user_id' => $this->photographer->id, 'product_request_id' => $request->id,
             'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Dan John',
-            'prefix' => 'photoshoots/x/dan-john', 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
+            'prefix' => 'photoshoots/x/dan-john-' . uniqid(), 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
         ], $attributes));
 
         \App\Models\PhotoEditSession::create([
@@ -216,8 +216,14 @@ class PhotoUploadRequestLinkTest extends TestCase
         $upload = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_ONGOING, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
         $this->skus($shoot, [true, false]);
 
+        // Half published: Partially live, set automatically.
+        $this->assertSame(1, PhotoUpload::syncLiveStatuses());
+        $upload->refresh();
+        $this->assertSame(PhotoUpload::LIVE_PARTIAL, $upload->live_status);
+        $this->assertNull($upload->live_status_by);
+
+        // Nothing new: left alone.
         $this->assertSame(0, PhotoUpload::syncLiveStatuses());
-        $this->assertSame(PhotoUpload::LIVE_ONGOING, $upload->fresh()->live_status);
 
         $shoot->skus()->update(['shopify_published' => true]);
 
@@ -246,5 +252,23 @@ class PhotoUploadRequestLinkTest extends TestCase
 
         $this->assertNull($unedited->fresh()->live_status);
         $this->assertSame(PhotoUpload::LIVE_WRONG, $wrong->fresh()->live_status);
+    }
+
+    public function test_nothing_published_changes_nothing_and_live_is_never_taken_down(): void
+    {
+        $shoot = $this->shoot();
+        $this->skus($shoot, [false, false]);
+
+        $untouched = $this->editedUpload($shoot);
+        $live      = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+
+        PhotoUpload::syncLiveStatuses();
+        $this->assertNull($untouched->fresh()->live_status);
+
+        $shoot->skus()->first()->update(['shopify_published' => true]);
+        PhotoUpload::syncLiveStatuses();
+
+        $this->assertSame(PhotoUpload::LIVE_PARTIAL, $untouched->fresh()->live_status);
+        $this->assertSame(PhotoUpload::LIVE_LIVE, $live->fresh()->live_status);
     }
 }
