@@ -327,18 +327,10 @@ Schedule::job(new RecheckProductRequestMappingsJob, 'maintenance')
     ->name('recheck-product-request-mappings')
     ->withoutOverlapping();
 
-// Shoot folders linked to a request turn Live once every SKU on it is
-// published. The SKU check does it as it runs; this catches a shoot whose
-// edit finished after its request went live. Reads the database only.
-Schedule::call(fn () => \App\Models\PhotoUpload::syncLiveStatuses())
-    ->hourly()
-    ->name('photo-uploads-auto-live')
-    ->withoutOverlapping();
-
-// …and the Shopify side of it: re-reads Shopify for requests with an edited
-// shoot that is not Live yet, which the mapping re-check above never covers
-// once a request is fully mapped. Half past, so it does not queue behind the
-// mapping re-check on the single maintenance worker.
+// Shoots whose edit is done turn Partially live / Live by themselves: the
+// SKUs their photos were edited for are looked up on Shopify. Half past, so
+// it does not queue behind the mapping re-check on the single maintenance
+// worker.
 Schedule::job(new \App\Jobs\RefreshShootLiveStatusJob, 'maintenance')
     ->hourlyAt(30)
     ->name('refresh-shoot-live-status')

@@ -1285,14 +1285,6 @@ class ProductRequest extends Model
 
     protected ?array $publishProgress = null;
 
-    /** Every one of its products is on Shopify and published. */
-    public function isFullyLive(): bool
-    {
-        $p = $this->publishProgress();
-
-        return $p['total'] > 0 && $p['live'] === $p['total'];
-    }
-
     /** Some of its products are live on Shopify and some are not, at whatever stage it is. */
     public function isPartiallyPublished(): bool
     {

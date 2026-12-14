@@ -76,9 +76,15 @@
             @if ($upload->live_status_by)
                 by <span class="font-medium text-gray-700">{{ $upload->liveStatusUser?->name ?? 'a removed user' }}</span>
             @else
-                <span class="font-medium text-gray-700" title="{{ $upload->live_status === \App\Models\PhotoUpload::LIVE_LIVE ? 'Every SKU on the request is published on Shopify' : 'Some of the SKUs on the request are published on Shopify' }}">Set automatically</span>
+                <span class="font-medium text-gray-700" title="From Shopify: the SKUs this shoot's photos were edited for">Set automatically</span>
             @endif
             <span class="block text-gray-400">{{ $upload->live_status_at->format('d M, H:i') }}</span>
+        </span>
+    @endif
+
+    @if ($open && $upload->shop_checked_at && $upload->shop_total_skus)
+        <span class="text-xs text-gray-500" title="Last Shopify check {{ $upload->shop_checked_at->format('d M, H:i') }}">
+            {{ $upload->shop_live_skus }} of {{ $upload->shop_total_skus }} SKUs live
         </span>
     @endif
 </div>

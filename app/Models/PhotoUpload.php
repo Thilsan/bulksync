@@ -58,6 +58,7 @@ class PhotoUpload extends Model
         'user_id', 'product_request_id', 'shoot_date', 'category', 'categories', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
         'live_status', 'live_status_by', 'live_status_at',
+        'shop_checked_at', 'shop_live_skus', 'shop_total_skus',
     ];
 
     protected function casts(): array
@@ -68,6 +69,7 @@ class PhotoUpload extends Model
             'verified_at'    => 'datetime',
             'folders'        => 'array',
             'live_status_at' => 'datetime',
+            'shop_checked_at' => 'datetime',
         ];
     }
 
@@ -146,68 +148,110 @@ class PhotoUpload extends Model
      */
     public const LIVE_AUTO_REPLACES = [null, self::LIVE_ONGOING, self::LIVE_PARTIAL];
 
+    /** Edit states after which the shoot's own photos are what Shopify shows. */
+    public const EDIT_DONE = [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY];
+
     /**
-     * Follow Shopify: Live once every SKU on the request is published,
-     * Partially live once some are. Only after the edit is done: before that
-     * the products may be live with the supplier's pictures, not this shoot's.
-     * Returns whether it changed anything.
+     * The SKUs this shoot's photos were edited for: the variant a photo was
+     * pushed to, or else the SKU read from its folder. Every edit run of the
+     * shoot counts, so folders edited separately are all included.
+     *
+     * @return list<string>
      */
-    public function applyShopifyLiveStatus(): bool
+    public function photoSkus(): array
     {
-        $request = $this->productRequest;
-
-        if (!$request
-            || !in_array($this->live_status, self::LIVE_AUTO_REPLACES, true)
-            || !in_array($this->editStatus(), [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY], true)) {
-            return false;
-        }
-
-        $progress = $request->publishProgress();
-
-        $target = match (true) {
-            $request->isFullyLive() => self::LIVE_LIVE,
-            $progress['live'] > 0   => self::LIVE_PARTIAL,
-            default                 => null,
-        };
-
-        if ($target === null || $target === $this->live_status) {
-            return false;
-        }
-
-        $this->update([
-            'live_status'    => $target,
-            'live_status_by' => null,       // shown as "Set automatically"
-            'live_status_at' => now(),
-        ]);
-
-        return true;
+        return PhotoEditItem::query()
+            ->join('photo_edit_sessions', 'photo_edit_sessions.id', '=', 'photo_edit_items.photo_edit_session_id')
+            ->where('photo_edit_sessions.photo_upload_id', $this->id)
+            ->selectRaw("coalesce(nullif(photo_edit_items.variant_sku, ''), photo_edit_items.sku_detected) as sku")
+            ->distinct()
+            ->pluck('sku')
+            ->map(fn ($sku) => trim((string) $sku))
+            ->filter(fn ($sku) => $sku !== '')
+            ->unique(fn ($sku) => mb_strtolower($sku))
+            ->values()
+            ->all();
     }
 
-    /** Run applyShopifyLiveStatus() over every linked shoot that is not Live yet, or one request's. */
-    public static function syncLiveStatuses(?ProductRequest $request = null): int
+    /** The store the shoot was edited for: its newest edit run's, else its uploader's. */
+    public function shopifyStore(): ?Store
     {
-        $changed = 0;
+        $storeId = $this->editSessions()->whereNotNull('store_id')->latest('id')->value('store_id');
 
-        self::query()
-            ->whereNotNull('product_request_id')
-            ->when($request, fn ($q) => $q->where('product_request_id', $request->id))
+        return $storeId ? Store::find($storeId) : Store::getActive($this->user_id);
+    }
+
+    /**
+     * Record a Shopify answer for this shoot's SKUs and follow it: Live once
+     * every SKU is published, Partially live once some are. Only after the
+     * edit is done (before that the products may be live with the supplier's
+     * pictures, not this shoot's), and never over a person's Wrong push or Not
+     * mapped, nor taking a Live shoot back down. Returns whether the status
+     * changed.
+     *
+     * @param  list<string>  $skus
+     * @param  array<string, list<array<string, mixed>>>  $found  findVariantsBySkus() answer
+     */
+    public function applyShopifyAnswer(array $skus, array $found): bool
+    {
+        $live = 0;
+        foreach ($skus as $sku) {
+            $variants = $found[$sku] ?? [];
+            if (collect($variants)->contains(fn ($v) => (bool) ($v['published'] ?? false))) {
+                $live++;
+            }
+        }
+        $total = count($skus);
+
+        $attributes = ['shop_checked_at' => now(), 'shop_live_skus' => $live, 'shop_total_skus' => $total];
+
+        $target = match (true) {
+            $total > 0 && $live === $total => self::LIVE_LIVE,
+            $live > 0                      => self::LIVE_PARTIAL,
+            default                        => null,
+        };
+
+        $changes = $target !== null
+            && $target !== $this->live_status
+            && in_array($this->live_status, self::LIVE_AUTO_REPLACES, true)
+            && in_array($this->editStatus(), self::EDIT_DONE, true);
+
+        if ($changes) {
+            $attributes += [
+                'live_status'    => $target,
+                'live_status_by' => null,       // shown as "Set automatically"
+                'live_status_at' => now(),
+            ];
+        }
+
+        $this->update($attributes);
+
+        return $changes;
+    }
+
+    /**
+     * Shoots the hourly check looks at: the edit is done and the automatic
+     * update may still change the status. The edit status is worked out in
+     * PHP, so this loads the candidates; there are only as many as shoots.
+     *
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public static function awaitingShopify()
+    {
+        return self::query()
             ->where(fn ($q) => $q->whereNull('live_status')
                 ->orWhereIn('live_status', array_filter(self::LIVE_AUTO_REPLACES)))
-            ->with('productRequest')
+            ->whereHas('editSessions')
             ->withEditStatus()
-            ->chunkById(100, function ($uploads) use (&$changed) {
-                foreach ($uploads as $upload) {
-                    $changed += (int) $upload->applyShopifyLiveStatus();
-                }
-            });
-
-        return $changed;
+            ->get()
+            ->filter(fn (self $upload) => in_array($upload->editStatus(), self::EDIT_DONE, true))
+            ->values();
     }
 
     public function liveStatusOpen(): bool
     {
         return $this->live_status !== null
-            || in_array($this->editStatus(), [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY], true);
+            || in_array($this->editStatus(), self::EDIT_DONE, true);
     }
 
     // ── Editing ──────────────────────────────────────────────────────────────

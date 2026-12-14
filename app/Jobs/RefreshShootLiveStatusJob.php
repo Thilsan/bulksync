@@ -3,8 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\PhotoUpload;
-use App\Models\ProductRequest;
-use App\Services\SkuMappingService;
+use App\Services\ShopifyService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -13,15 +12,13 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Keeps a shoot's live status in step with Shopify without anyone pressing
- * Check SKUs.
+ * Keeps each shoot's live status in step with Shopify without anyone setting it.
  *
- * The mapping re-check only looks at requests still being mapped, so a fully
- * mapped request at Photo Editing — or one already closed as Published — never
- * had its Shopify flags refreshed, and its shoot sat on Ongoing. This re-reads
- * Shopify for just the requests that have an edited shoot folder that is not
- * Live yet; the SKU check then sets Partially live or Live. Once a shoot is
- * Live its request drops out, so the Shopify calls stay few.
+ * Looks up the SKUs the shoot's own photos were edited for (not a request's
+ * list, so shoots uploaded without a request are covered too) and sets
+ * Partially live once some are published, Live once all are. Only shoots whose
+ * edit is done and that are not Live yet are checked, oldest check first, so a
+ * shoot drops out once it is Live and the Shopify calls stay few.
  */
 class RefreshShootLiveStatusJob implements ShouldQueue
 {
@@ -30,66 +27,53 @@ class RefreshShootLiveStatusJob implements ShouldQueue
     public int $timeout = 3600;
     public int $tries   = 1;
 
-    /** Same cap as the mapping re-check: a backlog can never hold the worker. */
+    /** A backlog can never hold the maintenance worker for long. */
     public const MAX_PER_RUN = 50;
 
-    /** Checked more recently than this (by hand, or by the mapping re-check): skipped this round. */
+    /** Checked more recently than this: skipped this round. */
     public const FRESH_MINUTES = 50;
 
-    public function handle(SkuMappingService $mapping): void
+    public function handle(): void
     {
-        $ids = self::requestIds();
+        $uploads = PhotoUpload::awaitingShopify()
+            ->filter(fn (PhotoUpload $u) => !$u->shop_checked_at || $u->shop_checked_at->lt(now()->subMinutes(self::FRESH_MINUTES)))
+            ->sortBy(fn (PhotoUpload $u) => $u->shop_checked_at?->timestamp ?? 0)
+            ->take(self::MAX_PER_RUN);
 
-        if ($ids === []) {
-            return;
-        }
+        $shops   = [];
+        $checked = 0;
+        $changed = 0;
 
-        $requests = ProductRequest::query()
-            ->whereIn('id', $ids)
-            ->where('total_skus', '>', 0)
-            // Filed without a check, and meant to stay that way until somebody
-            // presses Check SKUs on the request.
-            ->where('validation_status', '!=', 'skipped')
-            ->where(fn ($q) => $q->whereNull('validated_at')
-                ->orWhere('validated_at', '<', now()->subMinutes(self::FRESH_MINUTES)))
-            ->orderBy('validated_at')   // longest since a check first; nulls lead
-            ->limit(self::MAX_PER_RUN)
-            ->get();
-
-        foreach ($requests as $request) {
+        foreach ($uploads as $upload) {
             try {
-                // Saves each SKU's published flag, then sets the shoot's status.
-                $mapping->validate($request);
+                $skus = $upload->photoSkus();
+
+                if ($skus === []) {
+                    $upload->update(['shop_checked_at' => now(), 'shop_live_skus' => 0, 'shop_total_skus' => 0]);
+                    continue;
+                }
+
+                $store = $upload->shopifyStore();
+                if (!$store) {
+                    Log::warning("RefreshShootLiveStatusJob: no store for upload {$upload->id}.");
+                    continue;
+                }
+
+                $shops[$store->id] ??= app(ShopifyService::class, ['store' => $store]);
+
+                // Throws on a failed lookup: a Shopify hiccup must not read as
+                // "nothing published". The shoot is simply tried next hour.
+                $found = $shops[$store->id]->findVariantsBySkus($skus, throwOnFailure: true);
+
+                $changed += (int) $upload->applyShopifyAnswer($skus, $found);
+                $checked++;
             } catch (\Throwable $e) {
-                Log::error("RefreshShootLiveStatusJob: {$request->reference} failed: " . $e->getMessage());
+                Log::error("RefreshShootLiveStatusJob: upload {$upload->id} failed: " . $e->getMessage());
             }
         }
 
-        if ($requests->isNotEmpty()) {
-            Log::info('RefreshShootLiveStatusJob: re-checked ' . $requests->count() . ' request(s) for shoot live status.');
+        if ($checked > 0) {
+            Log::info("RefreshShootLiveStatusJob: checked {$checked} shoot(s) on Shopify, {$changed} status change(s).");
         }
-    }
-
-    /**
-     * Requests with a linked shoot whose edit is done and whose live status the
-     * automatic update may still change. The edit status is worked out in PHP,
-     * so only those few shoots are loaded, not their requests' SKUs.
-     *
-     * @return list<int>
-     */
-    public static function requestIds(): array
-    {
-        return PhotoUpload::query()
-            ->whereNotNull('product_request_id')
-            ->where(fn ($q) => $q->whereNull('live_status')
-                ->orWhereIn('live_status', array_filter(PhotoUpload::LIVE_AUTO_REPLACES)))
-            ->withEditStatus()
-            ->get()
-            ->filter(fn (PhotoUpload $upload) => in_array($upload->editStatus(),
-                [PhotoUpload::EDIT_COMPLETED, PhotoUpload::EDIT_PUSHING, PhotoUpload::EDIT_SHOPIFY], true))
-            ->pluck('product_request_id')
-            ->unique()
-            ->values()
-            ->all();
     }
 }

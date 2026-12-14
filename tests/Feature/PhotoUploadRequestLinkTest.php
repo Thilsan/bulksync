@@ -184,135 +184,141 @@ class PhotoUploadRequestLinkTest extends TestCase
             ->assertJsonValidationErrors('product_request_id');
     }
 
-    // ── Live status follows Shopify ──────────────────────────────────────────
+    // ── Live status follows Shopify, by the shoot's own SKUs ─────────────────
 
-    private function editedUpload(ProductRequest $request, array $attributes = []): PhotoUpload
+    /** A finished upload with one completed edit run whose photos are for these SKUs. */
+    private function editedUpload(array $skus = ['SKU-A', 'SKU-B'], array $attributes = [], string $runStatus = 'completed'): PhotoUpload
     {
         $upload = PhotoUpload::create(array_merge([
-            'user_id' => $this->photographer->id, 'product_request_id' => $request->id,
+            'user_id' => $this->photographer->id,
             'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Dan John',
             'prefix' => 'photoshoots/x/dan-john-' . uniqid(), 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
         ], $attributes));
 
-        \App\Models\PhotoEditSession::create([
-            'user_id' => $this->photographer->id, 'name' => 'Run', 'onedrive_link' => '', 'source' => 'photoshoot',
-            'photo_upload_id' => $upload->id, 'matching_mode' => 'sku_barcode', 'edits' => [], 'status' => 'completed',
-            'scan_status' => 'scanned', 'total_files' => 1, 'edited_files' => 1,
+        $run = \App\Models\PhotoEditSession::create([
+            'user_id' => $this->photographer->id, 'store_id' => $this->store->id, 'name' => 'Run', 'onedrive_link' => '', 'source' => 'photoshoot',
+            'photo_upload_id' => $upload->id, 'matching_mode' => 'sku_barcode', 'edits' => [], 'status' => $runStatus,
+            'scan_status' => 'scanned', 'total_files' => count($skus), 'edited_files' => $runStatus === 'completed' ? count($skus) : 0,
         ]);
+
+        foreach ($skus as $i => $sku) {
+            // Two photos per SKU: the SKU must still count once.
+            foreach ([1, 2] as $n) {
+                \App\Models\PhotoEditItem::create([
+                    'photo_edit_session_id' => $run->id, 'filename' => "{$sku}-{$n}.jpg", 'sku_detected' => $sku, 'status' => 'edited',
+                ]);
+            }
+        }
 
         return $upload;
     }
 
-    private function skus(ProductRequest $request, array $published): void
+    /** Shopify answers with these SKUs published (true) or draft (false); the rest are not found. Records lookups. */
+    private function fakeShopify(\ArrayObject $published, ?\ArrayObject $asked = null): void
     {
-        foreach ($published as $i => $live) {
-            $request->skus()->create(['sku' => "SKU{$i}", 'in_shopify' => true, 'shopify_published' => $live]);
-        }
+        $asked ??= new \ArrayObject();
+        $this->app->bind(\App\Services\ShopifyService::class, fn () => new class($published, $asked) extends \App\Services\ShopifyService {
+            public function __construct(private \ArrayObject $published, private \ArrayObject $asked) {}
+
+            public function findVariantsBySkus(array $skus, bool $throwOnFailure = false): array
+            {
+                $this->asked[] = $skus;
+                $out = [];
+                foreach ($skus as $sku) {
+                    if (isset($this->published[$sku])) {
+                        $out[$sku] = [['product_id' => '1', 'published' => $this->published[$sku]]];
+                    }
+                }
+
+                return $out;
+            }
+        });
     }
 
-    public function test_the_shoot_turns_live_once_every_sku_is_published(): void
+    private function runJob(): void
     {
-        $shoot  = $this->shoot();
-        $upload = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_ONGOING, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
-        $this->skus($shoot, [true, false]);
+        app()->call([new \App\Jobs\RefreshShootLiveStatusJob, 'handle']);
+    }
 
-        // Half published: Partially live, set automatically.
-        $this->assertSame(1, PhotoUpload::syncLiveStatuses());
+    public function test_a_shoot_turns_partially_live_then_live_by_its_photo_skus(): void
+    {
+        // No request linked: the photos' own SKUs are what is checked.
+        $upload = $this->editedUpload(['SKU-A', 'SKU-B'], ['live_status' => PhotoUpload::LIVE_ONGOING, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+
+        $published = new \ArrayObject(['SKU-A' => true, 'SKU-B' => false]);
+        $this->fakeShopify($published);
+
+        $this->runJob();
         $upload->refresh();
         $this->assertSame(PhotoUpload::LIVE_PARTIAL, $upload->live_status);
         $this->assertNull($upload->live_status_by);
+        $this->assertSame([1, 2], [$upload->shop_live_skus, $upload->shop_total_skus]);
 
-        // Nothing new: left alone.
-        $this->assertSame(0, PhotoUpload::syncLiveStatuses());
+        $published['SKU-B'] = true;
+        $upload->update(['shop_checked_at' => now()->subHours(2)]);
 
-        $shoot->skus()->update(['shopify_published' => true]);
-
-        $this->assertSame(1, PhotoUpload::syncLiveStatuses());
+        $this->runJob();
         $upload->refresh();
         $this->assertSame(PhotoUpload::LIVE_LIVE, $upload->live_status);
-        $this->assertNull($upload->live_status_by);
 
-        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('Set automatically');
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
+            ->assertSee('Set automatically')
+            ->assertSee('2 of 2 SKUs live');
     }
 
     public function test_it_waits_for_the_edit_and_leaves_a_persons_call_alone(): void
     {
-        $shoot = $this->shoot();
-        $this->skus($shoot, [true, true]);
+        $published = new \ArrayObject(['SKU-A' => true, 'SKU-B' => true]);
+        $asked = new \ArrayObject();
+        $this->fakeShopify($published, $asked);
 
-        // Not edited yet: the products are live with someone else's pictures.
-        $unedited = PhotoUpload::create([
-            'user_id' => $this->photographer->id, 'product_request_id' => $shoot->id,
-            'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Raw',
-            'prefix' => 'photoshoots/x/raw', 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
-        ]);
-        $wrong = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_WRONG, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+        $editing = $this->editedUpload(['SKU-A', 'SKU-B'], [], 'processing');
+        $wrong   = $this->editedUpload(['SKU-A', 'SKU-B'], ['live_status' => PhotoUpload::LIVE_WRONG, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+        $live    = $this->editedUpload(['SKU-A', 'SKU-B'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
 
-        PhotoUpload::syncLiveStatuses();
+        $this->runJob();
 
-        $this->assertNull($unedited->fresh()->live_status);
+        $this->assertNull($editing->fresh()->live_status);
         $this->assertSame(PhotoUpload::LIVE_WRONG, $wrong->fresh()->live_status);
-    }
-
-    public function test_nothing_published_changes_nothing_and_live_is_never_taken_down(): void
-    {
-        $shoot = $this->shoot();
-        $this->skus($shoot, [false, false]);
-
-        $untouched = $this->editedUpload($shoot);
-        $live      = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
-
-        PhotoUpload::syncLiveStatuses();
-        $this->assertNull($untouched->fresh()->live_status);
-
-        $shoot->skus()->first()->update(['shopify_published' => true]);
-        PhotoUpload::syncLiveStatuses();
-
-        $this->assertSame(PhotoUpload::LIVE_PARTIAL, $untouched->fresh()->live_status);
         $this->assertSame(PhotoUpload::LIVE_LIVE, $live->fresh()->live_status);
+        $this->assertCount(0, $asked, 'None of them needed a Shopify call.');
     }
 
-    // ── Hourly Shopify re-check for shoots not Live yet ──────────────────────
-
-    /** Records which requests the job re-checks, without calling Shopify. */
-    private function fakeMapping(): \ArrayObject
+    public function test_nothing_published_changes_nothing_and_fresh_checks_are_skipped(): void
     {
-        $checked = new \ArrayObject();
+        $published = new \ArrayObject(['SKU-A' => false]);
+        $asked = new \ArrayObject();
+        $this->fakeShopify($published, $asked);
 
-        $this->app->instance(\App\Services\SkuMappingService::class, new class($checked) extends \App\Services\SkuMappingService {
-            public function __construct(private \ArrayObject $checked) {}
+        $upload = $this->editedUpload(['SKU-A', 'SKU-B']);
+        $this->editedUpload(['SKU-C'], ['shop_checked_at' => now()->subMinutes(10)]);
 
-            public function validate(ProductRequest $request): void
+        $this->runJob();
+
+        $upload->refresh();
+        $this->assertNull($upload->live_status);
+        $this->assertSame([0, 2], [$upload->shop_live_skus, $upload->shop_total_skus]);
+        $this->assertCount(1, $asked, 'The shoot checked ten minutes ago waits for the next round.');
+        $this->assertEqualsCanonicalizing(['SKU-A', 'SKU-B'], $asked[0]);
+    }
+
+    public function test_a_failed_shopify_lookup_changes_nothing(): void
+    {
+        $upload = $this->editedUpload(['SKU-A'], ['live_status' => PhotoUpload::LIVE_PARTIAL]);
+
+        $this->app->bind(\App\Services\ShopifyService::class, fn () => new class extends \App\Services\ShopifyService {
+            public function __construct() {}
+
+            public function findVariantsBySkus(array $skus, bool $throwOnFailure = false): array
             {
-                $this->checked[] = $request->id;
+                throw new \RuntimeException('Shopify down');
             }
         });
 
-        return $checked;
-    }
+        $this->runJob();
 
-    public function test_the_hourly_job_rechecks_only_requests_with_an_edited_shoot_not_live_yet(): void
-    {
-        $waiting  = $this->shoot(['validated_at' => now()->subHours(3)]);
-        $closed   = $this->shoot(['status' => ProductRequest::PUBLISHED, 'validated_at' => now()->subHours(3)]);
-        $live     = $this->shoot(['validated_at' => now()->subHours(3)]);
-        $unedited = $this->shoot(['validated_at' => now()->subHours(3)]);
-        $fresh    = $this->shoot(['validated_at' => now()->subMinutes(10)]);
-        $noShoot  = $this->shoot(['validated_at' => now()->subHours(3)]);
-
-        $this->editedUpload($waiting, ['live_status' => PhotoUpload::LIVE_ONGOING]);
-        $this->editedUpload($closed);   // published requests still get their shoot set
-        $this->editedUpload($live, ['live_status' => PhotoUpload::LIVE_LIVE]);
-        PhotoUpload::create([
-            'user_id' => $this->photographer->id, 'product_request_id' => $unedited->id,
-            'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Raw',
-            'prefix' => 'photoshoots/x/raw-' . uniqid(), 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
-        ]);
-        $this->editedUpload($fresh);
-
-        $checked = $this->fakeMapping();
-        app()->call([new \App\Jobs\RefreshShootLiveStatusJob, 'handle']);
-
-        $this->assertEqualsCanonicalizing([$waiting->id, $closed->id], $checked->getArrayCopy());
+        $upload->refresh();
+        $this->assertSame(PhotoUpload::LIVE_PARTIAL, $upload->live_status);
+        $this->assertNull($upload->shop_checked_at);
     }
 }
