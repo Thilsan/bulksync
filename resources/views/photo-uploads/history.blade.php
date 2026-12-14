@@ -49,6 +49,10 @@
     <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-gray-500">
             {{ number_format($uploads->total()) }} {{ Str::plural('shoot', $uploads->total()) }}{{ $active->isNotEmpty() ? ' match these filters' : '' }}
+            @if ($forRequest)
+                for <a href="{{ route('product-requests.show', $forRequest) }}" class="font-mono font-medium text-brand-700 hover:underline">{{ $forRequest->reference }}</a>
+                · <a href="{{ route('photo-uploads.history', array_diff_key($filters, ['request' => 1])) }}" class="text-gray-400 hover:text-gray-700">show all</a>
+            @endif
         </p>
         @if (auth()->user()->hasFeature('photo_upload'))
             <a href="{{ route('photo-uploads.index') }}"
@@ -65,6 +69,7 @@
              and dates apply on Enter or the Filter button. --}}
         <form method="GET" action="{{ route('photo-uploads.history') }}"
               class="flex flex-wrap items-center gap-2 border-b border-gray-100 bg-gray-50/50 px-4 py-3">
+            @if ($forRequest)<input type="hidden" name="request" value="{{ $forRequest->id }}">@endif
             <div class="relative min-w-[13rem] flex-1">
                 <svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"/>

@@ -319,6 +319,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/photoshoot-room',                          [PhotoshootRoomController::class, 'index'])->name('photoshoot-room');
         Route::put('/photoshoot-room/email-settings',            [PhotoshootRoomController::class, 'updateEmailSettings'])->name('photoshoot-room.email-settings');
         Route::put('/photoshoot-room/{productRequest}',          [PhotoshootRoomController::class, 'update'])->name('photoshoot-room.update');
+        Route::post('/photoshoot-room/{productRequest}/complete', [PhotoshootRoomController::class, 'complete'])->name('photoshoot-room.complete');
 
         Route::get('/notifications',           [ProductRequestController::class, 'notifications'])->name('notifications');
         Route::get('/notifications/feed',      [ProductRequestController::class, 'notificationFeed'])->name('notifications.feed');

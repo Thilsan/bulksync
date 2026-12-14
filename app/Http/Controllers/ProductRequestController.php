@@ -211,9 +211,28 @@ class ProductRequestController extends Controller implements HasMiddleware
             default       => $query->where('status', $status),
         };
 
-        $tabCounts = collect(['', 'pending', 'in_progress', ProductRequest::WAITING_MAPPING,
-                ProductRequest::PHOTOSHOOT_SCHEDULED, 'on_hold', ProductRequest::PUBLISHED])
+        $tabCounts = collect(['', 'pending', 'in_progress', 'on_hold'])
             ->mapWithKeys(fn ($s) => [$s => $byStatus($filtered(), $s)->count()]);
+
+        // One tab per status, in pipeline order, counted in a single query.
+        $perStatus = $filtered()->toBase()
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $statusTabs = ['' => 'All', 'pending' => 'Pending', 'in_progress' => 'In progress', 'on_hold' => 'On hold'];
+
+        foreach (array_merge(ProductRequest::PIPELINE, [ProductRequest::CANCELLED]) as $status) {
+            $count = (int) ($perStatus[$status] ?? 0);
+
+            // Retired stages only show while a request still sits on one.
+            if (in_array($status, ProductRequest::RETIRED_STAGES, true) && $count === 0) {
+                continue;
+            }
+
+            $statusTabs[$status] = ProductRequest::STATUS_LABELS[$status] ?? $status;
+            $tabCounts[$status]  = $count;
+        }
 
         // All four owner relations are eager-loaded: the "Waiting On" column
         // resolves whichever one the current stage belongs to, per row.
@@ -248,7 +267,7 @@ class ProductRequestController extends Controller implements HasMiddleware
         $activeStoreId = Store::getActive($user->id)?->id;
         $teamPool      = User::where('is_active', true)->orderBy('name')->get(['id', 'name', 'pcr_role']);
 
-        return view('product-requests.list', compact('requests', 'brands', 'stores', 'activeStoreId', 'teamPool', 'tabCounts'));
+        return view('product-requests.list', compact('requests', 'brands', 'stores', 'activeStoreId', 'teamPool', 'tabCounts', 'statusTabs'));
     }
 
     /**
@@ -1008,6 +1027,11 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         return view('product-requests.show', [
             'request'      => $productRequest,
+            // Shoot folders filed against it, for the Images card.
+            'photoUploads' => PhotoUploadController::canView($user)
+                ? $productRequest->photoUploads()->latest()->get()
+                : collect(),
+            'canUploadPhotos' => $user->hasFeature('photo_upload') && $productRequest->photoshoot_decision === 'yes',
             'skus'         => $skus,
             'activities'   => $activities,
             'teamPool'     => $teamPool,

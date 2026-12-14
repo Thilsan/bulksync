@@ -88,6 +88,10 @@
                 @if ($subFolders > 1)
                     <p class="mt-0.5 pl-6 text-xs text-gray-400">{{ $subFolders }} sub-folders</p>
                 @endif
+                @if ($up->productRequest)
+                    <a href="{{ route('product-requests.show', $up->productRequest) }}" title="The request this shoot was for"
+                       class="mt-1 ml-6 inline-flex items-center rounded-md bg-violet-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-violet-700 ring-1 ring-violet-200 hover:bg-violet-100">{{ $up->productRequest->reference }}</a>
+                @endif
             </td>
 
             {{-- Qty --}}

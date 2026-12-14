@@ -12,7 +12,7 @@
     // The room is one Alpine component: the calendar, the list and the drawer all
     // read the same selected shoot, so clicking a day and clicking a table row
     // open exactly the same panel.
-    $payload = $shoots->mapWithKeys(fn ($r) => [$r->id => (function () use ($r, $emailSettings) {
+    $payload = $shoots->mapWithKeys(fn ($r) => [$r->id => (function () use ($r, $emailSettings, $canUpload) {
         $setup = \App\Support\PhotoshootEmailSettings::forCategory($r->category, $emailSettings);
 
         return [
@@ -33,6 +33,8 @@
         'skus'      => $r->total_skus,
         'overdue'   => $r->isShootOverdue(),
         'url'       => route('product-requests.show', $r),
+        'uploadUrl' => $canUpload && $r->photoshoot_status !== ProductRequest::SHOOT_CANCELLED
+            ? route('photo-uploads.index', ['request' => $r->id]) : null,
         'action'    => route('product-requests.photoshoot-room.update', $r),
         // Email form state. CC starts as the request's brand manager; the
         // coordinator adds the rest (an assistant, say) and edits the text.
@@ -330,6 +332,15 @@
                             <td class="px-3 py-3">
                                 <a href="{{ route('product-requests.show', $shoot) }}" class="font-mono text-xs text-brand-700 hover:underline">{{ $shoot->reference }}</a>
                                 <p class="text-xs text-gray-500 truncate max-w-[220px]">{{ $shoot->displayName() }}</p>
+                                @if($shoot->photo_uploads_count)
+                                    <a href="{{ route('photo-uploads.history', ['request' => $shoot->id]) }}"
+                                       class="mt-1 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"
+                                       title="Shoot folders uploaded for this request">
+                                        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
+                                        {{ $shoot->photo_uploads_count }} {{ \Illuminate\Support\Str::plural('folder', $shoot->photo_uploads_count) }}
+                                        &middot; {{ number_format((int) $shoot->photo_uploads_sum_uploaded_count) }} photos
+                                    </a>
+                                @endif
                             </td>
                             <td class="px-3 py-3 text-gray-700">{{ $shoot->brand }} <span class="text-gray-400">/</span> {{ $shoot->category }}</td>
                             <td class="px-3 py-3">
@@ -343,7 +354,14 @@
                             <td class="px-3 py-3 text-gray-600">{{ $shoot->photoshoot_studio ?: '—' }}</td>
                             <td class="px-3 py-3 text-gray-600">{{ $shoot->statusLabel() }}</td>
                             <td class="px-3 py-3 text-gray-600">{{ $shoot->online_launch_date?->format('d M Y') ?? '—' }}</td>
-                            <td class="px-3 py-3 text-right">
+                            <td class="px-3 py-3 text-right whitespace-nowrap">
+                                @if($canUpload && $shoot->photoshoot_status !== ProductRequest::SHOOT_CANCELLED)
+                                    <a href="{{ route('photo-uploads.index', ['request' => $shoot->id]) }}"
+                                       class="mr-3 inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:border-brand-300 hover:text-brand-700">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 9l5-5 5 5M12 4v12"/></svg>
+                                        Upload photos
+                                    </a>
+                                @endif
                                 <button type="button" @click="open({{ $shoot->id }})"
                                         class="text-xs font-medium text-brand-600 hover:text-brand-700">
                                     {{ $canEdit ? 'Manage' : 'View' }}
@@ -565,9 +583,14 @@
                         @endif
                     </div>
 
-                    <div class="px-6 py-3 bg-gray-50 border-t border-gray-200 shrink-0">
+                    <div class="px-6 py-3 bg-gray-50 border-t border-gray-200 shrink-0 flex items-center justify-between gap-3">
                         <a :href="selected.url" class="text-sm font-medium text-brand-600 hover:text-brand-700">
                             Open the full request &rarr;
+                        </a>
+                        <a x-show="selected.uploadUrl" :href="selected.uploadUrl"
+                           class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 9l5-5 5 5M12 4v12"/></svg>
+                            Upload photos
                         </a>
                     </div>
                 </div>

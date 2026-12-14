@@ -11,6 +11,7 @@ use App\Services\MailConfigurator;
 use App\Services\ProductRequestWorkflow;
 use App\Support\PhotoshootEmailSettings;
 use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -56,7 +57,8 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
         $shoots = ProductRequest::query()
             ->withPhotoshoot()
             ->with(['store', 'currentAssignments.user'])
-            ->withCount('skus')
+            ->withCount(['skus', 'photoUploads'])
+            ->withSum('photoUploads', 'uploaded_count')
             ->orderByRaw('photoshoot_scheduled_at is null')      // undated first: they need a date
             ->orderBy('photoshoot_scheduled_at')
             ->get();
@@ -72,6 +74,7 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             'filter'     => isset(ProductRequest::SHOOT_STATUSES[$filter]) ? $filter : '',
             'stats'      => $this->stats($shoots),
             'canEdit'    => $this->canEdit($user),
+            'canUpload'  => $user->hasFeature('photo_upload'),
             'coordinator' => User::photoshootCoordinator(),
             'emailSettings' => PhotoshootEmailSettings::load(),
             'emailTokens'   => PhotoshootEmailSettings::TOKENS,
@@ -225,6 +228,35 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
     }
 
     /**
+     * Mark the shoot done and nothing else — the one-click answer to "Mark the
+     * shoot completed?" after its photos are uploaded. Unlike update(), it
+     * leaves the date, studio and notes exactly as they are.
+     */
+    public function complete(Request $request, ProductRequest $productRequest, #[CurrentUser] User $user): JsonResponse|RedirectResponse
+    {
+        abort_unless(self::canEdit($user), 403, 'Only the photoshoot coordinator can mark a shoot completed.');
+        abort_unless($productRequest->shootIsOpen(), 422, 'This shoot is not open, so there is nothing to complete.');
+
+        $productRequest->update(['photoshoot_status' => ProductRequest::SHOOT_COMPLETED]);
+
+        $this->workflow->log(
+            request:     $productRequest,
+            action:      'photoshoot',
+            description: 'Photoshoot ' . strtolower(ProductRequest::SHOOT_STATUSES[ProductRequest::SHOOT_COMPLETED]),
+            actor:       $user,
+            remarks:     'Marked completed after the photos were uploaded',
+        );
+
+        $this->workflow->autoAdvance($productRequest, $user);
+
+        $message = "Photoshoot for {$productRequest->reference} is now completed. The request is at {$productRequest->fresh()->statusLabel()}.";
+
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : back()->with('success', $message);
+    }
+
+    /**
      * The email's recipients and text, or the redirect that says what is wrong.
      *
      * @return array{to: list<string>, cc: list<string>, subject: string, body: string}|RedirectResponse
@@ -268,7 +300,7 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
     }
 
     /** Only the coordinator books shoots; everyone else is reading the calendar. */
-    private function canEdit(User $user): bool
+    public static function canEdit(User $user): bool
     {
         return $user->is_super_admin || $user->hasPcrRole('photographer');
     }

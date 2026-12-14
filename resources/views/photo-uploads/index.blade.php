@@ -116,6 +116,8 @@
             maxBytes: {{ \App\Models\PhotoUpload::MAX_FILE_BYTES }},
             maxFiles: {{ \App\Models\PhotoUpload::MAX_FILES }},
             today: @js(now()->toDateString()),
+            requests: @js($linkable),
+            chosenId: @js($chosenId),
          })">
 
         <div class="flex items-center gap-4 border-b border-gray-100 px-6 py-5">
@@ -140,6 +142,19 @@
                     </span>
                     <p class="text-sm font-semibold text-gray-900">Shoot details</p>
                 </div>
+
+                {{-- The request the shoot was for: fills in the rest --}}
+                <label class="block">
+                    <span class="mb-1.5 block text-xs font-medium text-gray-600">Request <span class="font-normal text-gray-400">· optional</span></span>
+                    <select x-model="requestId" @change="pickRequest()"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30">
+                        <option value="">Not for a request (reshoot, catalogue…)</option>
+                        <template x-for="r in requests" :key="r.id">
+                            <option :value="String(r.id)" x-text="r.label" :selected="String(r.id) === requestId"></option>
+                        </template>
+                    </select>
+                    <span x-show="requestId" x-cloak class="mt-1 block text-[11px] text-gray-400">Date, category and qty filled in from the request. Change them if the shoot was different.</span>
+                </label>
 
                 <div class="grid grid-cols-2 gap-3">
                     <label class="block">
@@ -291,6 +306,16 @@
             <div class="flex flex-wrap items-center gap-3">
                 <button type="button" x-show="phase === 'done'" x-cloak @click="reset()"
                         class="text-sm font-medium text-gray-500 hover:text-gray-800">Send another folder</button>
+                <span x-show="phase === 'done' && completeShoot" x-cloak
+                      class="inline-flex flex-wrap items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-sm text-violet-900">
+                    <span>Mark the shoot for <span class="font-mono font-semibold" x-text="completeShoot?.reference"></span> completed?</span>
+                    <button type="button" @click="markShootCompleted()" :disabled="completing"
+                            class="rounded-md bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-60">
+                        <span x-text="completing ? 'Saving…' : 'Yes, completed'"></span>
+                    </button>
+                    <button type="button" @click="completeShoot = null" class="text-xs font-medium text-violet-700 hover:underline">Not yet</button>
+                </span>
+                <span x-show="phase === 'done' && completedNote" x-cloak x-text="completedNote" class="text-sm text-green-700"></span>
                 <a x-show="showUrl && phase === 'done'" x-cloak :href="showUrl"
                    class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">View upload</a>
                 <button type="button" x-show="phase === 'done' && failedCount()" x-cloak @click="retryFailed()"
@@ -336,6 +361,32 @@ function photoshootUpload(cfg) {
 
     return {
         today: cfg.today, shootDate: cfg.today, categories: [], quantity: '',
+        requests: cfg.requests || [], requestId: cfg.chosenId ? String(cfg.chosenId) : '',
+        completeShoot: null, completing: false, completedNote: '',
+
+        init() { if (this.requestId) this.pickRequest(); },
+
+        // Picking a request fills in what it already knows.
+        pickRequest() {
+            const r = this.requests.find(x => String(x.id) === this.requestId);
+            if (!r) return;
+            this.shootDate = r.shootDate > this.today ? this.today : r.shootDate;
+            if (r.categories.length) this.categories = [...r.categories];
+            if (r.quantity) this.quantity = r.quantity;
+        },
+
+        async markShootCompleted() {
+            if (!this.completeShoot) return;
+            this.completing = true;
+            try {
+                const r = await this.post(this.completeShoot.url, {});
+                this.completedNote = r.message;
+                this.completeShoot = null;
+            } catch (e) {
+                this.error = e.message;
+            }
+            this.completing = false;
+        },
         phase: 'pick', dragging: false, error: '',
         folderName: '', files: [], skipped: [], totalBytes: 0,
         showUrl: null, signUrl: null, verifyUrl: null, verifyNote: '', verified: false,
@@ -445,6 +496,7 @@ function photoshootUpload(cfg) {
                     shoot_date: this.shootDate, categories: this.categories,
                     quantity: Number(this.quantity),
                     folder_name: this.folderName,
+                    product_request_id: this.requestId ? Number(this.requestId) : null,
                     files: this.files.map(f => ({ path: f.path, size: f.file.size })),
                 });
             } catch (e) {
@@ -536,6 +588,7 @@ function photoshootUpload(cfg) {
             try {
                 const r = await this.post(this.verifyUrl, {});
                 this.verified = r.status === 'completed';
+                this.completeShoot = r.complete_shoot || null;
                 this.verifyNote = this.verified
                     ? `Checked: all ${r.file_count.toLocaleString()} photos are in the bucket.`
                     : `Checked: ${(r.file_count - r.uploaded_count).toLocaleString()} photo(s) are not in the bucket yet.`;
@@ -560,6 +613,7 @@ function photoshootUpload(cfg) {
 
         reset() {
             Object.assign(this, { phase: 'pick', files: [], skipped: [], folderName: '', totalBytes: 0, error: '',
+                completeShoot: null, completedNote: '',
                 showUrl: null, signUrl: null, verifyUrl: null, verifyNote: '', verified: false });
         },
 

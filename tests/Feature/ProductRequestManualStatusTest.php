@@ -238,4 +238,24 @@ class ProductRequestManualStatusTest extends TestCase
         $this->assertArrayHasKey(ProductRequest::AI_CONTENT, $request->manualStatusOptions());
         $this->assertArrayNotHasKey(ProductRequest::PUBLISHED, $request->manualStatusOptions());
     }
+
+    public function test_the_list_has_a_tab_for_every_status(): void
+    {
+        $this->request(['status' => ProductRequest::PHOTOSHOOT_PENDING]);
+
+        $page = $this->actingAs($this->user)->get(route('product-requests.list'))->assertOk();
+
+        foreach ([ProductRequest::WAITING_IMAGES, ProductRequest::PHOTOSHOOT_PENDING, ProductRequest::PHOTOSHOOT_SCHEDULED,
+                  ProductRequest::IMAGE_EDITING, ProductRequest::INTEGRATION_ISSUE, ProductRequest::CANCELLED] as $status) {
+            $page->assertSee('status=' . $status, false);
+        }
+
+        // Retired stages stay out while nothing sits on them.
+        $page->assertDontSee('status=' . ProductRequest::QA_REVIEW, false);
+
+        $this->actingAs($this->user)
+            ->get(route('product-requests.list', ['status' => ProductRequest::PHOTOSHOOT_PENDING]))
+            ->assertOk()
+            ->assertSee('Photoshoot Pending');
+    }
 }

@@ -1653,6 +1653,33 @@
                         <a href="{{ route('product-requests.photoshoot-room') }}" class="{{ $btnAlt }} w-full">Photoshoot Schedule</a>
                     @endif
 
+                    {{-- Shoot folders uploaded for this request --}}
+                    @if($photoUploads->isNotEmpty() || $canUploadPhotos)
+                        <div class="space-y-1.5 border-t border-gray-100 pt-3">
+                            <p class="text-xs font-semibold uppercase tracking-wide text-gray-400">Shoot photos</p>
+                            @forelse($photoUploads as $up)
+                                <a href="{{ route('photo-uploads.show', $up) }}" class="flex items-center gap-2 rounded-lg px-2 py-1.5 -mx-2 hover:bg-gray-50">
+                                    <svg class="w-4 h-4 shrink-0 text-amber-400" fill="currentColor" viewBox="0 0 24 24"><path d="M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V6z"/></svg>
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block truncate text-gray-800">{{ $up->folder_name }}</span>
+                                        <span class="block text-[11px] text-gray-400">{{ $up->shoot_date->format('d M Y') }} · {{ number_format($up->uploaded_count) }}@if($up->uploaded_count !== $up->file_count) / {{ number_format($up->file_count) }}@endif photos</span>
+                                    </span>
+                                    @if($up->live_status && isset(\App\Models\PhotoUpload::LIVE_STATUSES[$up->live_status]))
+                                        @php [$liveLabel, $liveTone] = \App\Models\PhotoUpload::LIVE_STATUSES[$up->live_status]; @endphp
+                                        <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 {{ $liveTone }}">{{ $liveLabel }}</span>
+                                    @elseif(!$up->isFinished())
+                                        <span class="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200">{{ $up->status === \App\Models\PhotoUpload::UPLOADING ? 'Uploading' : 'Incomplete' }}</span>
+                                    @endif
+                                </a>
+                            @empty
+                                <p class="text-xs text-gray-400">No photos uploaded yet.</p>
+                            @endforelse
+                            @if($canUploadPhotos)
+                                <a href="{{ route('photo-uploads.index', ['request' => $request->id]) }}" class="{{ $btnAlt }} w-full">Upload photos</a>
+                            @endif
+                        </div>
+                    @endif
+
                     {{-- Supplier images that turned out wrong or missing --}}
                     @if($request->awaitingRightImages())
                         @php $problemSkus = $request->skusWithImageProblem()->orderBy('id')->pluck('sku'); @endphp

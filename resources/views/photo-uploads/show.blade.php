@@ -15,7 +15,12 @@
 
     <div class="rounded-xl border border-gray-200 bg-white p-5">
         <div class="flex flex-wrap items-start justify-between gap-4">
-            <dl class="grid grid-cols-2 gap-x-8 gap-y-3 text-sm {{ $upload->brand ? 'sm:grid-cols-5' : 'sm:grid-cols-4' }}">
+            <dl class="grid grid-cols-2 gap-x-8 gap-y-3 text-sm {{ [4 => 'sm:grid-cols-4', 5 => 'sm:grid-cols-5', 6 => 'sm:grid-cols-6'][4 + ($upload->brand ? 1 : 0) + ($upload->productRequest ? 1 : 0)] }}">
+                @if ($upload->productRequest)
+                <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Request</dt>
+                    <dd class="mt-0.5"><a href="{{ route('product-requests.show', $upload->productRequest) }}" class="font-mono text-brand-700 hover:underline">{{ $upload->productRequest->reference }}</a>
+                        <span class="block text-xs text-gray-500">{{ $upload->productRequest->displayName() }}</span></dd></div>
+                @endif
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Shoot date</dt><dd class="mt-0.5 text-gray-800">{{ $upload->shoot_date->format('d M Y') }}</dd></div>
                 @if ($upload->brand)
                 <div><dt class="text-xs font-semibold uppercase tracking-wide text-gray-400">Brand</dt><dd class="mt-0.5 text-gray-800">{{ $upload->brand }}</dd></div>

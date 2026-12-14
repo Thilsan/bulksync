@@ -55,7 +55,7 @@ class PhotoUpload extends Model
     public const ABANDONED_AFTER_DAYS = 7;
 
     protected $fillable = [
-        'user_id', 'shoot_date', 'category', 'categories', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
+        'user_id', 'product_request_id', 'shoot_date', 'category', 'categories', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
         'live_status', 'live_status_by', 'live_status_at',
     ];
@@ -101,6 +101,12 @@ class PhotoUpload extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** The request the shoot was for, when the photographer picked one. */
+    public function productRequest(): BelongsTo
+    {
+        return $this->belongsTo(ProductRequest::class);
     }
 
     public function files(): HasMany

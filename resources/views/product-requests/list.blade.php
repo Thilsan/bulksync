@@ -134,15 +134,6 @@
     {{-- Results: status tabs, one toolbar, the table — all in one card --}}
     @php
         $filtered = request()->hasAny(['search', 'status', 'priority', 'brand']);
-        $statusTabs = [
-            ''                               => 'All',
-            'pending'                        => 'Pending',
-            'in_progress'                    => 'In progress',
-            \App\Models\ProductRequest::WAITING_MAPPING      => 'Waiting for mapping',
-            \App\Models\ProductRequest::PHOTOSHOOT_SCHEDULED => 'Photoshoot',
-            'on_hold'                        => 'On hold',
-            \App\Models\ProductRequest::PUBLISHED            => 'Published',
-        ];
         $palette = ['bg-sky-100 text-sky-700', 'bg-violet-100 text-violet-700', 'bg-amber-100 text-amber-800',
                     'bg-emerald-100 text-emerald-700', 'bg-rose-100 text-rose-700', 'bg-indigo-100 text-indigo-700'];
         $tone = fn (?string $text) => $palette[abs(crc32((string) $text)) % count($palette)];

@@ -827,6 +827,45 @@ class ProductRequest extends Model
         return $this->hasMany(ProductRequestAttachment::class);
     }
 
+    /** Shoot folders sent for this request from Photoshoot Upload. */
+    public function photoUploads(): HasMany
+    {
+        return $this->hasMany(PhotoUpload::class);
+    }
+
+    /**
+     * Requests a shoot folder can be filed against: a shoot that is still to
+     * happen, or one finished in the last two weeks (photos often go up a few
+     * days after the shoot is marked done).
+     */
+    public function scopeAcceptsShootPhotos($query)
+    {
+        return $query->where('photoshoot_decision', 'yes')
+            ->where(fn ($q) => $q
+                ->whereIn('photoshoot_status', self::SHOOT_OPEN_STATUSES)
+                ->orWhere(fn ($done) => $done
+                    ->where('photoshoot_status', self::SHOOT_COMPLETED)
+                    ->where('updated_at', '>=', now()->subDays(14))));
+    }
+
+    /** What the upload form fills in when this request is picked. */
+    public function shootUploadDefaults(): array
+    {
+        $date = $this->photoshoot_scheduled_at && !$this->photoshoot_scheduled_at->isFuture()
+            ? $this->photoshoot_scheduled_at
+            : now();
+
+        return [
+            'id'         => $this->id,
+            'label'      => $this->reference . ' · ' . $this->displayName() . ($this->store ? ' · ' . $this->store->name : ''),
+            'reference'  => $this->reference,
+            'shootDate'  => $date->toDateString(),
+            'categories' => in_array($this->category, self::CATEGORIES, true) ? [$this->category] : [],
+            'quantity'   => $this->total_skus ?: '',
+            'shootOpen'  => $this->shootIsOpen(),
+        ];
+    }
+
     /** The AI Content Generator run this request kicked off, if any. */
     public function aiContentSession(): BelongsTo
     {
