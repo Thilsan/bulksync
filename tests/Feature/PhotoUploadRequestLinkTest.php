@@ -271,4 +271,48 @@ class PhotoUploadRequestLinkTest extends TestCase
         $this->assertSame(PhotoUpload::LIVE_PARTIAL, $untouched->fresh()->live_status);
         $this->assertSame(PhotoUpload::LIVE_LIVE, $live->fresh()->live_status);
     }
+
+    // ── Hourly Shopify re-check for shoots not Live yet ──────────────────────
+
+    /** Records which requests the job re-checks, without calling Shopify. */
+    private function fakeMapping(): \ArrayObject
+    {
+        $checked = new \ArrayObject();
+
+        $this->app->instance(\App\Services\SkuMappingService::class, new class($checked) extends \App\Services\SkuMappingService {
+            public function __construct(private \ArrayObject $checked) {}
+
+            public function validate(ProductRequest $request): void
+            {
+                $this->checked[] = $request->id;
+            }
+        });
+
+        return $checked;
+    }
+
+    public function test_the_hourly_job_rechecks_only_requests_with_an_edited_shoot_not_live_yet(): void
+    {
+        $waiting  = $this->shoot(['validated_at' => now()->subHours(3)]);
+        $closed   = $this->shoot(['status' => ProductRequest::PUBLISHED, 'validated_at' => now()->subHours(3)]);
+        $live     = $this->shoot(['validated_at' => now()->subHours(3)]);
+        $unedited = $this->shoot(['validated_at' => now()->subHours(3)]);
+        $fresh    = $this->shoot(['validated_at' => now()->subMinutes(10)]);
+        $noShoot  = $this->shoot(['validated_at' => now()->subHours(3)]);
+
+        $this->editedUpload($waiting, ['live_status' => PhotoUpload::LIVE_ONGOING]);
+        $this->editedUpload($closed);   // published requests still get their shoot set
+        $this->editedUpload($live, ['live_status' => PhotoUpload::LIVE_LIVE]);
+        PhotoUpload::create([
+            'user_id' => $this->photographer->id, 'product_request_id' => $unedited->id,
+            'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Raw',
+            'prefix' => 'photoshoots/x/raw-' . uniqid(), 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
+        ]);
+        $this->editedUpload($fresh);
+
+        $checked = $this->fakeMapping();
+        app()->call([new \App\Jobs\RefreshShootLiveStatusJob, 'handle']);
+
+        $this->assertEqualsCanonicalizing([$waiting->id, $closed->id], $checked->getArrayCopy());
+    }
 }

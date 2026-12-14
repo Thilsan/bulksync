@@ -335,6 +335,15 @@ Schedule::call(fn () => \App\Models\PhotoUpload::syncLiveStatuses())
     ->name('photo-uploads-auto-live')
     ->withoutOverlapping();
 
+// …and the Shopify side of it: re-reads Shopify for requests with an edited
+// shoot that is not Live yet, which the mapping re-check above never covers
+// once a request is fully mapped. Half past, so it does not queue behind the
+// mapping re-check on the single maintenance worker.
+Schedule::job(new \App\Jobs\RefreshShootLiveStatusJob, 'maintenance')
+    ->hourlyAt(30)
+    ->name('refresh-shoot-live-status')
+    ->withoutOverlapping();
+
 // The tracking-sheet sync is retired: product requests are raised only through
 // the New Request form now. Requests the sheet created earlier stay in the
 // database (flagged from_sheet) but are hidden from the app.
