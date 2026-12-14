@@ -75,10 +75,12 @@
         <span class="text-xs text-gray-500">
             @if ($upload->live_status_by)
                 by <span class="font-medium text-gray-700">{{ $upload->liveStatusUser?->name ?? 'a removed user' }}</span>
+            @elseif (filled($upload->shop_published_by))
+                by <span class="font-medium text-gray-700" title="Published it on Shopify{{ $upload->shop_published_at ? ' on ' . $upload->shop_published_at->timezone(config('app.timezone'))->format('d M, H:i') : '' }}; status set automatically">{{ $upload->shop_published_by }}</span>
             @else
                 <span class="font-medium text-gray-700" title="From Shopify: the SKUs this shoot's photos were edited for">Set automatically</span>
             @endif
-            <span class="block text-gray-400">{{ $upload->live_status_at->format('d M, H:i') }}</span>
+            <span class="block text-gray-400">{{ (!$upload->live_status_by && $upload->shop_published_at ? $upload->shop_published_at->timezone(config('app.timezone')) : $upload->live_status_at)->format('d M, H:i') }}</span>
         </span>
     @endif
 

@@ -12,7 +12,8 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Keeps each shoot's live status in step with Shopify without anyone setting it.
+ * Keeps each shoot's live status in step with Shopify without anyone setting it
+ * (every six hours, from routes/console.php).
  *
  * Looks up the SKUs the shoot's own photos were edited for (not a request's
  * list, so shoots uploaded without a request are covered too) and sets
@@ -38,6 +39,15 @@ class RefreshShootLiveStatusJob implements ShouldQueue
         $uploads = PhotoUpload::awaitingShopify()
             ->filter(fn (PhotoUpload $u) => !$u->shop_checked_at || $u->shop_checked_at->lt(now()->subMinutes(self::FRESH_MINUTES)))
             ->sortBy(fn (PhotoUpload $u) => $u->shop_checked_at?->timestamp ?? 0)
+            // Already set automatically but not yet named (Live ones are not
+            // checked again otherwise): read who published them, once.
+            ->concat(PhotoUpload::query()
+                ->whereNull('live_status_by')->whereNotNull('live_status_at')
+                ->whereIn('live_status', [PhotoUpload::LIVE_LIVE, PhotoUpload::LIVE_PARTIAL])
+                ->whereNull('shop_published_by')
+                ->withEditStatus()
+                ->get())
+            ->unique('id')
             ->take(self::MAX_PER_RUN);
 
         $shops   = [];
@@ -67,6 +77,10 @@ class RefreshShootLiveStatusJob implements ShouldQueue
 
                 $changed += (int) $upload->applyShopifyAnswer($skus, $found);
                 $checked++;
+
+                if ($upload->liveSetAutomatically() && $upload->shop_published_by === null) {
+                    $upload->recordShopifyPublisher($shops[$store->id], $found);
+                }
             } catch (\Throwable $e) {
                 Log::error("RefreshShootLiveStatusJob: upload {$upload->id} failed: " . $e->getMessage());
             }

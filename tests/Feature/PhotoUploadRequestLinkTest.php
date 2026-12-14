@@ -226,11 +226,22 @@ class PhotoUploadRequestLinkTest extends TestCase
                 $out = [];
                 foreach ($skus as $sku) {
                     if (isset($this->published[$sku])) {
-                        $out[$sku] = [['product_id' => '1', 'published' => $this->published[$sku]]];
+                        $out[$sku] = [['product_id' => "P-{$sku}", 'published' => $this->published[$sku]]];
                     }
                 }
 
                 return $out;
+            }
+
+            public function getProductPublisher(string $productId): ?array
+            {
+                $this->asked[] = "events:{$productId}";
+
+                return match ($productId) {
+                    'P-SKU-A' => ['name' => 'Sara Online', 'at' => '2026-12-10T09:00:00+03:00'],
+                    'P-SKU-B' => ['name' => 'Omar Store', 'at' => '2026-12-12T15:30:00+03:00'],
+                    default   => null,
+                };
             }
         });
     }
@@ -253,6 +264,7 @@ class PhotoUploadRequestLinkTest extends TestCase
         $this->assertSame(PhotoUpload::LIVE_PARTIAL, $upload->live_status);
         $this->assertNull($upload->live_status_by);
         $this->assertSame([1, 2], [$upload->shop_live_skus, $upload->shop_total_skus]);
+        $this->assertSame('Sara Online', $upload->shop_published_by);
 
         $published['SKU-B'] = true;
         $upload->update(['shop_checked_at' => now()->subHours(2)]);
@@ -261,8 +273,11 @@ class PhotoUploadRequestLinkTest extends TestCase
         $upload->refresh();
         $this->assertSame(PhotoUpload::LIVE_LIVE, $upload->live_status);
 
+        // Named after whoever published last on Shopify, not "Set automatically".
+        $this->assertSame('Omar Store', $upload->shop_published_by);
         $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
-            ->assertSee('Set automatically')
+            ->assertSee('Omar Store')
+            ->assertDontSee('Set automatically')
             ->assertSee('2 of 2 SKUs live');
     }
 
@@ -298,8 +313,9 @@ class PhotoUploadRequestLinkTest extends TestCase
         $upload->refresh();
         $this->assertNull($upload->live_status);
         $this->assertSame([0, 2], [$upload->shop_live_skus, $upload->shop_total_skus]);
-        $this->assertCount(1, $asked, 'The shoot checked ten minutes ago waits for the next round.');
+        $this->assertCount(1, $asked, 'The shoot checked ten minutes ago waits for the next round, and nothing live needs a name.');
         $this->assertEqualsCanonicalizing(['SKU-A', 'SKU-B'], $asked[0]);
+        $this->assertNull($upload->shop_published_by);
     }
 
     public function test_a_failed_shopify_lookup_changes_nothing(): void
@@ -320,5 +336,28 @@ class PhotoUploadRequestLinkTest extends TestCase
         $upload->refresh();
         $this->assertSame(PhotoUpload::LIVE_PARTIAL, $upload->live_status);
         $this->assertNull($upload->shop_checked_at);
+    }
+
+    public function test_shoots_already_set_automatically_get_their_publisher_named_once(): void
+    {
+        $published = new \ArrayObject(['SKU-A' => true]);
+        $asked = new \ArrayObject();
+        $this->fakeShopify($published, $asked);
+
+        $upload = $this->editedUpload(['SKU-A'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_at' => now(), 'shop_checked_at' => now()->subMinutes(5)]);
+        $nobody = $this->editedUpload(['SKU-Z'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_at' => now()]);
+        $published['SKU-Z'] = true;
+
+        $this->runJob();
+
+        $this->assertSame('Sara Online', $upload->fresh()->shop_published_by);
+        $this->assertSame('', $nobody->fresh()->shop_published_by, 'History naming nobody is remembered.');
+        $this->assertSame(PhotoUpload::LIVE_LIVE, $upload->fresh()->live_status);
+
+        $calls = count($asked);
+        $this->runJob();
+        $this->assertCount($calls, $asked, 'Not asked again.');
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('Set automatically');
     }
 }

@@ -58,7 +58,7 @@ class PhotoUpload extends Model
         'user_id', 'product_request_id', 'shoot_date', 'category', 'categories', 'brand', 'quantity', 'folder_name', 'folders', 'prefix', 'status',
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
         'live_status', 'live_status_by', 'live_status_at',
-        'shop_checked_at', 'shop_live_skus', 'shop_total_skus',
+        'shop_checked_at', 'shop_live_skus', 'shop_total_skus', 'shop_published_by', 'shop_published_at',
     ];
 
     protected function casts(): array
@@ -70,6 +70,7 @@ class PhotoUpload extends Model
             'folders'        => 'array',
             'live_status_at' => 'datetime',
             'shop_checked_at' => 'datetime',
+            'shop_published_at' => 'datetime',
         ];
     }
 
@@ -218,15 +219,56 @@ class PhotoUpload extends Model
 
         if ($changes) {
             $attributes += [
-                'live_status'    => $target,
-                'live_status_by' => null,       // shown as "Set automatically"
-                'live_status_at' => now(),
+                'live_status'       => $target,
+                'live_status_by'    => null,     // set automatically
+                'live_status_at'    => now(),
+                'shop_published_by' => null,     // read again for the new status
+                'shop_published_at' => null,
             ];
         }
 
         $this->update($attributes);
 
         return $changes;
+    }
+
+    /** Most products whose Shopify history is read for one shoot's publisher. */
+    public const PUBLISHER_LOOKUPS = 10;
+
+    /** Set by the hourly check rather than by a person. */
+    public function liveSetAutomatically(): bool
+    {
+        return $this->live_status_by === null
+            && $this->live_status_at !== null
+            && in_array($this->live_status, [self::LIVE_LIVE, self::LIVE_PARTIAL], true);
+    }
+
+    /**
+     * Name the person who published the shoot's products on Shopify: the
+     * newest publish among its published products, read from their Shopify
+     * history. Saves "" when the history names nobody, so it is not asked
+     * again until the status next changes.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $found  findVariantsBySkus() answer
+     */
+    public function recordShopifyPublisher(\App\Services\ShopifyService $shopify, array $found): void
+    {
+        $productIds = collect($found)->flatten(1)
+            ->filter(fn ($v) => (bool) ($v['published'] ?? false) && filled($v['product_id'] ?? null))
+            ->pluck('product_id')->unique()->take(self::PUBLISHER_LOOKUPS);
+
+        $newest = null;
+        foreach ($productIds as $productId) {
+            $publisher = $shopify->getProductPublisher((string) $productId);
+            if ($publisher && (!$newest || strcmp($publisher['at'], $newest['at']) > 0)) {
+                $newest = $publisher;
+            }
+        }
+
+        $this->update([
+            'shop_published_by' => $newest ? mb_substr($newest['name'], 0, 150) : '',
+            'shop_published_at' => $newest && $newest['at'] !== '' ? \Illuminate\Support\Carbon::parse($newest['at']) : null,
+        ]);
     }
 
     /**

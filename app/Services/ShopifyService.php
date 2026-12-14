@@ -926,6 +926,38 @@ class ShopifyService
     }
 
     /**
+     * Who last published a product, from its Shopify history: the newest
+     * "published" event's author (a staff member's name, or the app's when
+     * an app did it) and when. Null when the history has none, or Shopify did
+     * not answer: a missing name only costs a label.
+     *
+     * @return array{name: string, at: string}|null
+     */
+    public function getProductPublisher(string $productId): ?array
+    {
+        $this->throttle();
+        try {
+            $response = $this->http->get(
+                "admin/api/{$this->apiVersion}/products/{$productId}/events.json",
+                ['query' => ['limit' => 250, 'fields' => 'verb,author,created_at']]
+            );
+            $events = json_decode((string) $response->getBody(), true)['events'] ?? [];
+        } catch (\Throwable $e) {
+            Log::warning("Shopify getProductPublisher({$productId}): " . $e->getMessage());
+            return null;
+        }
+
+        $published = array_filter($events, fn ($e) => ($e['verb'] ?? '') === 'published' && filled($e['author'] ?? null));
+        if ($published === []) {
+            return null;
+        }
+
+        usort($published, fn ($a, $b) => strcmp($b['created_at'] ?? '', $a['created_at'] ?? ''));
+
+        return ['name' => trim($published[0]['author']), 'at' => (string) ($published[0]['created_at'] ?? '')];
+    }
+
+    /**
      * Return all images for a product, fields: id, alt, position.
      * Results are sorted by position (Shopify's natural order).
      */

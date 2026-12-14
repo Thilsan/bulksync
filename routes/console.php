@@ -328,11 +328,11 @@ Schedule::job(new RecheckProductRequestMappingsJob, 'maintenance')
     ->withoutOverlapping();
 
 // Shoots whose edit is done turn Partially live / Live by themselves: the
-// SKUs their photos were edited for are looked up on Shopify. Half past, so
-// it does not queue behind the mapping re-check on the single maintenance
-// worker.
+// SKUs their photos were edited for are looked up on Shopify. Every six
+// hours is soon enough for a status; half past, so it does not queue behind
+// the hourly mapping re-check on the single maintenance worker.
 Schedule::job(new \App\Jobs\RefreshShootLiveStatusJob, 'maintenance')
-    ->hourlyAt(30)
+    ->cron('30 */6 * * *')
     ->name('refresh-shoot-live-status')
     ->withoutOverlapping();
 
