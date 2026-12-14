@@ -327,6 +327,14 @@ Schedule::job(new RecheckProductRequestMappingsJob, 'maintenance')
     ->name('recheck-product-request-mappings')
     ->withoutOverlapping();
 
+// Shoot folders linked to a request turn Live once every SKU on it is
+// published. The SKU check does it as it runs; this catches a shoot whose
+// edit finished after its request went live. Reads the database only.
+Schedule::call(fn () => \App\Models\PhotoUpload::syncLiveStatuses())
+    ->hourly()
+    ->name('photo-uploads-auto-live')
+    ->withoutOverlapping();
+
 // The tracking-sheet sync is retired: product requests are raised only through
 // the New Request form now. Requests the sheet created earlier stay in the
 // database (flagged from_sheet) but are hidden from the app.

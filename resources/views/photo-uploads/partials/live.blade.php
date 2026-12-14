@@ -73,7 +73,11 @@
 
     @if ($current && $upload->live_status_at)
         <span class="text-xs text-gray-500">
-            by <span class="font-medium text-gray-700">{{ $upload->liveStatusUser?->name ?? 'a removed user' }}</span>
+            @if ($upload->live_status_by)
+                by <span class="font-medium text-gray-700">{{ $upload->liveStatusUser?->name ?? 'a removed user' }}</span>
+            @else
+                <span class="font-medium text-gray-700" title="Every SKU on the request is published on Shopify">Set automatically</span>
+            @endif
             <span class="block text-gray-400">{{ $upload->live_status_at->format('d M, H:i') }}</span>
         </span>
     @endif

@@ -48,12 +48,20 @@ class PhotoUploadTest extends TestCase
             'shoot_date'  => now()->toDateString(),
             'categories'  => ["Men's Fashion"],
             'quantity'    => 12,
+            'brand'       => 'cole haan',
             'folder_name' => 'Cole Haan Nov',
             'files'       => [
                 ['path' => 'IMG_0001.CR3', 'size' => 1000],
                 ['path' => 'Looks/Look 2/IMG_0002.jpg', 'size' => 2000],
             ],
         ], $overrides);
+    }
+
+    public function test_the_brand_is_required(): void
+    {
+        $this->actingAs($this->user())
+            ->postJson(route('photo-uploads.store'), $this->payload(['brand' => '']))
+            ->assertJsonValidationErrors(['brand' => 'Enter the brand that was shot.']);
     }
 
     public function test_it_needs_the_permission(): void
@@ -85,7 +93,8 @@ class PhotoUploadTest extends TestCase
         $upload = PhotoUpload::sole();
         $date = now()->toDateString();
 
-        $this->assertNull($upload->brand);
+        // Stored in capitals, and kept out of the bucket path.
+        $this->assertSame('COLE HAAN', $upload->brand);
         $this->assertSame(["Men's Fashion"], $upload->categories);
         $this->assertSame("Men's Fashion", $upload->category);
         $this->assertSame(12, (int) $upload->quantity);

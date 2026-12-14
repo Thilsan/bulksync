@@ -1031,7 +1031,7 @@ class ProductRequestController extends Controller implements HasMiddleware
             'photoUploads' => PhotoUploadController::canView($user)
                 ? $productRequest->photoUploads()->latest()->get()
                 : collect(),
-            'canUploadPhotos' => $user->hasFeature('photo_upload') && $productRequest->photoshoot_decision === 'yes',
+            'canUploadPhotos' => $user->hasFeature('photo_upload') && $productRequest->acceptsShootPhotos(),
             'skus'         => $skus,
             'activities'   => $activities,
             'teamPool'     => $teamPool,

@@ -834,18 +834,22 @@ class ProductRequest extends Model
     }
 
     /**
-     * Requests a shoot folder can be filed against: a shoot that is still to
-     * happen, or one finished in the last two weeks (photos often go up a few
-     * days after the shoot is marked done).
+     * Requests a shoot folder can be filed against: still open, with a shoot
+     * that has not been marked completed or cancelled.
      */
     public function scopeAcceptsShootPhotos($query)
     {
         return $query->where('photoshoot_decision', 'yes')
-            ->where(fn ($q) => $q
-                ->whereIn('photoshoot_status', self::SHOOT_OPEN_STATUSES)
-                ->orWhere(fn ($done) => $done
-                    ->where('photoshoot_status', self::SHOOT_COMPLETED)
-                    ->where('updated_at', '>=', now()->subDays(14))));
+            ->whereIn('photoshoot_status', self::SHOOT_OPEN_STATUSES)
+            ->whereNotIn('status', self::CLOSED_STATUSES);
+    }
+
+    /** Can a shoot folder still be uploaded for this request? */
+    public function acceptsShootPhotos(): bool
+    {
+        return $this->photoshoot_decision === 'yes'
+            && $this->shootIsOpen()
+            && !$this->isClosed();
     }
 
     /** What the upload form fills in when this request is picked. */
@@ -859,6 +863,7 @@ class ProductRequest extends Model
             'id'         => $this->id,
             'label'      => $this->reference . ' · ' . $this->displayName() . ($this->store ? ' · ' . $this->store->name : ''),
             'reference'  => $this->reference,
+            'brand'      => User::normalizeBrand($this->brand) ?? '',
             'shootDate'  => $date->toDateString(),
             'categories' => in_array($this->category, self::CATEGORIES, true) ? [$this->category] : [],
             'quantity'   => $this->total_skus ?: '',
@@ -1279,6 +1284,14 @@ class ProductRequest extends Model
     }
 
     protected ?array $publishProgress = null;
+
+    /** Every one of its products is on Shopify and published. */
+    public function isFullyLive(): bool
+    {
+        $p = $this->publishProgress();
+
+        return $p['total'] > 0 && $p['live'] === $p['total'];
+    }
 
     /** Some of its products are live on Shopify and some are not, at whatever stage it is. */
     public function isPartiallyPublished(): bool

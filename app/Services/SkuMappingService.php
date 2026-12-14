@@ -90,6 +90,12 @@ class SkuMappingService
 
             $this->rollUp($request, 'completed', $answered);
 
+            // Shoot folders for this request turn Live once all of it is published.
+            // Its own failure must not mark the SKU check failed.
+            if ($answered) {
+                rescue(fn () => \App\Models\PhotoUpload::syncLiveStatuses($request->fresh()));
+            }
+
         } catch (\Throwable $e) {
             Log::error("SkuMappingService: validation failed for request {$request->id}: " . $e->getMessage());
 

@@ -77,22 +77,16 @@ class PhotoUploadController extends Controller implements HasMiddleware
 
     public function index(Request $request): View
     {
-        // Requests the folder can be filed against. One arriving from the
-        // Photoshoot Schedule's "Upload photos" is added even if its shoot is
-        // older than the list keeps, so the button always lands on it.
+        // Requests the folder can be filed against: open shoots only. Completed
+        // and cancelled shoots, and closed requests, are left out.
         $linkable = ProductRequest::query()->acceptsShootPhotos()->with('store:id,name')
             ->orderByRaw('photoshoot_scheduled_at is null')->orderByDesc('photoshoot_scheduled_at')
             ->limit(200)->get();
 
-        $chosen = null;
-        if ($request->filled('request')) {
-            $chosen = $linkable->firstWhere('id', (int) $request->query('request'))
-                ?? ProductRequest::query()->where('photoshoot_decision', 'yes')->with('store:id,name')->find((int) $request->query('request'));
-
-            if ($chosen && !$linkable->contains('id', $chosen->id)) {
-                $linkable->prepend($chosen);
-            }
-        }
+        // Arriving from "Upload photos" on the schedule or a request page.
+        $chosen = $request->filled('request')
+            ? $linkable->firstWhere('id', (int) $request->query('request'))
+            : null;
 
         return view('photo-uploads.index', [
             // The newest few, so a folder just sent shows up beneath the form.
@@ -100,6 +94,10 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'uploads'    => PhotoUpload::query()->with(['user:id,name', 'liveStatusUser:id,name', 'productRequest:id,reference'])->withEditStatus()
                 ->latest()->limit(self::RECENT)->get(),
             'linkable'   => $linkable->map->shootUploadDefaults()->values(),
+            // Suggestions for the brand box: every brand on a request or a shoot.
+            'brands'     => collect(ProductRequest::knownBrands())
+                ->merge(PhotoUpload::query()->whereNotNull('brand')->where('brand', '!=', '')->distinct()->pluck('brand'))
+                ->map(fn ($b) => User::normalizeBrand($b))->filter()->unique()->sort()->values(),
             'chosenId'   => $chosen?->id,
             'total'      => PhotoUpload::count(),
             'categories' => ProductRequest::CATEGORIES,
@@ -151,8 +149,7 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'filters'    => $filters,
             'forRequest' => ($filters['request'] ?? null) ? ProductRequest::find($filters['request']) : null,
             'categories' => ProductRequest::CATEGORIES,
-            // Only shoots sent before brands were dropped from the form have
-            // one; once none are left the filter disappears with them.
+            // Brands on the shoots sent so far; the filter hides while there are none.
             'brands'     => PhotoUpload::query()->whereNotNull('brand')->where('brand', '!=', '')
                 ->distinct()->orderBy('brand')->pluck('brand'),
             'uploaders'  => User::whereIn('id', PhotoUpload::query()->select('user_id')->distinct())
@@ -170,19 +167,23 @@ class PhotoUploadController extends Controller implements HasMiddleware
             'categories'   => ['required', 'array', 'min:1', 'max:' . count(ProductRequest::CATEGORIES)],
             'categories.*' => ['required', 'distinct', Rule::in(ProductRequest::CATEGORIES)],
             'quantity'     => ['required', 'integer', 'min:1', 'max:100000'],
+            'brand'        => ['required', 'string', 'max:100'],
             'folder_name'  => ['required', 'string', 'max:200'],
             // Optional: reshoots and catalogue work belong to no request.
             'product_request_id' => ['nullable', 'integer', Rule::exists('product_requests', 'id')
-                ->where('photoshoot_decision', 'yes')->where('from_sheet', 0)],
+                ->where('photoshoot_decision', 'yes')->where('from_sheet', 0)
+                ->whereIn('photoshoot_status', ProductRequest::SHOOT_OPEN_STATUSES)
+                ->whereNotIn('status', ProductRequest::CLOSED_STATUSES)],
             'files'        => ['required', 'array', 'min:1', 'max:' . PhotoUpload::MAX_FILES],
             'files.*.path' => ['required', 'string', 'max:900'],
             'files.*.size' => ['required', 'integer', 'min:1', 'max:' . PhotoUpload::MAX_FILE_BYTES],
         ], [
             'shoot_date.before_or_equal' => 'The shoot date cannot be in the future.',
             'quantity.required'          => 'Enter how many products were shot (Qty).',
+            'brand.required'             => 'Enter the brand that was shot.',
             'categories.required'        => 'Choose at least one category.',
             'categories.*.in'            => 'One of the categories is not on the list.',
-            'product_request_id.exists'  => 'That request has no photoshoot, so photos cannot be filed against it.',
+            'product_request_id.exists'  => 'That request has no open photoshoot, so photos cannot be filed against it.',
             'files.max'                  => 'A folder can hold at most ' . number_format(PhotoUpload::MAX_FILES) . ' images — split it into smaller folders.',
             'files.*.size.max'           => 'One of the files is larger than ' . (PhotoUpload::MAX_FILE_BYTES / 1024 / 1024) . ' MB.',
         ]);
@@ -224,6 +225,8 @@ class PhotoUploadController extends Controller implements HasMiddleware
             $upload = PhotoUpload::create([
                 'user_id'     => $user->id,
                 'product_request_id' => $data['product_request_id'] ?? null,
+                // Shown and filtered on; the bucket path stays brand-free.
+                'brand'       => User::normalizeBrand($data['brand']),
                 'shoot_date'  => $data['shoot_date'],
                 'categories'  => $categories,
                 'quantity'    => (int) $data['quantity'],

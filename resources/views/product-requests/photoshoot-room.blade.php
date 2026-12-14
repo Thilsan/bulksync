@@ -33,7 +33,7 @@
         'skus'      => $r->total_skus,
         'overdue'   => $r->isShootOverdue(),
         'url'       => route('product-requests.show', $r),
-        'uploadUrl' => $canUpload && $r->photoshoot_status !== ProductRequest::SHOOT_CANCELLED
+        'uploadUrl' => $canUpload && $r->acceptsShootPhotos()
             ? route('photo-uploads.index', ['request' => $r->id]) : null,
         'action'    => route('product-requests.photoshoot-room.update', $r),
         // Email form state. CC starts as the request's brand manager; the
@@ -355,7 +355,7 @@
                             <td class="px-3 py-3 text-gray-600">{{ $shoot->statusLabel() }}</td>
                             <td class="px-3 py-3 text-gray-600">{{ $shoot->online_launch_date?->format('d M Y') ?? '—' }}</td>
                             <td class="px-3 py-3 text-right whitespace-nowrap">
-                                @if($canUpload && $shoot->photoshoot_status !== ProductRequest::SHOOT_CANCELLED)
+                                @if($canUpload && $shoot->acceptsShootPhotos())
                                     <a href="{{ route('photo-uploads.index', ['request' => $shoot->id]) }}"
                                        class="mr-3 inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:border-brand-300 hover:text-brand-700">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 9l5-5 5 5M12 4v12"/></svg>

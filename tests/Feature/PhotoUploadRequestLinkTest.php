@@ -74,6 +74,7 @@ class PhotoUploadRequestLinkTest extends TestCase
             'shoot_date'         => now()->toDateString(),
             'categories'         => ["Men's Fashion"],
             'quantity'           => 24,
+            'brand'              => 'DAN JOHN',
             'folder_name'        => 'Dan John',
             'product_request_id' => $request?->id,
             'files'              => [['path' => 'IMG_0001.jpg', 'size' => 1000]],
@@ -88,7 +89,9 @@ class PhotoUploadRequestLinkTest extends TestCase
             ->get(route('photo-uploads.index', ['request' => $shoot->id]))
             ->assertOk()
             ->assertSee($shoot->reference)
-            ->assertSee('Not for a request', false);
+            ->assertSee('Not for a request', false)
+            // The request's brand is offered and filled in.
+            ->assertSee('<option value="DAN JOHN">', false);
     }
 
     public function test_an_upload_is_filed_against_the_request_and_shown_on_both_sides(): void
@@ -162,5 +165,86 @@ class PhotoUploadRequestLinkTest extends TestCase
         $this->actingAs($someone)
             ->postJson(route('product-requests.photoshoot-room.complete', $shoot))
             ->assertForbidden();
+    }
+
+    public function test_completed_shoots_and_closed_requests_are_not_offered(): void
+    {
+        $open      = $this->shoot();
+        $completed = $this->shoot(['photoshoot_status' => ProductRequest::SHOOT_COMPLETED, 'status' => ProductRequest::PHOTOSHOOT_COMPLETED]);
+        $closed    = $this->shoot(['status' => ProductRequest::PUBLISHED]);
+
+        $this->actingAs($this->photographer)
+            ->get(route('photo-uploads.index', ['request' => $completed->id]))
+            ->assertOk()
+            ->assertSee($open->reference)
+            ->assertDontSee($completed->reference)
+            ->assertDontSee($closed->reference);
+
+        $this->postJson(route('photo-uploads.store'), $this->payload($completed))
+            ->assertJsonValidationErrors('product_request_id');
+    }
+
+    // ── Live status follows Shopify ──────────────────────────────────────────
+
+    private function editedUpload(ProductRequest $request, array $attributes = []): PhotoUpload
+    {
+        $upload = PhotoUpload::create(array_merge([
+            'user_id' => $this->photographer->id, 'product_request_id' => $request->id,
+            'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Dan John',
+            'prefix' => 'photoshoots/x/dan-john', 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
+        ], $attributes));
+
+        \App\Models\PhotoEditSession::create([
+            'user_id' => $this->photographer->id, 'name' => 'Run', 'onedrive_link' => '', 'source' => 'photoshoot',
+            'photo_upload_id' => $upload->id, 'matching_mode' => 'sku_barcode', 'edits' => [], 'status' => 'completed',
+            'scan_status' => 'scanned', 'total_files' => 1, 'edited_files' => 1,
+        ]);
+
+        return $upload;
+    }
+
+    private function skus(ProductRequest $request, array $published): void
+    {
+        foreach ($published as $i => $live) {
+            $request->skus()->create(['sku' => "SKU{$i}", 'in_shopify' => true, 'shopify_published' => $live]);
+        }
+    }
+
+    public function test_the_shoot_turns_live_once_every_sku_is_published(): void
+    {
+        $shoot  = $this->shoot();
+        $upload = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_ONGOING, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+        $this->skus($shoot, [true, false]);
+
+        $this->assertSame(0, PhotoUpload::syncLiveStatuses());
+        $this->assertSame(PhotoUpload::LIVE_ONGOING, $upload->fresh()->live_status);
+
+        $shoot->skus()->update(['shopify_published' => true]);
+
+        $this->assertSame(1, PhotoUpload::syncLiveStatuses());
+        $upload->refresh();
+        $this->assertSame(PhotoUpload::LIVE_LIVE, $upload->live_status);
+        $this->assertNull($upload->live_status_by);
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('Set automatically');
+    }
+
+    public function test_it_waits_for_the_edit_and_leaves_a_persons_call_alone(): void
+    {
+        $shoot = $this->shoot();
+        $this->skus($shoot, [true, true]);
+
+        // Not edited yet: the products are live with someone else's pictures.
+        $unedited = PhotoUpload::create([
+            'user_id' => $this->photographer->id, 'product_request_id' => $shoot->id,
+            'shoot_date' => now()->toDateString(), 'categories' => ["Men's Fashion"], 'folder_name' => 'Raw',
+            'prefix' => 'photoshoots/x/raw', 'status' => PhotoUpload::COMPLETED, 'file_count' => 1, 'uploaded_count' => 1,
+        ]);
+        $wrong = $this->editedUpload($shoot, ['live_status' => PhotoUpload::LIVE_WRONG, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+
+        PhotoUpload::syncLiveStatuses();
+
+        $this->assertNull($unedited->fresh()->live_status);
+        $this->assertSame(PhotoUpload::LIVE_WRONG, $wrong->fresh()->live_status);
     }
 }

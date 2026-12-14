@@ -140,6 +140,56 @@ class PhotoUpload extends Model
      * Live status is for after the edit: before that there is nothing on the
      * store to check. One already set stays changeable whatever the edit does.
      */
+    /** Statuses the automatic "Live" may replace. Wrong push and Not mapped are a person's call. */
+    public const LIVE_AUTO_REPLACES = [null, self::LIVE_ONGOING, self::LIVE_PARTIAL];
+
+    /**
+     * Mark the shoot Live once every SKU on its request is published on
+     * Shopify. Only after the edit is done: before that the products may be
+     * live with the supplier's pictures, not this shoot's. Returns whether it
+     * changed anything.
+     */
+    public function markLiveIfPublished(): bool
+    {
+        $request = $this->productRequest;
+
+        if (!$request
+            || !in_array($this->live_status, self::LIVE_AUTO_REPLACES, true)
+            || !in_array($this->editStatus(), [self::EDIT_COMPLETED, self::EDIT_PUSHING, self::EDIT_SHOPIFY], true)
+            || !$request->isFullyLive()) {
+            return false;
+        }
+
+        $this->update([
+            'live_status'    => self::LIVE_LIVE,
+            'live_status_by' => null,       // shown as "automatically"
+            'live_status_at' => now(),
+        ]);
+
+        return true;
+    }
+
+    /** Run markLiveIfPublished() over every linked shoot that is not Live yet, or one request's. */
+    public static function syncLiveStatuses(?ProductRequest $request = null): int
+    {
+        $changed = 0;
+
+        self::query()
+            ->whereNotNull('product_request_id')
+            ->when($request, fn ($q) => $q->where('product_request_id', $request->id))
+            ->where(fn ($q) => $q->whereNull('live_status')
+                ->orWhereIn('live_status', array_filter(self::LIVE_AUTO_REPLACES)))
+            ->with('productRequest')
+            ->withEditStatus()
+            ->chunkById(100, function ($uploads) use (&$changed) {
+                foreach ($uploads as $upload) {
+                    $changed += (int) $upload->markLiveIfPublished();
+                }
+            });
+
+        return $changed;
+    }
+
     public function liveStatusOpen(): bool
     {
         return $this->live_status !== null

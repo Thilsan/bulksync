@@ -117,6 +117,7 @@
             maxFiles: {{ \App\Models\PhotoUpload::MAX_FILES }},
             today: @js(now()->toDateString()),
             requests: @js($linkable),
+            brand: @js(old('brand', '')),
             chosenId: @js($chosenId),
          })">
 
@@ -153,7 +154,17 @@
                             <option :value="String(r.id)" x-text="r.label" :selected="String(r.id) === requestId"></option>
                         </template>
                     </select>
-                    <span x-show="requestId" x-cloak class="mt-1 block text-[11px] text-gray-400">Date, category and qty filled in from the request. Change them if the shoot was different.</span>
+                    <span x-show="requestId" x-cloak class="mt-1 block text-[11px] text-gray-400">Brand, date, category and qty filled in from the request. Change them if the shoot was different.</span>
+                </label>
+
+                <label class="block">
+                    <span class="mb-1.5 block text-xs font-medium text-gray-600">Brand</span>
+                    <input type="text" x-model="brand" list="shoot-brands" maxlength="100" required autocomplete="off"
+                           placeholder="e.g. DAN JOHN"
+                           class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm uppercase shadow-sm placeholder:normal-case focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30">
+                    <datalist id="shoot-brands">
+                        @foreach ($brands as $b)<option value="{{ $b }}"></option>@endforeach
+                    </datalist>
                 </label>
 
                 <div class="grid grid-cols-2 gap-3">
@@ -361,7 +372,7 @@ function photoshootUpload(cfg) {
 
     return {
         today: cfg.today, shootDate: cfg.today, categories: [], quantity: '',
-        requests: cfg.requests || [], requestId: cfg.chosenId ? String(cfg.chosenId) : '',
+        requests: cfg.requests || [], requestId: cfg.chosenId ? String(cfg.chosenId) : '', brand: cfg.brand || '',
         completeShoot: null, completing: false, completedNote: '',
 
         init() { if (this.requestId) this.pickRequest(); },
@@ -373,6 +384,7 @@ function photoshootUpload(cfg) {
             this.shootDate = r.shootDate > this.today ? this.today : r.shootDate;
             if (r.categories.length) this.categories = [...r.categories];
             if (r.quantity) this.quantity = r.quantity;
+            if (r.brand) this.brand = r.brand;
         },
 
         async markShootCompleted() {
@@ -392,11 +404,13 @@ function photoshootUpload(cfg) {
         showUrl: null, signUrl: null, verifyUrl: null, verifyNote: '', verified: false,
 
         qtyOk() { return this.quantity !== '' && Number.isInteger(Number(this.quantity)) && Number(this.quantity) >= 1; },
-        detailsDone() { return !!this.shootDate && this.categories.length > 0 && this.qtyOk(); },
+        brandOk() { return this.brand.trim() !== ''; },
+        detailsDone() { return this.brandOk() && !!this.shootDate && this.categories.length > 0 && this.qtyOk(); },
         ready() { return this.files.length > 0 && this.detailsDone(); },
 
         checklist() {
             return [
+                { label: 'Brand', done: this.brandOk() },
                 { label: 'Date', done: !!this.shootDate },
                 { label: 'Qty', done: this.qtyOk() },
                 { label: 'Category', done: this.categories.length > 0 },
@@ -495,6 +509,7 @@ function photoshootUpload(cfg) {
                 res = await this.post(cfg.storeUrl, {
                     shoot_date: this.shootDate, categories: this.categories,
                     quantity: Number(this.quantity),
+                    brand: this.brand.trim(),
                     folder_name: this.folderName,
                     product_request_id: this.requestId ? Number(this.requestId) : null,
                     files: this.files.map(f => ({ path: f.path, size: f.file.size })),
