@@ -495,6 +495,30 @@ class PhotoEditorController extends Controller implements HasMiddleware
     }
 
     /**
+     * One SKU's "settings differ" panel, fetched when it is opened.
+     *
+     * Rendered inline for every SKU it came to ~190 KB each, so a whole
+     * collection (hundreds of SKUs) built a page of ~90 MB and ran PHP out of
+     * memory. Almost nobody opens more than a few, so they are loaded on demand.
+     */
+    public function groupSettings(PhotoEditSession $session, PhotoEditGroup $group)
+    {
+        $this->authorizeSession($session);
+
+        abort_unless($group->photo_edit_session_id === $session->id, 404);
+
+        return view('photo-editor.partials.group-settings', [
+            'prefix'        => "groups[{$group->id}][edits]",
+            'uid'           => $group->id,
+            'edits'         => $group->edits ?: ($session->edits ?? []),
+            'beautifyModes' => array_intersect_key(
+                PhotoroomService::BEAUTIFY_MODES,
+                array_flip(['', 'ai.auto']),
+            ),
+        ]);
+    }
+
+    /**
      * Save what each SKU should get, then start the run.
      *
      * Saving and starting are one action on purpose. A half-configured run that

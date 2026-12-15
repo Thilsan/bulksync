@@ -26,6 +26,16 @@
     $framingTree = \App\Services\PhotoroomService::framingPresetsForStore(
         trim(($activeStore?->name ?? '') . ' ' . ($activeStore?->shopify_domain ?? '')),
     );
+
+    // The same tree, flattened for the per-SKU pickers, which Alpine builds
+    // from this one copy instead of each card carrying its own.
+    $framingTreeJs = collect($framingTree)->map(fn ($main, $key) => [
+        'key'   => $key,
+        'label' => $main['label'],
+        'subs'  => isset($main['subcategories'])
+            ? collect($main['subcategories'])->map(fn ($sub, $subKey) => ['key' => $key . '/' . $subKey, 'label' => $sub['label']])->values()->all()
+            : null,
+    ])->values()->all();
 @endphp
 
 <div class="space-y-5" x-data="configureRun()" @photo-credits-changed.window="recount()">
@@ -345,53 +355,36 @@
                                  a person retagging a page of SKUs should be
                                  able to see what they are choosing between
                                  without opening anything. --}}
+                            {{-- Built by Alpine from one shared list (window.framingTree,
+                                 below) rather than every button rendered into
+                                 every card: that tree was ~20 KB per SKU, and a
+                                 whole collection's page ran PHP out of memory. --}}
                             <div class="flex flex-wrap gap-1">
-                                @foreach ($framingTree as $mainKey => $main)
-                                    <button type="button" @click="openMain('{{ $mainKey }}')"
-                                            :class="main === '{{ $mainKey }}'
+                                <template x-for="m in tree" :key="m.key">
+                                    <button type="button" @click="openMain(m.key)"
+                                            :class="main === m.key
                                                 ? 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200'
                                                 : 'text-gray-500 hover:bg-white/70 hover:text-gray-800'"
                                             class="rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors">
-                                        {{ $main['label'] }}
-
-                                        {{-- So it stays obvious which main
-                                             category holds the chosen
-                                             subcategory while another one is
-                                             open for browsing. --}}
-                                        <span x-show="overridden && preset.split('/')[0] === '{{ $mainKey }}'" x-cloak
+                                        <span x-text="m.label"></span>
+                                        <span x-show="overridden && preset.split('/')[0] === m.key" x-cloak
                                               class="ml-0.5 text-brand-500">&bull;</span>
                                     </button>
-                                @endforeach
+                                </template>
                             </div>
 
                             <div class="mt-2 flex flex-wrap gap-1 border-t pt-2"
                                  :class="overridden ? 'border-brand-200/70' : 'border-gray-100'">
-                                @foreach ($framingTree as $mainKey => $main)
-                                    @foreach ($main['subcategories'] ?? [] as $subKey => $sub)
-                                        <button type="button" x-show="main === '{{ $mainKey }}'" x-cloak
-                                                @click="usePreset('{{ $mainKey }}/{{ $subKey }}')"
-                                                :class="overridden && preset === '{{ $mainKey }}/{{ $subKey }}'
-                                                    ? 'bg-brand-600 text-white shadow-sm'
-                                                    : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:ring-brand-300 hover:text-gray-900'"
-                                                class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors">{{ $sub['label'] }}</button>
-                                    @endforeach
-                                @endforeach
-
-                                {{-- A main category with nothing under it is
-                                     the choice itself — perfume is framed one
-                                     way whatever the bottle — so it is picked
-                                     here rather than leaving an empty row
-                                     that reads as something unfilled. --}}
-                                @foreach ($framingTree as $mainKey => $main)
-                                    @if (!isset($main['subcategories']))
-                                        <button type="button" x-show="main === '{{ $mainKey }}'" x-cloak
-                                                @click="usePreset('{{ $mainKey }}')"
-                                                :class="overridden && preset === '{{ $mainKey }}'
-                                                    ? 'bg-brand-600 text-white shadow-sm'
-                                                    : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:ring-brand-300 hover:text-gray-900'"
-                                                class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors">{{ $main['label'] }}</button>
-                                    @endif
-                                @endforeach
+                                {{-- A main category with nothing under it is the
+                                     choice itself (perfume), so it is offered here
+                                     as its own button. --}}
+                                <template x-for="o in options()" :key="o.key">
+                                    <button type="button" @click="usePreset(o.key)"
+                                            :class="overridden && preset === o.key
+                                                ? 'bg-brand-600 text-white shadow-sm'
+                                                : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:ring-brand-300 hover:text-gray-900'"
+                                            class="rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors" x-text="o.label"></button>
+                                </template>
                             </div>
 
                             {{-- Empty while the SKU follows the run, so that
@@ -726,14 +719,32 @@
                     {{-- Only rendered when the SKU is set to differ. Seeded
                          from the run's settings, so "differs" starts as a copy
                          of what it was already going to get. --}}
+                    {{-- Rendered inline only for a SKU that already differs; for
+                         the rest it is fetched the first time "differs" is
+                         ticked. Inline for every SKU it made a whole
+                         collection's page ~90 MB and ran PHP out of memory. --}}
+                    @if ($group->edits)
                     <div x-show="differs" x-cloak class="space-y-5 border-t border-gray-100 px-5 py-5">
                         @include('photo-editor.partials.group-settings', [
                             'prefix'        => "groups[{$group->id}][edits]",
                             'uid'           => $group->id,
-                            'edits'         => $group->edits ?: ($session->edits ?? []),
+                            'edits'         => $group->edits,
                             'beautifyModes' => $beautifyModes,
                         ])
                     </div>
+                    @else
+                    <div x-show="differs" x-cloak class="space-y-5 border-t border-gray-100 px-5 py-5"
+                         x-data="{ loaded: false }"
+                         x-effect="if (differs && !loaded) {
+                             loaded = true;
+                             fetch(@js(route('photo-editor.group-settings', [$session, $group])), { headers: { Accept: 'text/html' } })
+                                 .then(r => r.ok ? r.text() : Promise.reject())
+                                 .then(html => { $refs.slot.innerHTML = html })
+                                 .catch(() => { loaded = false; $refs.slot.textContent = 'Could not load the settings. Untick and tick again to retry.' })
+                         }">
+                        <div x-ref="slot" class="text-xs text-gray-400">Loading settings…</div>
+                    </div>
+                    @endif
                 </div>
             @endforeach
         </div>
@@ -759,9 +770,20 @@
      * string and the SKU keeps following the run, which matters because the
      * run's own category can still change after this page was last saved.
      */
+    window.framingTree = @json($framingTreeJs);
+
     function skuCategory(initial, overridden) {
         return {
+            tree: window.framingTree,
             preset: String(initial || ''),
+
+            // What sits under the open main category, or the category itself
+            // when it has nothing under it.
+            options() {
+                const m = this.tree.find(t => t.key === this.main);
+                if (!m) return [];
+                return m.subs || [{ key: m.key, label: m.label }];
+            },
             overridden: Boolean(overridden),
 
             // The chosen category's row is the one to open on arrival, so the

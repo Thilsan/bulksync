@@ -180,6 +180,7 @@ Route::middleware('auth')->group(function () {
     // Between finding the photos and spending anything on them: each SKU
     // folder gets its own settings before a single credit is used.
     Route::get('/photo-editor/{session}/configure', [PhotoEditorController::class, 'configure'])->name('photo-editor.configure');
+    Route::get('/photo-editor/{session}/groups/{group}/settings', [PhotoEditorController::class, 'groupSettings'])->name('photo-editor.group-settings');
     Route::post('/photo-editor/{session}/start',    [PhotoEditorController::class, 'start'])->name('photo-editor.start');
     Route::get('/photo-editor/{session}/item/{item}/onedrive-thumb', [PhotoEditorController::class, 'onedriveThumb'])
         ->name('photo-editor.onedrive-thumb');
