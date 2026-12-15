@@ -2160,6 +2160,7 @@ class ShopifyService
     {
         $skus   = [];
         $seen   = 0;
+        $noSku  = 0;
         $cursor = null;
 
         do {
@@ -2177,6 +2178,8 @@ class ShopifyService
 
                 if ($sku !== '') {
                     $skus[] = $sku;
+                } else {
+                    $noSku++;
                 }
             }
 
@@ -2184,8 +2187,21 @@ class ShopifyService
             $cursor = ($page['hasNextPage'] ?? false) ? ($page['endCursor'] ?? null) : null;
         } while ($cursor && $seen < $maxProducts);
 
-        return array_values(array_unique($skus));
+        $unique = array_values(array_unique($skus));
+
+        // So the picker can account for every product Shopify counts, not
+        // only the ones that turned into a SKU.
+        $this->lastCollectionStats = [
+            'products'   => $seen,
+            'no_sku'     => $noSku,
+            'duplicates' => count($skus) - count($unique),
+        ];
+
+        return $unique;
     }
+
+    /** @var array{products: int, no_sku: int, duplicates: int} what the last skusInCollection() call read */
+    public array $lastCollectionStats = ['products' => 0, 'no_sku' => 0, 'duplicates' => 0];
 
     // ── Publishing a product request ───────────────────────────────────────
 

@@ -298,7 +298,9 @@ class PhotoEditorController extends Controller implements HasMiddleware
         $validated = ['collection' => $collection];
 
         try {
-            $all = $this->shopifyForActiveStore()->skusInCollection($validated['collection']);
+            $shopify = $this->shopifyForActiveStore();
+            $all     = $shopify->skusInCollection($validated['collection']);
+            $stats   = $shopify->lastCollectionStats;
         } catch (\Throwable $e) {
             Log::warning('PhotoEditor: could not read a collection: ' . $e->getMessage());
 
@@ -327,10 +329,13 @@ class PhotoEditorController extends Controller implements HasMiddleware
         $todo = array_values(array_filter($all, fn ($sku) => !isset($done[$sku])));
 
         return response()->json([
-            'skus'      => $todo,
-            'total'     => count($all),
-            'already'   => count($all) - count($todo),
-            'remaining' => 0,
+            'skus'       => $todo,
+            'total'      => count($all),
+            'already'    => count($all) - count($todo),
+            'remaining'  => 0,
+            'products'   => $stats['products'] ?? count($all),
+            'no_sku'     => $stats['no_sku'] ?? 0,
+            'duplicates' => $stats['duplicates'] ?? 0,
         ]);
     }
 

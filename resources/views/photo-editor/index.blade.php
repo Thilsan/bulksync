@@ -376,9 +376,11 @@ function photoEditForm() {
                 const j = await r.json();
                 if (!r.ok) throw new Error(j.error || 'Could not read that collection.');
                 document.getElementById('skus').value = j.skus.join('\n');
-                this.fillNote = j.skus.length + ' SKUs filled in · ' + j.total + ' in the collection'
+                // Every product Shopify counts is accounted for here.
+                this.fillNote = j.skus.length + ' SKUs filled in · ' + (j.products || j.total) + ' products in the collection'
                     + (j.already ? ', ' + j.already + ' already edited' : '')
-                    + (j.remaining ? ', ' + j.remaining + ' more for the next run' : '') + '.';
+                    + (j.no_sku ? ', ' + j.no_sku + ' with no SKU' : '')
+                    + (j.duplicates ? ', ' + j.duplicates + ' sharing a SKU with another product' : '') + '.';
                 if (!j.skus.length) this.fillNote = 'Nothing left to edit in this collection (' + j.total + ' products, ' + j.already + ' already edited).';
             } catch (e) {
                 this.fillError = e.message;
