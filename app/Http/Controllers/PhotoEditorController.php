@@ -42,17 +42,6 @@ use App\Support\Queues;
  */
 class PhotoEditorController extends Controller implements HasMiddleware
 {
-    /**
-     * How many SKUs one Shopify run may ask for.
-     *
-     * Each is two Shopify calls at scan time and a credit at edit time, and
-     * the scan runs in one job — a thousand pasted at once would hold a worker
-     * for the better part of an hour before a single picture appeared on the
-     * screen. Two hundred is a morning's work and finishes its scan in a
-     * minute or two.
-     */
-    private const MAX_SHOPIFY_SKUS = 200;
-
     public function __construct(
         private PhotoroomService $photoroom,
     ) {}
@@ -214,9 +203,11 @@ class PhotoEditorController extends Controller implements HasMiddleware
     public function storeFromShopify(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'skus'  => ['required', 'string', 'max:60000'],
+            // A whole collection: a few thousand SKUs of ~20 characters each.
+            'skus'  => ['required', 'string', 'max:500000'],
             'name'  => ['nullable', 'string', 'max:120'],
             'edits' => ['nullable', 'array'],
+            'skip_on_baseline' => ['nullable', 'boolean'],
         ], [
             'skus.required' => 'Paste the SKUs, one per line.',
         ]);
@@ -238,12 +229,12 @@ class PhotoEditorController extends Controller implements HasMiddleware
             return back()->withErrors(['skus' => 'No SKUs could be read from that.'])->withInput();
         }
 
-        if ($skus->count() > self::MAX_SHOPIFY_SKUS) {
-            return back()->withErrors([
-                'skus' => 'That is ' . $skus->count() . ' SKUs. Please do at most '
-                    . self::MAX_SHOPIFY_SKUS . ' at a time.',
-            ])->withInput();
-        }
+        /*
+         * No ceiling on the count. A whole collection is a normal request, and
+         * ScanShopifySkusJob reads it in chunks, so a long list no longer holds
+         * one worker past its timeout. The money guard is in start(), where
+         * PHOTOROOM_MAX_IMAGES is checked against what will actually be billed.
+         */
 
         $edits = PhotoroomService::defaultEdits();
 
@@ -263,7 +254,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'scan_status'   => 'pending',
         ]);
 
-        ScanShopifySkusJob::dispatch($session->id, $skus->all())
+        ScanShopifySkusJob::dispatch($session->id, $skus->all(), 0, $request->boolean('skip_on_baseline'))
             ->onQueue(config('services.photo_editor.scan_queue', Queues::PHOTOS));
 
         return redirect()->route('photo-editor.configure', $session)->with(
@@ -286,12 +277,11 @@ class PhotoEditorController extends Controller implements HasMiddleware
     }
 
     /**
-     * The next batch of SKUs from one collection, ready to paste into the form.
+     * Every SKU in one collection, ready to paste into the form.
      *
      * Products this system has already edited and pushed are left out unless
-     * asked for, so running the same collection again hands over the next
-     * batch rather than the first one twice — which is what makes a collection
-     * of a thousand watches workable at 200 a run. "Edited" means a pushed
+     * asked for, so running the same collection again picks up only what is
+     * still to do. "Edited" means a pushed
      * photo for that SKU on this store; one still waiting for review has not
      * reached the shelf and does not count.
      */
@@ -334,14 +324,13 @@ class PhotoEditorController extends Controller implements HasMiddleware
             }
         }
 
-        $todo  = array_values(array_filter($all, fn ($sku) => !isset($done[$sku])));
-        $batch = array_slice($todo, 0, self::MAX_SHOPIFY_SKUS);
+        $todo = array_values(array_filter($all, fn ($sku) => !isset($done[$sku])));
 
         return response()->json([
-            'skus'      => $batch,
+            'skus'      => $todo,
             'total'     => count($all),
             'already'   => count($all) - count($todo),
-            'remaining' => count($todo) - count($batch),
+            'remaining' => 0,
         ]);
     }
 
@@ -486,10 +475,17 @@ class PhotoEditorController extends Controller implements HasMiddleware
             ->get(['id', 'sku_detected', 'filename', 'original_size_kb', 'position'])
             ->groupBy('sku_detected');
 
+        // Shopify pictures already framed to the category, left out of the run.
+        $onBaseline = PhotoEditItem::where('photo_edit_session_id', $session->id)
+            ->where('status', 'skipped')
+            ->where('error_message', 'like', 'Already on the %')
+            ->count();
+
         return view('photo-editor.configure', [
             'session'       => $session,
             'groups'        => $groups,
             'photos'        => $photos,
+            'onBaseline'    => $onBaseline,
             'beautifyModes' => array_intersect_key(
                 PhotoroomService::BEAUTIFY_MODES,
                 array_flip(['', 'ai.auto']),
@@ -653,6 +649,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
 
         $billable = PhotoEditItem::where('photo_edit_session_id', $session->id)
             ->where('kind', 'cutout')
+            ->where('status', 'pending')
             ->where('skip_edit', false)
             ->count();
 

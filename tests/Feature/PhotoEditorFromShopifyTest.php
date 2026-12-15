@@ -95,18 +95,52 @@ class PhotoEditorFromShopifyTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    /** More than a morning's work is refused rather than quietly queued. */
-    public function test_too_many_at_once_is_refused(): void
+    /** A whole collection is accepted: the scan reads it in chunks. */
+    public function test_a_long_list_is_accepted(): void
     {
         Queue::fake();
 
         $this->actingAs($this->editor())
             ->post(route('photo-editor.store-shopify'), [
-                'skus' => collect(range(1, 201))->map(fn ($i) => "SKU-{$i}")->implode("\n"),
+                'skus' => collect(range(1, 750))->map(fn ($i) => "SKU-{$i}")->implode("\n"),
             ])
-            ->assertSessionHasErrors('skus');
+            ->assertSessionHasNoErrors();
 
-        Queue::assertNothingPushed();
+        Queue::assertPushed(ScanShopifySkusJob::class, fn ($job) => count($job->skus) === 750 && $job->offset === 0);
+    }
+
+    /**
+     * Each scan job reads one chunk and queues the next; only the last marks
+     * the run scanned, so the configure screen does not open half-filled.
+     */
+    public function test_a_long_scan_is_split_into_chained_chunks(): void
+    {
+        Queue::fake();
+
+        $session = PhotoEditSession::create([
+            'user_id' => $this->editor()->id, 'name' => 'Run', 'onedrive_link' => '',
+            'source' => 'shopify', 'edits' => [], 'status' => 'processing', 'scan_status' => 'pending',
+        ]);
+
+        $this->fakeShopify();
+
+        $skus = collect(range(1, ScanShopifySkusJob::CHUNK + 5))->map(fn ($i) => "NOPE-{$i}")->all();
+
+        (new ScanShopifySkusJob($session->id, $skus))->handle();
+
+        $this->assertSame('scanning', $session->refresh()->scan_status, 'not finished after the first chunk');
+        $this->assertSame(ScanShopifySkusJob::CHUNK, PhotoEditItem::count());
+        Queue::assertPushed(ScanShopifySkusJob::class, fn ($job) => $job->offset === ScanShopifySkusJob::CHUNK);
+
+        (new ScanShopifySkusJob($session->id, $skus, ScanShopifySkusJob::CHUNK))->handle();
+
+        $session->refresh();
+        $this->assertSame('scanned', $session->scan_status);
+        $this->assertSame(ScanShopifySkusJob::CHUNK + 5, $session->total_files);
+
+        // A retried chunk files nothing twice.
+        (new ScanShopifySkusJob($session->id, $skus, ScanShopifySkusJob::CHUNK))->handle();
+        $this->assertSame(ScanShopifySkusJob::CHUNK + 5, PhotoEditItem::count());
     }
 
     /**

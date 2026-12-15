@@ -71,16 +71,16 @@ class PhotoEditorCollectionPickerTest extends TestCase
             ->assertJson(['collections' => [['id' => '55', 'title' => 'Watches']]]);
     }
 
-    public function test_it_hands_over_one_batch_and_says_how_much_is_left(): void
+    public function test_it_hands_over_the_whole_collection(): void
     {
         $this->actingAs($this->editor())
             ->getJson(route('photo-editor.shopify-collection-skus', ['collection' => '55']))
             ->assertOk()
-            ->assertJsonCount(200, 'skus')
-            ->assertJson(['total' => 250, 'already' => 0, 'remaining' => 50]);
+            ->assertJsonCount(250, 'skus')
+            ->assertJson(['total' => 250, 'already' => 0, 'remaining' => 0]);
     }
 
-    public function test_pushed_skus_are_left_out_so_the_next_run_gets_the_next_batch(): void
+    public function test_pushed_skus_are_left_out(): void
     {
         $this->pushed('W-001');
         $this->pushed('W-002');
@@ -88,7 +88,8 @@ class PhotoEditorCollectionPickerTest extends TestCase
         $json = $this->actingAs($this->editor())
             ->getJson(route('photo-editor.shopify-collection-skus', ['collection' => '55']))
             ->assertOk()
-            ->assertJson(['total' => 250, 'already' => 2, 'remaining' => 48])
+            ->assertJson(['total' => 250, 'already' => 2, 'remaining' => 0])
+            ->assertJsonCount(248, 'skus')
             ->json();
 
         $this->assertNotContains('W-001', $json['skus']);

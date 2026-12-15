@@ -121,8 +121,8 @@
                 <div x-show="source === 'shopify'" x-cloak class="space-y-4">
                     {{-- Or pick a collection and let it fill the box below.
                          Products already edited and pushed are left out, so
-                         running the same collection again gives the next
-                         batch of 200 instead of the first one twice. --}}
+                         running the same collection again picks up only
+                         what is still to do. --}}
                     <div class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
                         <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Or pick a collection</p>
                         <div class="mt-2 flex flex-wrap items-center gap-3">
@@ -152,13 +152,25 @@
                                   placeholder="One SKU per line&#10;LLE122NIG04116&#10;RGN122NIG00432"
                                   class="w-full rounded-lg border px-4 py-3 font-mono text-sm transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 {{ $errors->has('skus') ? 'border-red-400' : 'border-gray-300' }}">{{ old('skus') }}</textarea>
                         <p class="mt-1.5 text-xs text-gray-400">
-                            Up to 200 at a time. Each product's <strong>first</strong> image is fetched; the edited
+                            Each product's <strong>first</strong> image is fetched; the edited
                             version replaces it in the same gallery position, and the original is deleted once the
                             new one is in place.
                         </p>
                         @error('skus')
                             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
                         @enderror
+                        {{-- Measured against the category picked below: canvas
+                             size, white background, and where the product sits.
+                             Matching photos are filed as skipped, not edited. --}}
+                        <label class="mt-3 flex items-start gap-2 text-xs text-gray-600">
+                            <input type="checkbox" name="skip_on_baseline" value="1" class="mt-0.5 rounded border-gray-300"
+                                   @checked(old('skip_on_baseline', true))>
+                            <span>
+                                <strong>Skip photos already on the category baseline.</strong>
+                                Each product's current image is measured against the category you choose below
+                                (canvas size, white background, padding). Ones that already match are left alone and cost nothing.
+                            </span>
+                        </label>
                     </div>
                 </div>
 

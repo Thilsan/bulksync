@@ -83,10 +83,22 @@
         </div>
     @elseif ($groups->isEmpty())
         <div class="rounded-xl border border-gray-200 bg-white p-8 text-center">
-            <p class="text-sm text-gray-700">{{ $session->error_message ?: 'No images were found in that folder.' }}</p>
+            <p class="text-sm text-gray-700">
+                @if (($onBaseline ?? 0) > 0)
+                    All {{ number_format($onBaseline) }} {{ Str::plural('product', $onBaseline) }} already sit on the category baseline. Nothing to edit.
+                @else
+                    {{ $session->error_message ?: 'No images were found in that folder.' }}
+                @endif
+            </p>
             <a href="{{ route('photo-editor.index') }}" class="mt-3 inline-block text-sm text-brand-600 hover:underline">Start again</a>
         </div>
     @else
+    @if (($onBaseline ?? 0) > 0)
+        <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {{ number_format($onBaseline) }} {{ Str::plural('product', $onBaseline) }} already on the category baseline
+            {{ $onBaseline === 1 ? 'was' : 'were' }} skipped and will not be edited or charged. They are listed as skipped on the run's results page.
+        </div>
+    @endif
     <form method="POST" action="{{ route('photo-editor.start', $session) }}" @submit="starting = true">
         @csrf
 

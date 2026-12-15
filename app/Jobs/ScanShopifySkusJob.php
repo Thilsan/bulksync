@@ -6,6 +6,8 @@ use App\Models\PhotoEditGroup;
 use App\Models\PhotoEditItem;
 use App\Models\PhotoEditSession;
 use App\Models\Store;
+use App\Services\FramingConformance;
+use App\Services\PhotoroomService;
 use App\Services\ShopifyService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -38,10 +40,21 @@ class ScanShopifySkusJob implements ShouldQueue
     public int $timeout = 900;
     public int $tries   = 2;
 
-    /** @param list<string> $skus */
+    /**
+     * SKUs read per job.
+     *
+     * Each SKU is a Shopify call for its images, so a whole collection in one
+     * job would run past the timeout. Each job reads this many and queues the
+     * next, and the session only turns 'scanned' after the last one.
+     */
+    public const CHUNK = 200;
+
+    /** @param list<string> $skus  the whole list; this job reads from $offset */
     public function __construct(
         public readonly int $sessionId,
         public readonly array $skus,
+        public readonly int $offset = 0,
+        public readonly bool $skipOnBaseline = false,
     ) {}
 
     public function handle(): void
@@ -53,6 +66,20 @@ class ScanShopifySkusJob implements ShouldQueue
         }
 
         $session->update(['scan_status' => 'scanning']);
+
+        $chunk = array_slice($this->skus, $this->offset, self::CHUNK);
+
+        /*
+         * A retried chunk must not file its SKUs twice. Rows go in at the end
+         * of the chunk, so anything already present came from an earlier
+         * attempt that got that far.
+         */
+        $present = PhotoEditItem::where('photo_edit_session_id', $session->id)
+            ->whereIn('sku_detected', $chunk)
+            ->pluck('sku_detected')
+            ->flip();
+
+        $chunk = array_values(array_filter($chunk, fn ($sku) => !isset($present[$sku])));
 
         try {
             /*
@@ -67,10 +94,28 @@ class ScanShopifySkusJob implements ShouldQueue
                 'store' => Store::find($session->store_id),
             ]);
 
-            $found = $shopify->findVariantsBySkus($this->skus);
+            $found = $chunk === [] ? [] : $shopify->findVariantsBySkus($chunk);
             $rows  = [];
 
-            foreach ($this->skus as $sku) {
+            /*
+             * Pictures already framed to the run's category are filed as
+             * skipped rather than edited again: a collection redone after some
+             * of it was finished should only spend credits on the rest. Judged
+             * against the run's own category, chosen on the first screen.
+             */
+            $edits = (array) ($session->edits ?? []);
+
+            if (filled($edits['framing_preset'] ?? null)) {
+                $edits = PhotoroomService::applyFramingPreset($edits, $edits['framing_preset']);
+            }
+
+            $checker = $this->skipOnBaseline && FramingConformance::checkable($edits)
+                ? app(FramingConformance::class)
+                : null;
+
+            $label = PhotoroomService::framingPresetLabel($edits['framing_preset'] ?? null) ?? 'category';
+
+            foreach ($chunk as $sku) {
                 $variants = $found[$sku] ?? [];
 
                 if ($variants === []) {
@@ -116,6 +161,21 @@ class ScanShopifySkusJob implements ShouldQueue
                     continue;
                 }
 
+                $onBaseline = $checker?->conforms($image, $edits);
+
+                if ($onBaseline !== null) {
+                    $rows[] = $this->row($session, $sku, $variant, [
+                        'source_url'        => (string) $image['src'],
+                        'replaces_image_id' => (string) ($image['id'] ?? ''),
+                        'position'          => (int) ($image['position'] ?? 1),
+                        'status'            => 'skipped',
+                        'selected'          => false,
+                        'error_message'     => "Already on the {$label} baseline ({$onBaseline}).",
+                    ]);
+
+                    continue;
+                }
+
                 $rows[] = $this->row($session, $sku, $variant, [
                     'source_url'        => (string) ($image['src'] ?? ''),
                     'replaces_image_id' => (string) ($image['id'] ?? ''),
@@ -125,7 +185,9 @@ class ScanShopifySkusJob implements ShouldQueue
                 ]);
             }
 
-            PhotoEditItem::insert($rows);
+            if ($rows !== []) {
+                PhotoEditItem::insert($rows);
+            }
 
             /*
              * A group per SKU, which the configure screen is built out of.
@@ -139,8 +201,8 @@ class ScanShopifySkusJob implements ShouldQueue
              * Null edits: the group follows the run. A copy here would pin
              * every SKU to the settings as they stood at scan time.
              */
-            PhotoEditGroup::insert(
-                collect($rows)->pluck('sku_detected')->unique()->values()
+            // Skipped SKUs get no group, so the configure screen leaves them out.
+            $groups = collect($rows)->where('status', '!=', 'skipped')->pluck('sku_detected')->unique()->values()
                     ->map(fn ($sku) => [
                         'photo_edit_session_id' => $session->id,
                         'sku'                   => $sku,
@@ -148,19 +210,37 @@ class ScanShopifySkusJob implements ShouldQueue
                         'lifestyle_count'       => 0,
                         'created_at'            => now(),
                         'updated_at'            => now(),
-                    ])->all()
-            );
+                    ])->all();
+
+            if ($groups !== []) {
+                PhotoEditGroup::insert($groups);
+            }
+
+            $items = PhotoEditItem::where('photo_edit_session_id', $session->id);
+            $next  = $this->offset + self::CHUNK;
+
+            if ($next < count($this->skus)) {
+                // Progress for the configure screen, then the next chunk on
+                // the same queue this one came from.
+                $session->update(['scanned_files' => (clone $items)->count()]);
+
+                static::dispatch($this->sessionId, $this->skus, $next, $this->skipOnBaseline)->onQueue($this->queue);
+
+                return;
+            }
 
             /*
              * 'scanned', not 'done'. The configure screen waits on that exact
              * word, and a scan that finished under a different name is a scan
              * that never finished as far as the page is concerned.
              */
+            $total = (clone $items)->count();
+
             $session->update([
                 'scan_status'   => 'scanned',
-                'total_files'   => count($rows),
-                'scanned_files' => count($rows),
-                'failed_files'  => collect($rows)->where('status', 'failed')->count(),
+                'total_files'   => $total,
+                'scanned_files' => $total,
+                'failed_files'  => (clone $items)->where('status', 'failed')->count(),
                 'status'        => 'configuring',
             ]);
         } catch (\Throwable $e) {
