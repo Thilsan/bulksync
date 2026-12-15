@@ -226,7 +226,7 @@ class PhotoEditItem extends Model
             'pushing' => 'Pushing',
             'pushed'  => 'On Shopify',
             'failed'  => 'Failed',
-            'skipped' => 'No Match',
+            'skipped' => $this->isOnBaseline() ? 'On baseline' : 'No Match',
             default   => 'Waiting',
         };
     }
@@ -238,9 +238,20 @@ class PhotoEditItem extends Model
             'pushed'  => 'brand',
             'editing', 'pushing' => 'indigo',
             'failed'  => 'red',
-            'skipped' => 'amber',
+            'skipped' => $this->isOnBaseline() ? 'emerald' : 'amber',
             default   => 'gray',
         };
+    }
+
+    /**
+     * Left alone because its Shopify picture already met the category's
+     * framing (see ScanShopifySkusJob). Shares the 'skipped' status with "no
+     * match", so it is told apart by the note the scan wrote.
+     */
+    public function isOnBaseline(): bool
+    {
+        return $this->status === 'skipped'
+            && str_starts_with((string) $this->error_message, 'Already on the');
     }
 
     /**

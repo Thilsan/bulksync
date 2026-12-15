@@ -127,12 +127,13 @@
     </div>
 
     {{-- ── Counts ──────────────────────────────────────────────────────── --}}
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         @foreach ([
-            ['total',   'Found',       'gray'],
-            ['edited',  'Ready',       'emerald'],
-            ['pushed',  'On Shopify',  'brand'],
-            ['skipped', 'No match',    'amber'],
+            ['total',    'Found',       'gray'],
+            ['edited',   'Ready',       'emerald'],
+            ['pushed',   'On Shopify',  'brand'],
+            ['baseline', 'On baseline', 'teal'],
+            ['skipped',  'No match',    'amber'],
             ['failed',  'Failed',      'red'],
         ] as [$key, $label, $color])
         <div class="rounded-xl border border-gray-200 bg-white p-4">
@@ -328,7 +329,12 @@
                              class="absolute inset-0 h-full w-full bg-white object-contain opacity-0 transition-opacity group-hover:opacity-100">
                     </template>
 
-                    <template x-if="!item.after_url && !item.before_url">
+                    <template x-if="item.shopify_url && !item.after_url && !item.before_url">
+                        <img :src="item.shopify_url" :alt="item.filename" loading="lazy" decoding="async"
+                             class="absolute inset-0 h-full w-full bg-white object-contain">
+                    </template>
+
+                    <template x-if="!item.after_url && !item.before_url && !item.shopify_url">
                         <div class="absolute inset-0 grid place-items-center bg-gray-50">
                             <span class="text-xs text-gray-400" x-text="item.status_label"></span>
                         </div>
@@ -431,7 +437,8 @@
                               'bg-brand-100 text-brand-700':     item.status === 'pushed',
                               'bg-indigo-100 text-indigo-700':   item.status === 'editing' || item.status === 'pushing',
                               'bg-red-100 text-red-700':         item.status === 'failed',
-                              'bg-amber-100 text-amber-700':     item.status === 'skipped',
+                              'bg-amber-100 text-amber-700':     item.status === 'skipped' && !item.on_baseline,
+                              'bg-teal-100 text-teal-700':       item.on_baseline,
                               'bg-gray-100 text-gray-600':       item.status === 'pending',
                           }"
                           x-text="item.status_label"></span>
@@ -485,7 +492,7 @@
                     </template>
 
                     <template x-if="item.error">
-                        <p class="text-[11px] leading-relaxed text-red-600" x-text="item.error"></p>
+                        <p class="text-[11px] leading-relaxed" :class="item.on_baseline ? 'text-teal-700' : 'text-red-600'" x-text="item.error"></p>
                     </template>
 
                     <template x-if="item.edited_kb > 0">
@@ -571,7 +578,7 @@
 function photoReview(sessionId) {
     return {
         items:        [],
-        stats:        { total: 0, edited: 0, pushed: 0, failed: 0, skipped: 0, working: 0, pending: 0 },
+        stats:        { total: 0, edited: 0, pushed: 0, failed: 0, skipped: 0, baseline: 0, working: 0, pending: 0 },
         progress:     0,
         isFinished:   {{ $session->isFinished() ? 'true' : 'false' }},
         scanStatus:   '{{ $session->scan_status }}',
@@ -759,7 +766,7 @@ function photoReview(sessionId) {
                 this.stats        = {
                     total:   s.total,   edited:  s.edited,  pushed:  s.pushed,
                     failed:  s.failed,  skipped: s.skipped, working: s.working,
-                    pending: s.pending,
+                    pending: s.pending, baseline: s.baseline || 0,
                 };
 
                 this.items      = data.items;

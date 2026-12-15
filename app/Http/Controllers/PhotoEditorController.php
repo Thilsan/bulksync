@@ -265,10 +265,49 @@ class PhotoEditorController extends Controller implements HasMiddleware
     }
 
     /** The store's collections, for the picker on the Shopify tab. */
+    /**
+     * Product types for grouping the collection picker, matched on the title.
+     *
+     * First match wins, so the order matters: "Men's Watches" is a watch
+     * collection before it is a men's one, and "Aigner Kids" is kids before it
+     * is clothing. Brand-only names match nothing and land in Other.
+     */
+    private const COLLECTION_GROUPS = [
+        'Fragrances'     => '/fragrance|perfume|parfum|\beau de|cologne|\boud\b|musk|attar|bakhoor|bukhoor/i',
+        'Watches'        => '/watch/i',
+        'Jewellery'      => '/jewel|bracelet|necklace|\brings?\b|earring|pendant|bangle|anklet/i',
+        'Bags & Luggage' => '/\bbags?\b|handbag|luggage|suitcase|trolley|wallet|backpack|\btote|clutch|purse/i',
+        'Footwear'       => '/shoe|sneaker|footwear|sandal|\bboots?\b|heels|slipper|loafer|trainer/i',
+        'Beauty'         => '/beauty|make ?up|skin ?care|lipstick|cosmetic|\bnails?\b|\bhair\b|mascara|serum/i',
+        'Kids & Baby'    => '/\bkids?\b|\bbaby\b|\bgirls?\b|\bboys?\b|junior|infant|toddler|children/i',
+        'Clothing'       => '/shirt|hoodie|sweatshirt|\bpolo|dress|gown|abaya|kaftan|jeans?\b|trouser|jacket|activewear|clothing|\btops?\b|skirt|swim|blazer|shorts|legging|bra\b|lingerie|shapewear|socks/i',
+        'Accessories'    => '/sunglass|eyewear|\bbelts?\b|\bties?\b|\bcaps?\b|\bhats?\b|scarf|scarves|\bpens?\b|accessor|figurine|merchandise|keychain/i',
+        'Home & Linen'   => '/\bhome\b|linen|towel|\bbed|candle|decor|cushion|kitchen/i',
+    ];
+
+    public static function collectionGroup(string $title): string
+    {
+        foreach (self::COLLECTION_GROUPS as $group => $pattern) {
+            if (preg_match($pattern, $title)) {
+                return $group;
+            }
+        }
+
+        return 'Other';
+    }
+
     public function shopifyCollections(): JsonResponse
     {
         try {
-            return response()->json(['collections' => $this->shopifyForActiveStore()->listCollections()]);
+            $collections = array_map(
+                fn (array $c) => $c + ['group' => self::collectionGroup($c['title'])],
+                $this->shopifyForActiveStore()->listCollections(),
+            );
+
+            return response()->json([
+                'collections' => $collections,
+                'groups'      => array_merge(array_keys(self::COLLECTION_GROUPS), ['Other']),
+            ]);
         } catch (\Throwable $e) {
             Log::warning('PhotoEditor: could not list collections: ' . $e->getMessage());
 
@@ -1190,6 +1229,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
                 SUM(CASE WHEN status = 'pushed'  THEN 1 ELSE 0 END) as pushed,
                 SUM(CASE WHEN status = 'failed'  THEN 1 ELSE 0 END) as failed,
                 SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped,
+                SUM(CASE WHEN status = 'skipped' AND error_message LIKE 'Already on the%' THEN 1 ELSE 0 END) as baseline,
                 SUM(CASE WHEN status IN ('editing', 'pushing') THEN 1 ELSE 0 END) as working,
                 SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending
             ")
@@ -1240,6 +1280,12 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'credits'               => (int) ($i->photoroom_requests ?? 0),
             'product_title'         => $i->product_title,
             'error'                 => $i->error_message,
+            // Already on the category baseline: show the live Shopify picture
+            // it was judged on, since there is no edit to show.
+            'on_baseline'           => $i->isOnBaseline(),
+            'shopify_url'           => $i->isOnBaseline() && $i->source_url
+                ? $i->source_url . (str_contains($i->source_url, '?') ? '&' : '?') . 'width=600'
+                : null,
             'before_url'            => $i->original_thumb_path ? route('photo-editor.preview', [$session, $i, 'before']) : null,
             'after_url'             => $i->edited_thumb_path   ? route('photo-editor.preview', [$session, $i, 'after'])  : null,
             'full_url'              => $i->edited_path         ? route('photo-editor.preview', [$session, $i, 'full'])   : null,
@@ -1256,7 +1302,8 @@ class PhotoEditorController extends Controller implements HasMiddleware
                 'edited'      => (int) ($counts->edited ?? 0),
                 'pushed'      => (int) ($counts->pushed ?? 0),
                 'failed'      => (int) ($counts->failed ?? 0),
-                'skipped'     => (int) ($counts->skipped ?? 0),
+                'skipped'     => (int) ($counts->skipped ?? 0) - (int) ($counts->baseline ?? 0),
+                'baseline'    => (int) ($counts->baseline ?? 0),
                 'working'     => (int) ($counts->working ?? 0),
                 'pending'     => (int) ($counts->pending ?? 0),
                 'error'       => $session->error_message,

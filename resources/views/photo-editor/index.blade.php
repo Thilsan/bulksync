@@ -126,13 +126,39 @@
                     <div class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
                         <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Or pick a collection</p>
                         <div class="mt-2 flex flex-wrap items-center gap-3">
-                            <select x-model="collection" @focus="loadCollections()"
-                                    class="min-w-56 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm">
-                                <option value="" x-text="collectionsLoading ? 'Loading collections…' : 'Choose a collection'"></option>
-                                <template x-for="c in collections" :key="c.id">
-                                    <option :value="c.id" x-text="c.title"></option>
-                                </template>
-                            </select>
+                            {{-- Searchable, grouped by product type, with each
+                                 collection's product count. A plain select of a
+                                 thousand titles A–Z was unusable. --}}
+                            <div class="relative min-w-72" @click.outside="pickerOpen = false" @keydown.escape="pickerOpen = false">
+                                <input type="text" x-model="collectionQuery"
+                                       @focus="loadCollections(); pickerOpen = true"
+                                       @input="pickerOpen = true"
+                                       :placeholder="collectionsLoading ? 'Loading collections…' : (collectionTitle || 'Search collections, e.g. fragrance')"
+                                       class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-700 focus:border-brand-500 focus:outline-none">
+                                <div x-show="pickerOpen" x-cloak
+                                     class="absolute z-30 mt-1 max-h-96 w-[28rem] max-w-[90vw] overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg">
+                                    <template x-if="collectionsLoading">
+                                        <p class="px-3 py-2 text-xs text-gray-400">Loading collections…</p>
+                                    </template>
+                                    <template x-for="g in groupedCollections()" :key="g.name">
+                                        <div>
+                                            <p class="sticky top-0 bg-gray-50 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500"
+                                               x-text="g.name + ' · ' + g.items.length"></p>
+                                            <template x-for="c in g.items" :key="c.id">
+                                                <button type="button" @click="chooseCollection(c)"
+                                                        :class="collection === c.id ? 'bg-brand-50 text-brand-700' : 'text-gray-700 hover:bg-gray-50'"
+                                                        class="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left">
+                                                    <span class="truncate" x-text="c.title"></span>
+                                                    <span class="shrink-0 tabular-nums text-xs text-gray-400" x-show="c.count != null" x-text="c.count"></span>
+                                                </button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <template x-if="!collectionsLoading && collections.length && !groupedCollections().length">
+                                        <p class="px-3 py-2 text-xs text-gray-400">No collection matches that.</p>
+                                    </template>
+                                </div>
+                            </div>
                             <label class="flex items-center gap-2 text-xs text-gray-600">
                                 <input type="checkbox" x-model="includeDone" class="rounded border-gray-300">
                                 Include photos already edited
@@ -350,7 +376,26 @@ function photoEditForm() {
         matchingMode: '{{ old('matching_mode', 'sku_barcode') }}',
 
         // Shopify collection picker
-        collections: [], collectionsLoading: false, collection: '', includeDone: false,
+        collections: [], collectionGroups: [], collectionsLoading: false, collection: '', includeDone: false,
+        collectionQuery: '', collectionTitle: '', pickerOpen: false,
+
+        // Search across titles, then grouped in the server's group order,
+        // A–Z inside each group.
+        groupedCollections() {
+            const q = this.collectionQuery.trim().toLowerCase();
+            const hits = q ? this.collections.filter(c => c.title.toLowerCase().includes(q) || (c.group || '').toLowerCase().includes(q)) : this.collections;
+            const order = this.collectionGroups.length ? this.collectionGroups : [...new Set(hits.map(c => c.group || 'Other'))];
+            return order
+                .map(name => ({ name, items: hits.filter(c => (c.group || 'Other') === name) }))
+                .filter(g => g.items.length);
+        },
+
+        chooseCollection(c) {
+            this.collection = c.id;
+            this.collectionTitle = c.title + (c.count != null ? ' (' + c.count + ')' : '');
+            this.collectionQuery = '';
+            this.pickerOpen = false;
+        },
         fillBusy: false, fillNote: '', fillError: '',
 
         async loadCollections() {
@@ -361,6 +406,7 @@ function photoEditForm() {
                 const j = await r.json();
                 if (!r.ok) throw new Error(j.error || 'failed');
                 this.collections = j.collections;
+                this.collectionGroups = j.groups || [];
             } catch (e) {
                 this.fillError = e.message || 'Could not load collections.';
             } finally {

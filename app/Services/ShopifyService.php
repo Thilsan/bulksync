@@ -2119,24 +2119,52 @@ class ShopifyService
     /**
      * Every collection on the store, custom and smart, for a picker.
      *
-     * @return list<array{id: string, title: string}>  numeric ids, A–Z
+     * @return list<array{id: string, title: string, count: int|null}>  numeric ids, A–Z
      */
     public function listCollections(int $max = 1000): array
     {
         $out    = [];
         $cursor = null;
 
+        // The count is a nicety: if this API version rejects the field, the
+        // picker still lists the collections, just without numbers.
+        $fields = 'id title productsCount';
+
         do {
-            $data = $this->graphql(
-                'query($c:String){collections(first:100,after:$c,sortKey:TITLE){edges{node{id title}}pageInfo{hasNextPage endCursor}}}',
-                ['c' => $cursor],
-                'listCollections',
-            );
+            try {
+                $data = $this->graphql(
+                    'query($c:String){collections(first:100,after:$c,sortKey:TITLE){edges{node{' . $fields . '}}pageInfo{hasNextPage endCursor}}}',
+                    ['c' => $cursor],
+                    'listCollections',
+                );
+            } catch (\Throwable $e) {
+                if ($fields === 'id title') {
+                    throw $e;
+                }
+
+                // Start over without the count. Not `continue`: in a do-while
+                // that tests the condition, and with no cursor yet it would
+                // end the loop having read nothing.
+                Log::info('listCollections: retrying without productsCount: ' . $e->getMessage());
+                $fields = 'id title';
+                $out    = [];
+                $cursor = null;
+
+                $data = $this->graphql(
+                    'query($c:String){collections(first:100,after:$c,sortKey:TITLE){edges{node{' . $fields . '}}pageInfo{hasNextPage endCursor}}}',
+                    ['c' => $cursor],
+                    'listCollections',
+                );
+            }
 
             foreach ($data['collections']['edges'] ?? [] as $edge) {
+                // An Int on this API version; an object {count} on later ones.
+                $count = $edge['node']['productsCount'] ?? null;
+
                 $out[] = [
                     'id'    => $this->numericId($edge['node']['id'] ?? ''),
                     'title' => (string) ($edge['node']['title'] ?? ''),
+                    'count' => is_array($count) ? (int) ($count['count'] ?? 0) : ($count === null ? null : (int) $count),
                 ];
             }
 
