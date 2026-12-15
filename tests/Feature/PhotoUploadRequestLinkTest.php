@@ -360,4 +360,47 @@ class PhotoUploadRequestLinkTest extends TestCase
 
         $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('Set automatically');
     }
+
+    // ── AI content for a Shopify Ready shoot's SKUs ──────────────────────────
+
+    public function test_a_shopify_ready_shoot_starts_ai_content_for_its_skus(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        $this->photographer->update(['perm_ai_content' => true, 'perm_photo_editor' => true]);
+
+        $ready = $this->editedUpload(['sku-a', 'SKU-B']);
+        $ready->editSessions()->update(['pushed_files' => 4]);
+        $edited = $this->editedUpload(['SKU-C']);   // completed, not on Shopify yet
+
+        $page = $this->actingAs($this->photographer)->get(route('photo-uploads.history'));
+        $page->assertSee(route('photo-uploads.ai-content', $ready), false)
+             ->assertDontSee(route('photo-uploads.ai-content', $edited), false);
+
+        $this->post(route('photo-uploads.ai-content', $ready))->assertRedirect();
+
+        $session = \App\Models\AiContentSession::sole();
+        $this->assertEqualsCanonicalizing(['SKU-A', 'SKU-B'], json_decode($session->skus_json, true));
+        $this->assertSame($this->store->id, $session->store_id);
+        $this->assertSame($session->id, $ready->fresh()->ai_content_session_id);
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\GenerateAiContentJob::class);
+
+        // Now a link to the run rather than another start.
+        $this->get(route('photo-uploads.history'))
+            ->assertSee(route('ai-content.show', $session), false)
+            ->assertSee('View AI content');
+
+        // Not ready yet: refused.
+        $this->post(route('photo-uploads.ai-content', $edited))->assertSessionHas('error');
+        $this->assertSame(1, \App\Models\AiContentSession::count());
+    }
+
+    public function test_ai_content_needs_the_ai_content_feature(): void
+    {
+        $ready = $this->editedUpload(['SKU-A']);
+        $ready->editSessions()->update(['pushed_files' => 1]);
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
+            ->assertDontSee(route('photo-uploads.ai-content', $ready), false);
+        $this->post(route('photo-uploads.ai-content', $ready))->assertForbidden();
+    }
 }

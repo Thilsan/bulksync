@@ -563,6 +563,46 @@ class PhotoUploadController extends Controller implements HasMiddleware
         return back()->with('success', "Renamed “{$from}” to “{$to}”.");
     }
 
+    /**
+     * Start AI Content for the SKUs this shoot's photos were pushed to, once
+     * the shoot is Shopify Ready: the products have their new pictures, which
+     * is what the copy is written from. Runs for the store the shoot was
+     * edited for, not whichever store the person has picked.
+     */
+    public function aiContent(PhotoUpload $upload, #[CurrentUser] User $user): RedirectResponse
+    {
+        abort_unless($user->hasFeature('ai_content'), 403, 'You do not have access to AI Content.');
+
+        $upload->load('editSessions');
+
+        if ($upload->editStatus() !== PhotoUpload::EDIT_SHOPIFY) {
+            return back()->with('error', 'AI content can be started once the shoot is Shopify Ready.');
+        }
+
+        $skus = collect($upload->photoSkus())->map(fn ($s) => mb_strtoupper($s))->unique()->values();
+
+        if ($skus->isEmpty()) {
+            return back()->with('error', "No SKUs were found in {$upload->title()}'s photos.");
+        }
+
+        $session = \App\Models\AiContentSession::create([
+            'user_id'     => $user->id,
+            'store_id'    => $upload->shopifyStore()?->id,
+            'input_type'  => 'sku_list',
+            'sku_raw'     => $skus->implode("\n"),
+            'skus_json'   => json_encode($skus->all()),
+            'status'      => 'pending',
+            'total_items' => $skus->count(),
+        ]);
+
+        $upload->update(['ai_content_session_id' => $session->id]);
+
+        \App\Jobs\GenerateAiContentJob::dispatch($session->id)->onQueue(Queues::AI);
+
+        return redirect()->route('ai-content.show', $session)
+            ->with('success', "AI content started for {$skus->count()} SKU(s) from {$upload->title()}.");
+    }
+
     /** Set by hand after the edit: is the shoot's product actually live on the store? */
     public function liveStatus(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): JsonResponse|RedirectResponse
     {

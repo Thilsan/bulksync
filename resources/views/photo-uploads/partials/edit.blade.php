@@ -103,4 +103,30 @@
             </a>
         @endif
     @endif
+
+    {{-- Shopify Ready: the products have their new photos, so their copy can
+         be written from them. Started for the SKUs the photos went to. --}}
+    @if (!$folder && $status === PhotoUpload::EDIT_SHOPIFY && $me->hasFeature('ai_content'))
+        @php $ai = $upload->aiContentSession; @endphp
+        @if ($ai && $ai->user_id === $me->id)
+            <a href="{{ route('ai-content.show', $ai) }}"
+               class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 hover:bg-violet-100">
+                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+                View AI content
+            </a>
+        @else
+            <form method="POST" action="{{ route('photo-uploads.ai-content', $upload) }}"
+                  onsubmit="return confirm({{ Illuminate\Support\Js::from('Write AI content for the SKUs in ' . $upload->title() . '?') }})">
+                @csrf
+                <button class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-xs font-semibold text-violet-700 hover:bg-violet-50"
+                        @if ($ai) title="{{ $ai->user?->name ?? 'Someone' }} already started AI content for this shoot" @endif>
+                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+                    AI content
+                </button>
+            </form>
+            @if ($ai)
+                <span class="text-xs text-gray-400">started by {{ $ai->user?->name ?? 'someone' }}</span>
+            @endif
+        @endif
+    @endif
 </div>

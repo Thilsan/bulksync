@@ -59,6 +59,7 @@ class PhotoUpload extends Model
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
         'live_status', 'live_status_by', 'live_status_at',
         'shop_checked_at', 'shop_live_skus', 'shop_total_skus', 'shop_published_by', 'shop_published_at',
+        'ai_content_session_id',
     ];
 
     protected function casts(): array
@@ -110,6 +111,12 @@ class PhotoUpload extends Model
     public function productRequest(): BelongsTo
     {
         return $this->belongsTo(ProductRequest::class);
+    }
+
+    /** The AI Content run started from this shoot for its SKUs. */
+    public function aiContentSession(): BelongsTo
+    {
+        return $this->belongsTo(AiContentSession::class);
     }
 
     public function files(): HasMany
@@ -498,9 +505,12 @@ class PhotoUpload extends Model
     /** Eager-load what editStatus() reads, so a list of shoots is not a query per row. */
     public function scopeWithEditStatus($query)
     {
-        return $query->with(['editSessions' => fn ($q) => $q
-            ->with('user:id,name')
-            ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
+        return $query->with([
+            'editSessions' => fn ($q) => $q
+                ->with('user:id,name')
+                ->withCount(['items as pushing_count' => fn ($i) => $i->where('status', 'pushing')]),
+            'aiContentSession:id,user_id,status',
+            'aiContentSession.user:id,name',
         ]);
     }
 
