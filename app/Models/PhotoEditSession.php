@@ -200,6 +200,10 @@ class PhotoEditSession extends Model
 
         $parts[] = match ($edits['background_mode'] ?? null) {
             'blur'   => 'Background blurred',
+            // Photoroom is sent FFFFFF for this mode; without its own arm it
+            // fell through to the colour check and read "transparent".
+            'white'  => !empty($edits['remove_background']) ? 'White background' : null,
+            'transparent' => !empty($edits['remove_background']) ? 'Background removed (transparent)' : null,
             'prompt' => 'AI background',
             'image'  => 'Custom background image',
             default  => !empty($edits['remove_background'])
