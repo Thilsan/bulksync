@@ -356,6 +356,8 @@ class ProductRequest extends Model
     // ── The shoot itself ─────────────────────────────────────────────────────
 
     public const SHOOT_PENDING     = 'pending';
+    // The products have not reached the e-commerce studio, so nothing can be shot yet.
+    public const SHOOT_AWAITING_ITEMS = 'awaiting_items';
     public const SHOOT_SCHEDULED   = 'scheduled';
     public const SHOOT_IN_PROGRESS = 'in_progress';
     public const SHOOT_COMPLETED   = 'completed';
@@ -368,6 +370,7 @@ class ProductRequest extends Model
      */
     public const SHOOT_STATUSES = [
         self::SHOOT_PENDING     => 'Pending',
+        self::SHOOT_AWAITING_ITEMS => 'Item not yet in the Ecom Studio',
         self::SHOOT_SCHEDULED   => 'Scheduled',
         self::SHOOT_IN_PROGRESS => 'In Progress',
         self::SHOOT_COMPLETED   => 'Completed',
@@ -377,6 +380,7 @@ class ProductRequest extends Model
     /** One literal class string per state — Tailwind only sees what is rendered. */
     public const SHOOT_COLORS = [
         self::SHOOT_PENDING     => 'bg-amber-50 text-amber-700 border-amber-200',
+        self::SHOOT_AWAITING_ITEMS => 'bg-orange-50 text-orange-700 border-orange-200',
         self::SHOOT_SCHEDULED   => 'bg-blue-50 text-blue-700 border-blue-200',
         self::SHOOT_IN_PROGRESS => 'bg-violet-50 text-violet-700 border-violet-200',
         self::SHOOT_COMPLETED   => 'bg-green-50 text-green-700 border-green-200',
@@ -386,6 +390,7 @@ class ProductRequest extends Model
     /** The solid version, for calendar chips where the day is already busy. */
     public const SHOOT_DOT_COLORS = [
         self::SHOOT_PENDING     => 'bg-amber-400',
+        self::SHOOT_AWAITING_ITEMS => 'bg-orange-500',
         self::SHOOT_SCHEDULED   => 'bg-blue-500',
         self::SHOOT_IN_PROGRESS => 'bg-violet-500',
         self::SHOOT_COMPLETED   => 'bg-green-500',
@@ -393,7 +398,7 @@ class ProductRequest extends Model
     ];
 
     /** States that still need someone to do something. */
-    public const SHOOT_OPEN_STATUSES = [self::SHOOT_PENDING, self::SHOOT_SCHEDULED, self::SHOOT_IN_PROGRESS];
+    public const SHOOT_OPEN_STATUSES = [self::SHOOT_PENDING, self::SHOOT_AWAITING_ITEMS, self::SHOOT_SCHEDULED, self::SHOOT_IN_PROGRESS];
 
     public function shootStatusLabel(): string
     {

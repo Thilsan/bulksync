@@ -179,10 +179,11 @@
     </div>
 
     {{-- Dashboard --}}
-    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
         @php
             $tiles = [
                 ['label' => 'Awaiting a date', 'value' => $stats['pending'],     'key' => ProductRequest::SHOOT_PENDING,     'tone' => $stats['pending'] > 0 ? 'text-amber-600' : 'text-gray-900'],
+                ['label' => 'Item not in studio', 'value' => $stats['awaiting_items'], 'key' => ProductRequest::SHOOT_AWAITING_ITEMS, 'tone' => $stats['awaiting_items'] > 0 ? 'text-orange-600' : 'text-gray-900'],
                 ['label' => 'Scheduled',       'value' => $stats['scheduled'],   'key' => ProductRequest::SHOOT_SCHEDULED,   'tone' => 'text-blue-700'],
                 ['label' => 'In progress',     'value' => $stats['in_progress'], 'key' => ProductRequest::SHOOT_IN_PROGRESS, 'tone' => 'text-violet-700'],
                 ['label' => 'Completed',       'value' => $stats['completed'],   'key' => ProductRequest::SHOOT_COMPLETED,   'tone' => 'text-green-700'],
@@ -201,13 +202,20 @@
         @endforeach
     </div>
 
-    @if($stats['at_risk'] > 0)
-        <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-            <p class="text-sm text-amber-900">
-                <span class="font-semibold">{{ $stats['at_risk'] }}</span>
-                {{ $stats['at_risk'] === 1 ? 'shoot has' : 'shoots have' }} a launch date within a week and the images are
-                not done yet.
-            </p>
+    @if($stats['launch_missed'] > 0 || $stats['launch_soon'] > 0)
+        <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 space-y-1">
+            @if($stats['launch_missed'] > 0)
+                <p class="text-sm text-red-800">
+                    <span class="font-semibold">{{ $stats['launch_missed'] }}</span>
+                    {{ $stats['launch_missed'] === 1 ? 'shoot is' : 'shoots are' }} not done and the launch date has already passed.
+                </p>
+            @endif
+            @if($stats['launch_soon'] > 0)
+                <p class="text-sm text-amber-900">
+                    <span class="font-semibold">{{ $stats['launch_soon'] }}</span>
+                    {{ $stats['launch_soon'] === 1 ? 'shoot is' : 'shoots are' }} not done and launch within the next 7 days.
+                </p>
+            @endif
         </div>
     @endif
 

@@ -426,4 +426,28 @@ class PhotoshootDecisionTest extends TestCase
 
         $this->assertSame(ProductRequest::SHOOT_PENDING, $assumed->refresh()->photoshoot_status);
     }
+
+    public function test_a_shoot_can_wait_for_the_items_to_reach_the_studio(): void
+    {
+        $request = $this->request(decision: 'yes', shootStatus: ProductRequest::SHOOT_PENDING);
+
+        $this->actingAs($this->admin)
+            ->put(route('product-requests.photoshoot-room.update', $request), [
+                'photoshoot_status' => ProductRequest::SHOOT_AWAITING_ITEMS,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $request->refresh();
+
+        $this->assertSame(ProductRequest::SHOOT_AWAITING_ITEMS, $request->photoshoot_status);
+        $this->assertSame('Item not yet in the Ecom Studio', $request->shootStatusLabel());
+        $this->assertTrue($request->shootIsOpen(), 'still a shoot to do, so launch warnings keep counting it');
+        $this->assertFalse($request->isShootOverdue());
+        $this->assertSame(ProductRequest::SKU_VERIFIED, $request->status, 'the request stage does not move');
+
+        $this->actingAs($this->admin)
+            ->get(route('product-requests.photoshoot-room', ['view' => 'list']))
+            ->assertOk()
+            ->assertSee('Item not yet in the Ecom Studio');
+    }
 }

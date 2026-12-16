@@ -352,6 +352,7 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
     {
         return [
             'pending'     => $shoots->where('photoshoot_status', ProductRequest::SHOOT_PENDING)->count(),
+            'awaiting_items' => $shoots->where('photoshoot_status', ProductRequest::SHOOT_AWAITING_ITEMS)->count(),
             'scheduled'   => $shoots->where('photoshoot_status', ProductRequest::SHOOT_SCHEDULED)->count(),
             'in_progress' => $shoots->where('photoshoot_status', ProductRequest::SHOOT_IN_PROGRESS)->count(),
             'completed'   => $shoots->where('photoshoot_status', ProductRequest::SHOOT_COMPLETED)->count(),
@@ -360,9 +361,12 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
             'this_week'   => $shoots->filter(fn ($r) => $r->shootIsOpen()
                 && $r->photoshoot_scheduled_at?->between(now()->startOfWeek(), now()->endOfWeek()))->count(),
             'overdue'     => $shoots->filter(fn ($r) => $r->isShootOverdue())->count(),
-            'at_risk'     => $shoots->filter(fn ($r) => $r->shootIsOpen()
-                && $r->online_launch_date !== null
-                && $r->online_launch_date->diffInDays(now(), false) >= -7)->count(),
+            // Not shot yet and the launch is close or already gone, told apart:
+            // "within a week" read as time left on products already late.
+            'launch_missed' => $shoots->filter(fn ($r) => $r->shootIsOpen()
+                && $r->online_launch_date?->lt(today()))->count(),
+            'launch_soon'   => $shoots->filter(fn ($r) => $r->shootIsOpen()
+                && $r->online_launch_date?->between(today(), today()->addDays(7)))->count(),
         ];
     }
 
