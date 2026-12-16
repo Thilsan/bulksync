@@ -301,7 +301,16 @@ class ScanShopifySkusJob implements ShouldQueue
 
         $start = 0;
 
-        foreach ($images as $i => $image) {
+        /*
+         * Only when some other variant claims a picture. A one-colour product
+         * (a perfume, say) has nobody else's pictures to skip past, and its
+         * link can sit on any image: older pushes linked every edited photo,
+         * so the last one pushed, usually the 2nd, won. Starting there fetched
+         * the 2nd image alone and never the 1st.
+         */
+        $otherColours = collect($images)->contains(fn ($image) => array_diff($assignedTo($image), [$variantId]) !== []);
+
+        foreach ($otherColours ? $images : [] as $i => $image) {
             if (in_array($variantId, $assignedTo($image), true)) {
                 $start = $i;
                 break;

@@ -98,6 +98,17 @@ class ShopifyTwoImagesTest extends TestCase
         $this->assertSame(['992', '994'], PhotoEditItem::orderBy('position')->pluck('replaces_image_id')->all());
     }
 
+    public function test_a_one_colour_product_linked_to_its_second_image_still_starts_at_the_first(): void
+    {
+        // An earlier push linked the variant to the 2nd photo.
+        $session = $this->newRun();
+        $this->fakeShopify([$this->image('991', 1), $this->image('992', 2, [8001])]);
+
+        (new ScanShopifySkusJob($session->id, ['A-1'], 0, false, 2))->handle();
+
+        $this->assertSame(['991', '992'], PhotoEditItem::orderBy('position')->pluck('replaces_image_id')->all());
+    }
+
     public function test_a_product_with_one_image_gives_one_row(): void
     {
         $session = $this->newRun();
