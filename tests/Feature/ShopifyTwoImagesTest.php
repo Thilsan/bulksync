@@ -207,4 +207,14 @@ class ShopifyTwoImagesTest extends TestCase
 
         $this->assertSame([], $shopify->moves);
     }
+
+    public function test_a_single_colour_product_starts_at_slot_one_even_when_its_variant_is_linked_to_slot_two(): void
+    {
+        $session = $this->newRun();
+        $this->fakeShopify([$this->image('991', 1), $this->image('992', 2, [8001]), $this->image('993', 3)]);
+
+        (new ScanShopifySkusJob($session->id, ['A-1']))->handle();
+
+        $this->assertSame('991', PhotoEditItem::sole()->replaces_image_id);
+    }
 }
