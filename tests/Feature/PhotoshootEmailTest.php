@@ -130,6 +130,44 @@ class PhotoshootEmailTest extends TestCase
         });
     }
 
+    public function test_skus_that_already_have_a_picture_are_left_off_the_list(): void
+    {
+        ProductRequestSku::create(['product_request_id' => $this->shoot->id, 'sku' => 'HAS-PIC', 'in_shopify' => true, 'has_images' => true]);
+        ProductRequestSku::create(['product_request_id' => $this->shoot->id, 'sku' => 'NO-PIC', 'in_shopify' => true, 'has_images' => false]);
+        ProductRequestSku::create(['product_request_id' => $this->shoot->id, 'sku' => 'NEW-ONE']);   // not checked / not in Shopify
+
+        $this->save([
+            'shoot_email_send' => '1', 'shoot_email_skus' => '1', 'shoot_email_to' => 'team@example.test',
+            'shoot_email_subject' => 's', 'shoot_email_body' => 'b',
+        ])->assertSessionHasNoErrors();
+
+        Mail::assertQueued(PhotoshootScheduledMail::class, fn ($m) => $m->skus === ['NO-PIC', 'NEW-ONE']);
+
+        $this->actingAs($this->coordinator)
+            ->get(route('product-requests.photoshoot-room'))
+            ->assertOk()
+            ->assertSee('\\u0022skuRows\\u0022:2,\\u0022skuPictured\\u0022:1', false);
+    }
+
+    public function test_the_need_photos_download_leaves_off_pictured_skus(): void
+    {
+        ProductRequestSku::create(['product_request_id' => $this->shoot->id, 'sku' => 'HAS-PIC', 'in_shopify' => true, 'has_images' => true]);
+        ProductRequestSku::create(['product_request_id' => $this->shoot->id, 'sku' => 'NO-PIC', 'in_shopify' => true, 'has_images' => false]);
+
+        $csv = $this->actingAs($this->coordinator)
+            ->get(route('product-requests.skus.download', [$this->shoot, 'filter' => 'need_photos']))
+            ->assertOk()
+            ->streamedContent();
+
+        $this->assertStringContainsString('NO-PIC', $csv);
+        $this->assertStringNotContainsString('HAS-PIC', $csv);
+
+        $this->actingAs($this->coordinator)
+            ->get(route('product-requests.show', $this->shoot))
+            ->assertOk()
+            ->assertSee('Need photos (1)');
+    }
+
     public function test_no_attachment_when_the_box_is_unticked(): void
     {
         ProductRequestSku::create(['product_request_id' => $this->shoot->id, 'sku' => 'SKU-1']);

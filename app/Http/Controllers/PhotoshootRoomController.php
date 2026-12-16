@@ -57,7 +57,12 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
         $shoots = ProductRequest::query()
             ->withPhotoshoot()
             ->with(['store', 'currentAssignments.user'])
-            ->withCount(['skus', 'photoUploads'])
+            ->withCount([
+                'skus',
+                'photoUploads',
+                // What the attached SKU list holds: the ones already pictured are left off.
+                'skus as shoot_skus_count' => fn ($q) => $q->where(fn ($w) => $w->whereNull('has_images')->orWhere('has_images', false)),
+            ])
             ->withSum('photoUploads', 'uploaded_count')
             ->orderByRaw('photoshoot_scheduled_at is null')      // undated first: they need a date
             ->orderBy('photoshoot_scheduled_at')
@@ -183,7 +188,7 @@ class PhotoshootRoomController extends Controller implements HasMiddleware
                 senderEmail: $user->email,
                 reference:   $productRequest->reference,
                 skus:        $request->boolean('shoot_email_skus')
-                    ? $productRequest->skus()->orderBy('id')->pluck('sku')->all()
+                    ? $productRequest->skusToPhotograph()->orderBy('id')->pluck('sku')->all()
                     : [],
             ));
 

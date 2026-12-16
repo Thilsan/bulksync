@@ -699,6 +699,12 @@
                                         // "Not mapped" sat at 0 beside it.
                                         $downloads[\App\Models\ProductRequest::MAP_PENDING]    = 'Pending/Not Mapped (' . ($request->pending_skus + $request->not_mapped_skus) . ')';
                                     }
+                                    // Only shown when the image check has found some already pictured,
+                                    // otherwise it is the same list as All SKUs.
+                                    $toPhotograph = $request->skusToPhotograph()->count();
+                                    if ($toPhotograph < $request->skus()->count()) {
+                                        $downloads['need_photos'] = 'Need photos (' . $toPhotograph . ')';
+                                    }
                                 @endphp
                                 @foreach($downloads as $filter => $label)
                                     <a href="{{ route('product-requests.skus.download', [$request, 'filter' => $filter]) }}" class="block px-3.5 py-2 text-gray-700 hover:bg-gray-50">{{ $label }}</a>

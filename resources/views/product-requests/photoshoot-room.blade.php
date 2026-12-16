@@ -44,11 +44,13 @@
             'cc'      => \App\Support\PhotoshootEmailSettings::merge($setup['cc'], $r->ownerFor('brand_manager_id')?->email ?? ''),
             'subject' => '',
             'body'    => '',
-            'skus'    => $r->skus_count > 0,
+            'skus'    => $r->shoot_skus_count > 0,
         ],
         // This category's wording, with {tokens} the drawer fills in.
         'tpl'       => ['subject' => $setup['subject'], 'body' => $setup['body']],
-        'skuRows'   => $r->skus_count,
+        // Only the SKUs still needing a picture go in the attached list.
+        'skuRows'   => $r->shoot_skus_count,
+        'skuPictured' => $r->skus_count - $r->shoot_skus_count,
     ];
     })()]);
 @endphp
@@ -545,7 +547,7 @@
                                             <input type="checkbox" name="shoot_email_skus" value="1" x-model="selected.mail.skus" :disabled="!selected.skuRows"
                                                    class="rounded text-brand-600 focus:ring-brand-500">
                                             <span>Attach the SKU list as a CSV
-                                                <span class="text-gray-400" x-text="selected.skuRows ? '(' + selected.skuRows + ' SKUs)' : '(this request has no SKUs)'"></span>
+                                                <span class="text-gray-400" x-text="selected.skuRows ? '(' + selected.skuRows + ' SKUs' + (selected.skuPictured ? ' without a picture — ' + selected.skuPictured + ' already pictured left off' : '') + ')' : (selected.skuPictured ? '(every SKU already has a picture)' : '(this request has no SKUs)')"></span>
                                             </span>
                                         </label>
                                     </div>

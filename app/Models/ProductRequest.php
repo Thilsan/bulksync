@@ -1312,6 +1312,20 @@ class ProductRequest extends Model
         return $this->skus()->where('in_shopify', true)->where('has_images', false);
     }
 
+    /**
+     * The SKUs the studio has to photograph: every SKU except the ones the
+     * image check found already have a picture on Shopify.
+     *
+     * A request of 50 where 25 are already live with pictures sends the studio
+     * 25. Unchecked SKUs (has_images null) and SKUs not in Shopify yet are
+     * kept: nothing says they have a picture, and leaving one out of the shoot
+     * list is the costlier mistake.
+     */
+    public function skusToPhotograph(): HasMany
+    {
+        return $this->skus()->where(fn ($q) => $q->whereNull('has_images')->orWhere('has_images', false));
+    }
+
     /** Messages written before this are treated as read: the badge started counting here. */
     public const CHAT_UNREAD_SINCE = '2026-12-03 00:00:00';
 

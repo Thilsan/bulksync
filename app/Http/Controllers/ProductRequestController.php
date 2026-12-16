@@ -1379,7 +1379,8 @@ class ProductRequestController extends Controller implements HasMiddleware
 
         $filter = $request->get('filter', 'all');
 
-        $query = $productRequest->skus()->orderBy('id');
+        // Need photos: leaves off the SKUs the image check found already pictured.
+        $query = ($filter === 'need_photos' ? $productRequest->skusToPhotograph() : $productRequest->skus())->orderBy('id');
 
         // Pending and not mapped download as one list, as the page shows them.
         if ($filter === ProductRequest::MAP_MAPPED) {
