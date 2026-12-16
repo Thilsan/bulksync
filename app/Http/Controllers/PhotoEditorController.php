@@ -208,6 +208,7 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'name'  => ['nullable', 'string', 'max:120'],
             'edits' => ['nullable', 'array'],
             'skip_on_baseline' => ['nullable', 'boolean'],
+            'images_per_sku'   => ['nullable', 'integer', 'in:1,2'],
         ], [
             'skus.required' => 'Paste the SKUs, one per line.',
         ]);
@@ -254,7 +255,13 @@ class PhotoEditorController extends Controller implements HasMiddleware
             'scan_status'   => 'pending',
         ]);
 
-        ScanShopifySkusJob::dispatch($session->id, $skus->all(), 0, $request->boolean('skip_on_baseline'))
+        ScanShopifySkusJob::dispatch(
+            $session->id,
+            $skus->all(),
+            0,
+            $request->boolean('skip_on_baseline'),
+            (int) $request->input('images_per_sku', 2),
+        )
             ->onQueue(config('services.photo_editor.scan_queue', Queues::PHOTOS));
 
         return redirect()->route('photo-editor.configure', $session)->with(

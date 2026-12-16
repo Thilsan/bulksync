@@ -25,9 +25,11 @@ use Illuminate\Support\Facades\Log;
  * product's first image, and the edited version goes back into the same
  * gallery slot.
  *
- * One image per SKU, the first one, because that is the one a shopper sees in
- * a collection grid and the one worth a credit. A product with five images
- * contributes one row here, not five.
+ * The first one or two images per SKU ($perSku), in gallery order: the first
+ * is what a shopper sees in a collection grid, the second is what they see on
+ * hovering it. Each is its own row, judged against the baseline on its own,
+ * and each goes back into the slot it came from. A product with five images
+ * still contributes at most two rows, not five.
  *
  * A SKU that finds nothing is recorded as a failed row rather than dropped.
  * Pasting fifty and getting forty-one back with no account of the nine is the
@@ -55,6 +57,7 @@ class ScanShopifySkusJob implements ShouldQueue
         public readonly array $skus,
         public readonly int $offset = 0,
         public readonly bool $skipOnBaseline = false,
+        public readonly int $perSku = 1,
     ) {}
 
     public function handle(): void
@@ -139,50 +142,9 @@ class ScanShopifySkusJob implements ShouldQueue
                     continue;
                 }
 
-                $image = $this->imageFor($images, (string) $variant['variant_id']);
-
-                /*
-                 * An image row with no URL is not an image.
-                 *
-                 * getProductImages asks for a src and usually returns one, but
-                 * a product whose first entry comes back without it used to be
-                 * written as a normal pending row with an empty source_url —
-                 * which then fell through to the OneDrive path and failed with
-                 * a null drive id. Caught here, it reads as what it is.
-                 */
-                if (blank($image['src'] ?? null)) {
-                    $rows[] = $this->missing(
-                        $session,
-                        $sku,
-                        'Shopify returned no usable image URL for this product.',
-                        $variant,
-                    );
-
-                    continue;
+                foreach ($this->imagesFor($images, (string) $variant['variant_id'], max(1, $this->perSku)) as $n => $image) {
+                    $rows[] = $this->imageRow($session, $sku, $variant, $image, $n, $checker, $edits, $label);
                 }
-
-                $onBaseline = $checker?->conforms($image, $edits);
-
-                if ($onBaseline !== null) {
-                    $rows[] = $this->row($session, $sku, $variant, [
-                        'source_url'        => (string) $image['src'],
-                        'replaces_image_id' => (string) ($image['id'] ?? ''),
-                        'position'          => (int) ($image['position'] ?? 1),
-                        'status'            => 'skipped',
-                        'selected'          => false,
-                        'error_message'     => "Already on the {$label} baseline ({$onBaseline}).",
-                    ]);
-
-                    continue;
-                }
-
-                $rows[] = $this->row($session, $sku, $variant, [
-                    'source_url'        => (string) ($image['src'] ?? ''),
-                    'replaces_image_id' => (string) ($image['id'] ?? ''),
-                    'position'          => (int) ($image['position'] ?? 1),
-                    'status'            => 'pending',
-                    'selected'          => true,
-                ]);
             }
 
             if ($rows !== []) {
@@ -224,7 +186,7 @@ class ScanShopifySkusJob implements ShouldQueue
                 // the same queue this one came from.
                 $session->update(['scanned_files' => (clone $items)->count()]);
 
-                static::dispatch($this->sessionId, $this->skus, $next, $this->skipOnBaseline)->onQueue($this->queue);
+                static::dispatch($this->sessionId, $this->skus, $next, $this->skipOnBaseline, $this->perSku)->onQueue($this->queue);
 
                 return;
             }
@@ -255,7 +217,67 @@ class ScanShopifySkusJob implements ShouldQueue
     }
 
     /**
-     * The picture that belongs to this variant, not the product's first.
+     * One fetched picture as a row: to edit, already on the baseline, or unusable.
+     *
+     * @param  array<string, mixed>  $variant
+     * @param  array<string, mixed>  $image
+     * @param  array<string, mixed>  $edits
+     * @return array<string, mixed>
+     */
+    private function imageRow(
+        PhotoEditSession $session,
+        string $sku,
+        array $variant,
+        array $image,
+        int $n,
+        ?FramingConformance $checker,
+        array $edits,
+        string $label,
+    ): array {
+        // The second picture of a SKU is told apart by name, as a folder shoot is.
+        $own = ['filename' => $n === 0 ? $sku . '.jpg' : $sku . '-' . ($n + 1) . '.jpg'];
+
+        /*
+         * An image row with no URL is not an image.
+         *
+         * getProductImages asks for a src and usually returns one, but a
+         * product whose entry comes back without it used to be written as a
+         * normal pending row with an empty source_url — which then fell
+         * through to the OneDrive path and failed with a null drive id.
+         * Caught here, it reads as what it is.
+         */
+        if (blank($image['src'] ?? null)) {
+            return $this->row($session, $sku, $variant, $own + [
+                'status'        => 'failed',
+                'selected'      => false,
+                'error_message' => 'Shopify returned no usable image URL for this product.',
+            ]);
+        }
+
+        $own += [
+            'source_url'        => (string) $image['src'],
+            'replaces_image_id' => (string) ($image['id'] ?? ''),
+            'position'          => (int) ($image['position'] ?? $n + 1),
+        ];
+
+        $onBaseline = $checker?->conforms($image, $edits);
+
+        if ($onBaseline !== null) {
+            return $this->row($session, $sku, $variant, $own + [
+                'status'        => 'skipped',
+                'selected'      => false,
+                'error_message' => "Already on the {$label} baseline ({$onBaseline}).",
+            ]);
+        }
+
+        return $this->row($session, $sku, $variant, $own + [
+            'status'   => 'pending',
+            'selected' => true,
+        ]);
+    }
+
+    /**
+     * The pictures that belong to this variant, not the product's first ones.
      *
      * A SKU is a colour and a size; a product is every colour together. Taking
      * images[0] fetched whichever colour happened to sit first in the gallery,
@@ -263,25 +285,44 @@ class ScanShopifySkusJob implements ShouldQueue
      * version would then have replaced the blue image, which is the same
      * mistake twice over.
      *
-     * Shopify records which variants an image belongs to, so the right one is
-     * simply the first image naming this variant. Products with one colour
-     * assign nothing, because there is nothing to distinguish, and those fall
-     * back to the first image as before — which for them is the right answer.
+     * Shopify records which variants an image belongs to, so the variant's
+     * pictures start at the first image naming it. Products with one colour
+     * assign nothing, and start at the gallery's first image — which for them
+     * is the right answer. Further pictures are the next ones in gallery order
+     * that do not belong to some other variant, so a second image is never
+     * another colour's front shot.
      *
      * @param  list<array<string, mixed>>  $images  in gallery order
-     * @return array<string, mixed>
+     * @return list<array<string, mixed>>
      */
-    private function imageFor(array $images, string $variantId): array
+    private function imagesFor(array $images, string $variantId, int $count): array
     {
-        foreach ($images as $image) {
-            $assigned = array_map('strval', (array) ($image['variant_ids'] ?? []));
+        $assignedTo = fn (array $image) => array_map('strval', (array) ($image['variant_ids'] ?? []));
 
-            if (in_array($variantId, $assigned, true)) {
-                return $image;
+        $start = 0;
+
+        foreach ($images as $i => $image) {
+            if (in_array($variantId, $assignedTo($image), true)) {
+                $start = $i;
+                break;
             }
         }
 
-        return $images[0];
+        $picked = [$images[$start]];
+
+        foreach (array_slice($images, $start + 1) as $image) {
+            if (count($picked) >= $count) {
+                break;
+            }
+
+            $assigned = $assignedTo($image);
+
+            if ($assigned === [] || in_array($variantId, $assigned, true)) {
+                $picked[] = $image;
+            }
+        }
+
+        return $picked;
     }
 
     /**

@@ -149,6 +149,22 @@ class SettleGalleryOrderJob implements ShouldQueue
 
     private function settle(ShopifyService $shopify, string $productId): void
     {
+        /*
+         * Pictures fetched from Shopify go back to the slots they came from.
+         *
+         * Numbering them 1, 2, 3 across the run is right for a folder shoot,
+         * where nothing on the product corresponds to them yet. For a redo it
+         * would pull the second picture of a colourway to the front of the
+         * gallery, ahead of images this run never touched.
+         */
+        $slots = self::originalSlots($this->sessionId, $productId);
+
+        if ($slots !== []) {
+            $this->restoreSlots($shopify, $productId, $slots);
+
+            return;
+        }
+
         $desired = self::desiredOrder($this->sessionId, $productId);
 
         if (count($desired) < 2) {
@@ -183,6 +199,63 @@ class SettleGalleryOrderJob implements ShouldQueue
 
         Log::info("SettleGalleryOrderJob: product {$productId} reordered", [
             'images' => count($desired),
+            'moved'  => $moved,
+        ]);
+    }
+
+    /**
+     * Where each picture this run fetched from Shopify was, by its new image id.
+     *
+     * @return array<string, int>  image id => gallery position, lowest first
+     */
+    public static function originalSlots(int $sessionId, string $productId): array
+    {
+        return PhotoEditItem::where('photo_edit_session_id', $sessionId)
+            ->where('product_id', $productId)
+            ->whereNotNull('shopify_image_id')
+            ->whereNotNull('replaces_image_id')
+            ->where('replaces_image_id', '!=', '')
+            ->where('position', '>', 0)
+            ->orderBy('position')
+            ->pluck('position', 'shopify_image_id')
+            ->mapWithKeys(fn ($position, $id) => [(string) $id => (int) $position])
+            ->all();
+    }
+
+    /**
+     * Move each picture to its slot, lowest first, and only where it is not
+     * already there.
+     *
+     * @param  array<string, int>  $slots
+     */
+    private function restoreSlots(ShopifyService $shopify, string $productId, array $slots): void
+    {
+        $current = collect($shopify->getProductImages($productId))
+            ->pluck('id')
+            ->map(fn ($id) => (string) $id)
+            ->values()
+            ->all();
+
+        $moved = 0;
+
+        foreach ($slots as $imageId => $position) {
+            $at = array_search($imageId, $current, true);
+
+            if ($at === false || $at + 1 === $position) {
+                continue;
+            }
+
+            if ($shopify->setImagePosition($productId, $imageId, $position)) {
+                $moved++;
+
+                // Mirror Shopify's renumbering so the next comparison is true.
+                array_splice($current, $at, 1);
+                array_splice($current, min($position - 1, count($current)), 0, [$imageId]);
+            }
+        }
+
+        Log::info("SettleGalleryOrderJob: product {$productId} slots restored", [
+            'images' => count($slots),
             'moved'  => $moved,
         ]);
     }

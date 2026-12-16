@@ -178,9 +178,9 @@
                                   placeholder="One SKU per line&#10;LLE122NIG04116&#10;RGN122NIG00432"
                                   class="w-full rounded-lg border px-4 py-3 font-mono text-sm transition focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 {{ $errors->has('skus') ? 'border-red-400' : 'border-gray-300' }}">{{ old('skus') }}</textarea>
                         <p class="mt-1.5 text-xs text-gray-400">
-                            Each product's <strong>first</strong> image is fetched; the edited
-                            version replaces it in the same gallery position, and the original is deleted once the
-                            new one is in place.
+                            Each product's first image (or first two, below) is fetched; each edited
+                            version replaces its original in the same gallery position — 1st stays 1st, 2nd stays 2nd —
+                            and the original is deleted once the new one is in place.
                         </p>
                         @error('skus')
                             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
@@ -188,12 +188,19 @@
                         {{-- Measured against the category picked below: canvas
                              size, white background, and where the product sits.
                              Matching photos are filed as skipped, not edited. --}}
+                        <div class="mt-3 flex items-center gap-2 text-xs text-gray-600">
+                            <span class="font-semibold">Images per product</span>
+                            <select name="images_per_sku" class="rounded border-gray-300 py-1 text-xs">
+                                <option value="2" @selected(old('images_per_sku', '2') == '2')>1st and 2nd image (2 credits)</option>
+                                <option value="1" @selected(old('images_per_sku', '2') == '1')>1st image only (1 credit)</option>
+                            </select>
+                        </div>
                         <label class="mt-3 flex items-start gap-2 text-xs text-gray-600">
                             <input type="checkbox" name="skip_on_baseline" value="1" class="mt-0.5 rounded border-gray-300"
                                    @checked(old('skip_on_baseline', true))>
                             <span>
                                 <strong>Skip photos already on the category baseline.</strong>
-                                Each product's current image is measured against the category you choose below
+                                Each fetched image is measured on its own against the category you choose below
                                 (canvas size, white background, padding). Ones that already match are left alone and cost nothing.
                             </span>
                         </label>
