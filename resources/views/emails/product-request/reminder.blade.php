@@ -14,7 +14,7 @@
         @foreach($items as $item)
             <tr>
                 <td style="padding:12px 14px; background-color:#fffbeb; border:1px solid #fde68a; border-radius:10px;
-                           font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                           font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
                     <div style="font-size:14px; font-weight:700; color:#111827;">
                         <a href="{{ $item['url'] }}" style="color:#1d5a74; text-decoration:none;">{{ $item['name'] }}</a>
                     </div>

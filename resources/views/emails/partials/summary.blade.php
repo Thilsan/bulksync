@@ -7,11 +7,11 @@
         @continue(blank($value))
         <tr>
             <td style="padding:9px 14px; background-color:{{ $loop->even ? '#fafafa' : '#ffffff' }}; border-bottom:{{ $loop->last ? 'none' : '1px solid #f3f4f6' }};
-                       font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:13px; color:#6b7280; width:42%;">
+                       font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:13px; color:#6b7280; width:42%;">
                 {{ $label }}
             </td>
             <td style="padding:9px 14px; background-color:{{ $loop->even ? '#fafafa' : '#ffffff' }}; border-bottom:{{ $loop->last ? 'none' : '1px solid #f3f4f6' }};
-                       font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:13px; color:#111827; font-weight:600;">
+                       font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:13px; color:#111827; font-weight:600;">
                 {{ $value }}
             </td>
         </tr>

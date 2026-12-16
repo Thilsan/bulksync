@@ -198,6 +198,16 @@ class ImageCheckPhotoshootTest extends TestCase
         $this->assertNull($r->photoshoot_scheduled_at);
         $this->assertSame(2, $r->skus()->where('photoshoot_requested_at', '>=', now()->subSecond())->count());
         $this->assertSame(0, $r->skusNeedingShoot()->count());
+
+        // The note names this batch only: the first request's line is gone, so
+        // the scheduling email cannot lead with the old count.
+        $this->assertStringContainsString('Shoot needed for 2 product(s)', $r->photoshoot_notes);
+        $this->assertStringNotContainsString('Shoot needed for 3 product(s)', $r->photoshoot_notes);
+
+        // The room hands the email the same SKUs the CSV will carry.
+        $this->actingAs($this->coordinator)->get(route('product-requests.photoshoot-room', ['view' => 'list']))
+            ->assertOk()
+            ->assertSee('\\u0022shootSkus\\u0022:[\\u0022A-2\\u0022,\\u0022A-3\\u0022]', false);
     }
 
     public function test_the_balance_waits_for_a_check_after_the_shoot(): void

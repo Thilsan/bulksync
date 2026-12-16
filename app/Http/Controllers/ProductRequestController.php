@@ -1973,7 +1973,13 @@ class ProductRequestController extends Controller implements HasMiddleware
         $list = $skus->take(30)->implode(', ') . ($skus->count() > 30 ? '…' : '');
         $note = "Shoot needed for {$skus->count()} product(s) with no pictures: {$list}"
             . (filled($data['note'] ?? null) ? "\nNote from {$user->name}: " . trim($data['note']) : '');
-        $productRequest->update(['photoshoot_notes' => trim(($productRequest->photoshoot_notes ? $productRequest->photoshoot_notes . "\n" : '') . $note)]);
+        // An earlier "Shoot needed for…" line describes an earlier batch; left in,
+        // it reached the scheduling email ahead of this one with the old count.
+        $kept = collect(preg_split('/\R/', (string) $productRequest->photoshoot_notes))
+            ->map(fn ($line) => trim($line))
+            ->reject(fn ($line) => $line === '' || preg_match('/^Shoot needed for \d+ product/i', $line))
+            ->implode("\n");
+        $productRequest->update(['photoshoot_notes' => trim(($kept !== '' ? $kept . "\n" : '') . $note)]);
 
         $this->workflow->log(
             request:     $productRequest,

@@ -51,6 +51,9 @@
         // Only the SKUs still needing a picture go in the attached list.
         'skuRows'   => $r->shoot_skus_count,
         'skuPictured' => $r->skus_count - $r->shoot_skus_count,
+        // The same list, for the email's count and note — so the message, its
+        // note and the CSV all name the same SKUs.
+        'shootSkus' => $r->shoot_skus_count > 0 ? $r->skusToPhotograph()->orderBy('id')->pluck('sku')->all() : [],
     ];
     })()]);
 @endphp
@@ -100,12 +103,23 @@
             const at = form.photoshoot_scheduled_at.value ? new Date(form.photoshoot_scheduled_at.value) : null;
             return {
                 to_name: this.toName(s.mail.to),
-                name: s.name, reference: s.reference, brand: s.brand, category: s.category, skus: s.skus,
+                name: s.name, reference: s.reference, brand: s.brand, category: s.category,
+                // The SKUs this shoot is for, not the request's total.
+                skus: (s.shootSkus || []).length || s.skus,
                 date: at ? at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '',
                 time: at ? at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '',
                 location: form.photoshoot_studio.value.trim(), launch: s.launch || '',
-                notes: form.photoshoot_notes.value.trim(), sender: this.me,
+                notes: this.notesFor(s, form.photoshoot_notes.value), sender: this.me,
             };
+        },
+        // The notes as sent: earlier "Shoot needed for N…" lines are history,
+        // replaced by one line naming every SKU this shoot is actually for.
+        notesFor(s, notes) {
+            const own = (notes || '').split('\n').map(l => l.trim())
+                .filter(l => l && !/^Shoot needed for \d+ product/i.test(l)).join('\n');
+            const list = s.shootSkus || [];
+            const line = list.length ? 'Shoot needed for ' + list.length + ' product(s) with no pictures: ' + list.join(', ') : '';
+            return [line, own].filter(Boolean).join('\n');
         },
         fill(form) {
             const s = this.selected, m = s.mail, v = this.values(form);

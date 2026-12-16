@@ -13,7 +13,7 @@
             <![endif]-->
             <!--[if !mso]><!-- -->
             <a href="{{ $url }}"
-               style="display:inline-block; padding:13px 28px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+               style="display:inline-block; padding:13px 28px; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
                       font-size:15px; font-weight:600; color:#ffffff; text-decoration:none; border-radius:8px; background-color:{{ $brand }};">
                 {{ $label }}
             </a>
