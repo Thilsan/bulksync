@@ -604,6 +604,42 @@ class PhotoUploadController extends Controller implements HasMiddleware
     }
 
     /** Set by hand after the edit: is the shoot's product actually live on the store? */
+    /**
+     * Check one shoot against Shopify now instead of waiting for the
+     * six-hourly job: live status, publisher and the image count.
+     */
+    public function refreshShopify(PhotoUpload $upload, #[CurrentUser] User $user): RedirectResponse
+    {
+        abort_unless($user->hasFeature('photo_editor'), 403, 'Only the Photo Editor team can refresh from Shopify.');
+
+        if (!in_array($upload->editStatus(), PhotoUpload::EDIT_DONE, true)) {
+            return back()->with('error', 'There is nothing to check on Shopify until the edit is done.');
+        }
+
+        try {
+            $result = $upload->refreshFromShopify();
+        } catch (\Throwable $e) {
+            Log::warning("Shopify refresh of upload {$upload->id} failed: " . $e->getMessage());
+
+            return back()->with('error', "Shopify didn't answer. Try again in a minute.");
+        }
+
+        if ($result === null) {
+            return back()->with('error', 'No Shopify store is connected for this shoot.');
+        }
+
+        $upload->refresh();
+        $parts = [];
+        if ($upload->shop_total_skus) {
+            $parts[] = "{$upload->shop_live_skus} of {$upload->shop_total_skus} SKUs live";
+        }
+        if ($upload->shop_image_count !== null && $upload->shop_images_checked_at?->gt(now()->subMinute())) {
+            $parts[] = number_format($upload->shop_image_count) . ' images on Shopify';
+        }
+
+        return back()->with('success', "{$upload->title()} checked on Shopify" . ($parts ? ': ' . implode(', ', $parts) : '') . '.');
+    }
+
     public function liveStatus(Request $request, PhotoUpload $upload, #[CurrentUser] User $user): JsonResponse|RedirectResponse
     {
         abort_unless($user->hasFeature('photo_editor'), 403, 'Only the Photo Editor team can set the live status.');

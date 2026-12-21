@@ -229,6 +229,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/photo-uploads/{upload}/verify', [PhotoUploadController::class, 'verify'])->name('photo-uploads.verify');
     Route::post('/photo-uploads/{upload}/ai-content', [PhotoUploadController::class, 'aiContent'])->name('photo-uploads.ai-content');
     Route::patch('/photo-uploads/{upload}/live-status', [PhotoUploadController::class, 'liveStatus'])->name('photo-uploads.live-status');
+    Route::post('/photo-uploads/{upload}/refresh-shopify', [PhotoUploadController::class, 'refreshShopify'])->name('photo-uploads.refresh-shopify');
     Route::get('/photo-uploads/{upload}/download', [PhotoUploadController::class, 'downloadLinks'])->name('photo-uploads.download');
     Route::get('/photo-uploads/{upload}/thumbs',  [PhotoUploadController::class, 'thumbs'])->name('photo-uploads.thumbs');
     Route::patch('/photo-uploads/{upload}/folders', [PhotoUploadController::class, 'renameFolder'])->name('photo-uploads.rename-folder');

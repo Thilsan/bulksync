@@ -63,35 +63,20 @@ class RefreshShootLiveStatusJob implements ShouldQueue
 
         foreach ($uploads as $upload) {
             try {
-                $skus = $upload->photoSkus();
-
-                if ($skus === []) {
-                    $upload->update(['shop_checked_at' => now(), 'shop_live_skus' => 0, 'shop_total_skus' => 0]);
-                    continue;
+                $store = $upload->shopifyStore();
+                if ($store) {
+                    $shops[$store->id] ??= app(ShopifyService::class, ['store' => $store]);
                 }
 
-                $store = $upload->shopifyStore();
-                if (!$store) {
+                $result = $upload->refreshFromShopify($store ? $shops[$store->id] : null);
+
+                if ($result === null) {
                     Log::warning("RefreshShootLiveStatusJob: no store for upload {$upload->id}.");
                     continue;
                 }
 
-                $shops[$store->id] ??= app(ShopifyService::class, ['store' => $store]);
-
-                // Throws on a failed lookup: a Shopify hiccup must not read as
-                // "nothing published". The shoot is simply tried next hour.
-                $found = $shops[$store->id]->findVariantsBySkus($skus, throwOnFailure: true);
-
-                $changed += (int) $upload->applyShopifyAnswer($skus, $found);
+                $changed += (int) $result;
                 $checked++;
-
-                if ($upload->liveSetAutomatically() && $upload->shop_published_by === null) {
-                    $upload->recordShopifyPublisher($shops[$store->id], $found);
-                }
-
-                if ($upload->editStatus() === PhotoUpload::EDIT_SHOPIFY) {
-                    $upload->recordShopifyImages($shops[$store->id], $found);
-                }
             } catch (\Throwable $e) {
                 Log::error("RefreshShootLiveStatusJob: upload {$upload->id} failed: " . $e->getMessage());
             }

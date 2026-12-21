@@ -444,6 +444,42 @@ class PhotoUploadRequestLinkTest extends TestCase
         $this->assertNull($upload->shop_images_checked_at);
     }
 
+    public function test_the_refresh_button_checks_one_shoot_on_shopify_now(): void
+    {
+        $published = new \ArrayObject(['SKU-A' => true, 'SKU-B' => true]);
+        $asked = new \ArrayObject();
+        $this->fakeShopify($published, $asked);
+
+        $upload = $this->editedUpload(['SKU-A', 'SKU-B'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now(), 'shop_images_checked_at' => now()->subMinutes(5)]);
+        $upload->editSessions()->update(['pushed_files' => 28]);
+        $other = $this->editedUpload(['SKU-A']);
+        $this->photographer->update(['perm_photo_editor' => true]);
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('Refresh from Shopify');
+
+        // Checked five minutes ago: the job would skip it, the button does not.
+        $this->actingAs($this->photographer)->post(route('photo-uploads.refresh-shopify', $upload))
+            ->assertRedirect()
+            ->assertSessionHas('success', fn ($m) => str_contains($m, '2 of 2 SKUs live') && str_contains($m, '40 images on Shopify'));
+
+        $this->assertSame(40, $upload->fresh()->shop_image_count);
+        $this->assertNull($other->fresh()->shop_checked_at, 'Only the one shoot is checked.');
+    }
+
+    public function test_the_refresh_button_needs_the_photo_editor_and_a_finished_edit(): void
+    {
+        $this->fakeShopify(new \ArrayObject(['SKU-A' => true]));
+        $editing = $this->editedUpload(['SKU-A'], [], 'processing');
+
+        // Without the Photo Editor: no button, and the route refuses.
+        $this->actingAs($this->photographer)->post(route('photo-uploads.refresh-shopify', $editing))->assertForbidden();
+
+        $this->photographer->update(['perm_photo_editor' => true]);
+        $this->actingAs($this->photographer->fresh())->post(route('photo-uploads.refresh-shopify', $editing))
+            ->assertSessionHas('error');
+        $this->assertNull($editing->fresh()->shop_checked_at);
+    }
+
     // ── AI content for a Shopify Ready shoot's SKUs ──────────────────────────
 
     public function test_a_shopify_ready_shoot_starts_ai_content_for_its_skus(): void

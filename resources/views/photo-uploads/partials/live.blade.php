@@ -89,4 +89,16 @@
             {{ $upload->shop_live_skus }} of {{ $upload->shop_total_skus }} SKUs live
         </span>
     @endif
+
+    {{-- Check this shoot on Shopify now rather than at the next six-hourly run. --}}
+    @if ($open && $canSet)
+        <form method="POST" action="{{ route('photo-uploads.refresh-shopify', $upload) }}" x-data="{ busy: false }" @submit="busy = true">
+            @csrf
+            <button class="inline-flex items-center gap-1 text-xs text-gray-400 hover:text-brand-600 disabled:opacity-60" :disabled="busy"
+                    title="Check live status and images on Shopify now{{ $upload->shop_checked_at ? ' — last checked ' . $upload->shop_checked_at->timezone(config('app.timezone'))->format('d M, H:i') : '' }}">
+                <svg class="h-3 w-3" :class="busy && 'animate-spin'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                <span x-text="busy ? 'Checking…' : 'Refresh from Shopify'">Refresh from Shopify</span>
+            </button>
+        </form>
+    @endif
 </div>

@@ -284,6 +284,48 @@ class PhotoUpload extends Model
             ->values();
     }
 
+    /**
+     * Check this one shoot against Shopify now: its live status, who
+     * published it, and — once Shopify Ready — the images on its products.
+     * What the scheduled job does for each shoot, and what the Refresh button
+     * does for one. Returns whether the live status changed, or null when the
+     * shoot has no store to ask. Throws when Shopify does not answer.
+     */
+    public function refreshFromShopify(?\App\Services\ShopifyService $shopify = null): ?bool
+    {
+        $skus = $this->photoSkus();
+
+        if ($skus === []) {
+            $this->update(['shop_checked_at' => now(), 'shop_live_skus' => 0, 'shop_total_skus' => 0]);
+
+            return false;
+        }
+
+        if (!$shopify) {
+            $store = $this->shopifyStore();
+            if (!$store) {
+                return null;
+            }
+            $shopify = app(\App\Services\ShopifyService::class, ['store' => $store]);
+        }
+
+        // Throws on a failed lookup: a Shopify hiccup must not read as
+        // "nothing published".
+        $found = $shopify->findVariantsBySkus($skus, throwOnFailure: true);
+
+        $changed = $this->applyShopifyAnswer($skus, $found);
+
+        if ($this->liveSetAutomatically() && $this->shop_published_by === null) {
+            $this->recordShopifyPublisher($shopify, $found);
+        }
+
+        if ($this->editStatus() === self::EDIT_SHOPIFY) {
+            $this->recordShopifyImages($shopify, $found);
+        }
+
+        return $changed;
+    }
+
     /** Most products whose Shopify history is read for one shoot's publisher. */
     public const PUBLISHER_LOOKUPS = 10;
 
