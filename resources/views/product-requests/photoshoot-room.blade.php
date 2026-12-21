@@ -112,7 +112,7 @@
                 notes: this.notesFor(s, form.photoshoot_notes.value), sender: this.me,
             };
         },
-        // The notes as sent: earlier "Shoot needed for N…" lines are history,
+        // The notes as sent: earlier 'Shoot needed for N…' lines are history,
         // replaced by one line naming every SKU this shoot is actually for.
         notesFor(s, notes) {
             const own = (notes || '').split('\n').map(l => l.trim())
