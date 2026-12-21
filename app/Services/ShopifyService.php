@@ -2163,9 +2163,41 @@ class ShopifyService
     /**
      * Every collection on the store, custom and smart, for a picker.
      *
+     * The cap was 1000, and because the list is A–Z a store with more than
+     * that silently lost everything late in the alphabet ("Womens Perfumes").
+     *
      * @return list<array{id: string, title: string, count: int|null}>  numeric ids, A–Z
      */
-    public function listCollections(int $max = 1000): array
+    public function listCollections(int $max = 5000): array
+    {
+        return $this->fetchCollections($max, null);
+    }
+
+    /**
+     * Collections whose title matches, asked of Shopify rather than of the
+     * list the picker loaded, so a title the list missed can still be found.
+     *
+     * @return list<array{id: string, title: string, count: int|null}>
+     */
+    public function searchCollections(string $term, int $max = 100): array
+    {
+        // Letters, digits and hyphens only: a stray quote, colon or bracket
+        // would change the meaning of Shopify's search syntax.
+        $term = trim(preg_replace('/[^\p{L}\p{N}\-]+/u', ' ', $term) ?? '');
+
+        if ($term === '') {
+            return [];
+        }
+
+        // Each word as a title prefix: "womens perf" finds "Womens Perfumes".
+        $words = preg_split('/\s+/', $term);
+        $query = implode(' AND ', array_map(fn ($w) => 'title:' . $w . '*', $words));
+
+        return $this->fetchCollections($max, $query);
+    }
+
+    /** @return list<array{id: string, title: string, count: int|null}> */
+    private function fetchCollections(int $max, ?string $search): array
     {
         $out    = [];
         $cursor = null;
@@ -2177,8 +2209,8 @@ class ShopifyService
         do {
             try {
                 $data = $this->graphql(
-                    'query($c:String){collections(first:100,after:$c,sortKey:TITLE){edges{node{' . $fields . '}}pageInfo{hasNextPage endCursor}}}',
-                    ['c' => $cursor],
+                    'query($c:String,$q:String){collections(first:100,after:$c,query:$q,sortKey:TITLE){edges{node{' . $fields . '}}pageInfo{hasNextPage endCursor}}}',
+                    ['c' => $cursor, 'q' => $search],
                     'listCollections',
                 );
             } catch (\Throwable $e) {
@@ -2195,8 +2227,8 @@ class ShopifyService
                 $cursor = null;
 
                 $data = $this->graphql(
-                    'query($c:String){collections(first:100,after:$c,sortKey:TITLE){edges{node{' . $fields . '}}pageInfo{hasNextPage endCursor}}}',
-                    ['c' => $cursor],
+                    'query($c:String,$q:String){collections(first:100,after:$c,query:$q,sortKey:TITLE){edges{node{' . $fields . '}}pageInfo{hasNextPage endCursor}}}',
+                    ['c' => $cursor, 'q' => $search],
                     'listCollections',
                 );
             }

@@ -43,6 +43,11 @@ class PhotoEditorCollectionPickerTest extends TestCase
                 return [['id' => '55', 'title' => 'Watches']];
             }
 
+            public function searchCollections(string $term, int $max = 100): array
+            {
+                return $term === 'Womens Perfumes' ? [['id' => '77', 'title' => 'Womens Perfumes', 'count' => 924]] : [];
+            }
+
             public function skusInCollection(string $collectionId, int $maxProducts = 5000): array
             {
                 return $collectionId === '55' ? $this->skus : [];
@@ -69,6 +74,14 @@ class PhotoEditorCollectionPickerTest extends TestCase
             ->getJson(route('photo-editor.shopify-collections'))
             ->assertOk()
             ->assertJson(['collections' => [['id' => '55', 'title' => 'Watches']]]);
+    }
+
+    public function test_it_asks_shopify_for_a_title_the_list_missed(): void
+    {
+        $this->actingAs($this->editor())
+            ->getJson(route('photo-editor.shopify-collections', ['q' => 'Womens Perfumes']))
+            ->assertOk()
+            ->assertJson(['collections' => [['id' => '77', 'title' => 'Womens Perfumes', 'count' => 924]]]);
     }
 
     public function test_it_hands_over_the_whole_collection(): void

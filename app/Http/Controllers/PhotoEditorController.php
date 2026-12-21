@@ -303,12 +303,17 @@ class PhotoEditorController extends Controller implements HasMiddleware
         return 'Other';
     }
 
-    public function shopifyCollections(): JsonResponse
+    public function shopifyCollections(Request $request): JsonResponse
     {
+        // With ?q= the picker is asking Shopify directly, for a title its
+        // loaded list did not have.
+        $q = trim((string) $request->query('q', ''));
+
         try {
+            $shopify     = $this->shopifyForActiveStore();
             $collections = array_map(
                 fn (array $c) => $c + ['group' => self::collectionGroup($c['title'])],
-                $this->shopifyForActiveStore()->listCollections(),
+                $q !== '' ? $shopify->searchCollections(mb_substr($q, 0, 100)) : $shopify->listCollections(),
             );
 
             return response()->json([

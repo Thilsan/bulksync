@@ -133,6 +133,7 @@
                                 <input type="text" x-model="collectionQuery"
                                        @focus="loadCollections(); pickerOpen = true"
                                        @input="pickerOpen = true"
+                                       @input.debounce.400ms="searchShopifyIfMissing()"
                                        :placeholder="collectionsLoading ? 'Loading collections…' : (collectionTitle || 'Search collections, e.g. fragrance')"
                                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm placeholder:text-gray-700 focus:border-brand-500 focus:outline-none">
                                 <div x-show="pickerOpen" x-cloak
@@ -154,7 +155,10 @@
                                             </template>
                                         </div>
                                     </template>
-                                    <template x-if="!collectionsLoading && collections.length && !groupedCollections().length">
+                                    <template x-if="collectionSearching">
+                                        <p class="px-3 py-2 text-xs text-gray-400">Searching Shopify…</p>
+                                    </template>
+                                    <template x-if="!collectionsLoading && !collectionSearching && collections.length && !groupedCollections().length">
                                         <p class="px-3 py-2 text-xs text-gray-400">No collection matches that.</p>
                                     </template>
                                 </div>
@@ -383,7 +387,7 @@ function photoEditForm() {
         matchingMode: '{{ old('matching_mode', 'sku_barcode') }}',
 
         // Shopify collection picker
-        collections: [], collectionGroups: [], collectionsLoading: false, collection: '', includeDone: false,
+        collections: [], collectionGroups: [], collectionsLoading: false, collectionSearching: false, collectionSearched: {}, collection: '', includeDone: false,
         collectionQuery: '', collectionTitle: '', pickerOpen: false,
 
         // Search across titles, then grouped in the server's group order,
@@ -418,6 +422,27 @@ function photoEditForm() {
                 this.fillError = e.message || 'Could not load collections.';
             } finally {
                 this.collectionsLoading = false;
+            }
+        },
+
+        // The loaded list can miss a collection (a store with thousands of
+        // them), so a query with no hits is put to Shopify itself, once per
+        // query, and whatever comes back joins the list.
+        async searchShopifyIfMissing() {
+            const q = this.collectionQuery.trim();
+            if (q.length < 2 || this.collectionsLoading || this.groupedCollections().length || this.collectionSearched[q.toLowerCase()]) return;
+            this.collectionSearched[q.toLowerCase()] = true;
+            this.collectionSearching = true;
+            try {
+                const r = await fetch('{{ route('photo-editor.shopify-collections') }}?' + new URLSearchParams({ q }), { headers: { Accept: 'application/json' } });
+                const j = await r.json();
+                if (!r.ok) throw new Error(j.error || 'failed');
+                const known = new Set(this.collections.map(c => c.id));
+                this.collections = this.collections.concat(j.collections.filter(c => !known.has(c.id)));
+            } catch (e) {
+                delete this.collectionSearched[q.toLowerCase()];
+            } finally {
+                this.collectionSearching = false;
             }
         },
 
