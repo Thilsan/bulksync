@@ -925,6 +925,50 @@ class ShopifyService
         }
     }
 
+    /** Products per image-count call: each costs ~250 points, under the 1000 ceiling. */
+    private const IMAGE_COUNT_BATCH = 3;
+
+    /**
+     * How many images each product has on Shopify right now, however they got
+     * there — pushed by the Photo Editor or uploaded by hand in the admin.
+     * Videos and 3D models are not counted. Throws when Shopify does not
+     * answer: an unanswered count must not read as "no images".
+     *
+     * @param  list<string>  $productIds  numeric ids
+     * @return array<string, int>  product id => image count; missing products are left out
+     */
+    public function countProductImages(array $productIds): array
+    {
+        $counts = [];
+
+        foreach (array_chunk(array_values(array_unique($productIds)), self::IMAGE_COUNT_BATCH) as $batch) {
+            $this->throttle();
+
+            $response = $this->http->post("admin/api/{$this->apiVersion}/graphql.json", [
+                'json' => [
+                    'query'     => 'query($ids:[ID!]!){nodes(ids:$ids){... on Product{id media(first:250){edges{node{mediaContentType}}}}}}',
+                    'variables' => ['ids' => array_map(fn ($id) => "gid://shopify/Product/{$id}", $batch)],
+                ],
+            ]);
+
+            $data = json_decode((string) $response->getBody(), true);
+            $this->assertNoGraphQlErrors($data, 'countProductImages(' . count($batch) . ' products)');
+
+            foreach ($data['data']['nodes'] ?? [] as $node) {
+                if (!is_array($node) || empty($node['id'])) {
+                    continue;
+                }
+
+                $id = ltrim(str_replace('gid://shopify/Product/', '', $node['id']), '/');
+                $counts[$id] = collect($node['media']['edges'] ?? [])
+                    ->filter(fn ($edge) => ($edge['node']['mediaContentType'] ?? '') === 'IMAGE')
+                    ->count();
+            }
+        }
+
+        return $counts;
+    }
+
     /**
      * Who last published a product, from its Shopify history: the newest
      * "published" event's author (a staff member's name, or the app's when

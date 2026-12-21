@@ -233,6 +233,13 @@ class PhotoUploadRequestLinkTest extends TestCase
                 return $out;
             }
 
+            public function countProductImages(array $productIds): array
+            {
+                $this->asked[] = 'images:' . implode(',', $productIds);
+
+                return array_intersect_key(['P-SKU-A' => 28, 'P-SKU-B' => 12], array_flip($productIds));
+            }
+
             public function getProductPublisher(string $productId): ?array
             {
                 $this->asked[] = "events:{$productId}";
@@ -359,6 +366,82 @@ class PhotoUploadRequestLinkTest extends TestCase
         $this->assertCount($calls, $asked, 'Not asked again.');
 
         $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('Set automatically');
+    }
+
+    public function test_a_shopify_ready_shoot_counts_every_image_on_shopify_even_after_it_is_live(): void
+    {
+        $published = new \ArrayObject(['SKU-A' => true, 'SKU-B' => true]);
+        $asked = new \ArrayObject();
+        $this->fakeShopify($published, $asked);
+
+        // Live and set by a person, so the live check alone would skip it.
+        $upload = $this->editedUpload(['SKU-A', 'SKU-B'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+        // The editor pushed 28; the other 12 were edited elsewhere and uploaded by hand.
+        $upload->editSessions()->update(['pushed_files' => 28]);
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))->assertSee('28 on Shopify');
+
+        $this->runJob();
+
+        $upload->refresh();
+        $this->assertSame(40, $upload->shop_image_count);
+        $this->assertNotNull($upload->shop_images_checked_at);
+        $this->assertSame(PhotoUpload::LIVE_LIVE, $upload->live_status, 'A person\'s Live is left alone.');
+        $this->assertSame($this->photographer->id, $upload->live_status_by);
+
+        $this->actingAs($this->photographer)->get(route('photo-uploads.history'))
+            ->assertSee('40 on Shopify')
+            ->assertSee('28 pushed by the Photo Editor');
+
+        // Counted recently: not asked again this round.
+        $calls = count($asked);
+        $this->runJob();
+        $this->assertCount($calls, $asked);
+    }
+
+    public function test_image_counts_stop_for_old_shoots_and_ones_not_on_shopify(): void
+    {
+        $published = new \ArrayObject(['SKU-A' => true]);
+        $asked = new \ArrayObject();
+        $this->fakeShopify($published, $asked);
+
+        $old = $this->editedUpload(['SKU-A'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+        $old->editSessions()->update(['pushed_files' => 2]);
+        PhotoUpload::whereKey($old->id)->update(['created_at' => now()->subDays(PhotoUpload::IMAGE_COUNT_DAYS + 1)]);
+
+        // Edited but nothing pushed: not Shopify Ready, so nothing to count.
+        $this->editedUpload(['SKU-A'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now()]);
+
+        $this->runJob();
+
+        $this->assertNull($old->fresh()->shop_image_count);
+        $this->assertCount(0, $asked);
+    }
+
+    public function test_a_failed_image_count_keeps_the_last_one(): void
+    {
+        $upload = $this->editedUpload(['SKU-A'], ['live_status' => PhotoUpload::LIVE_LIVE, 'live_status_by' => $this->photographer->id, 'live_status_at' => now(), 'shop_image_count' => 7]);
+        $upload->editSessions()->update(['pushed_files' => 2]);
+
+        $this->app->bind(\App\Services\ShopifyService::class, fn () => new class extends \App\Services\ShopifyService {
+            public function __construct() {}
+
+            public function findVariantsBySkus(array $skus, bool $throwOnFailure = false): array
+            {
+                return ['SKU-A' => [['product_id' => 'P-SKU-A', 'published' => true]]];
+            }
+
+            public function countProductImages(array $productIds): array
+            {
+                throw new \RuntimeException('Shopify down');
+            }
+        });
+
+        $this->runJob();
+
+        $upload->refresh();
+        $this->assertSame(7, $upload->shop_image_count);
+        $this->assertNull($upload->shop_images_checked_at);
     }
 
     // ── AI content for a Shopify Ready shoot's SKUs ──────────────────────────

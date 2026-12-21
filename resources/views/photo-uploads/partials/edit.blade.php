@@ -38,6 +38,20 @@
     $mine    = $run && ($run->user_id === $me->id || $me->is_super_admin);
     $restart = !$mixed && in_array($status, [PhotoUpload::EDIT_NOT_STARTED, PhotoUpload::EDIT_FAILED], true);
 
+    // On Shopify: what Shopify itself holds for the shoot's products, once the
+    // scheduled check has counted it — that includes photos edited elsewhere
+    // and uploaded by hand. Until then, what the Photo Editor pushed. A folder
+    // row keeps its own run's count; Shopify is counted per shoot.
+    $shopImages = !$folder && $upload->shop_image_count !== null ? (int) $upload->shop_image_count : null;
+    $onShopifyTitle = null;
+    if ($run && $status === PhotoUpload::EDIT_SHOPIFY) {
+        $onShopifyTitle = $shopImages !== null
+            ? number_format($shopImages) . " images on this shoot's products on Shopify (checked "
+                . $upload->shop_images_checked_at?->timezone(config('app.timezone'))->format('d M, H:i')
+                . '); ' . number_format($run->pushed_files) . ' pushed by the Photo Editor'
+            : number_format($run->pushed_files) . ' photos pushed to Shopify by the Photo Editor';
+    }
+
     if ($mixed) {
         $byFolder = collect($upload->folderRuns())->map(fn ($r) => PhotoUpload::statusOfRun($r));
         $ready    = $byFolder->filter(fn ($s) => $s === PhotoUpload::EDIT_SHOPIFY)->count();
@@ -49,7 +63,7 @@
 @endphp
 <div class="flex {{ $compact ? 'flex-col items-start gap-1' : 'flex-wrap items-center gap-3' }}">
     <span class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset {{ $classes }}"
-          @if ($run && $status === PhotoUpload::EDIT_SHOPIFY) title="{{ number_format($run->pushed_files) }} photos on Shopify" @endif>
+          @if ($onShopifyTitle) title="{{ $onShopifyTitle }}" @endif>
         {{ $label }}
     </span>
 
@@ -61,7 +75,7 @@
     @elseif ($run && in_array($status, [PhotoUpload::EDIT_SHOPIFY, PhotoUpload::EDIT_COMPLETED, PhotoUpload::EDIT_EDITING], true) && $run->total_files > 0)
         <span class="text-xs text-gray-500">
             @if ($status === PhotoUpload::EDIT_SHOPIFY)
-                {{ number_format($run->pushed_files) }} on Shopify
+                <span title="{{ $onShopifyTitle }}">{{ number_format($shopImages ?? $run->pushed_files) }} on Shopify</span>
             @else
                 {{ number_format($run->edited_files) }} / {{ number_format($run->total_files) }} edited
             @endif

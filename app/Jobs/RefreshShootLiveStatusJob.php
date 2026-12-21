@@ -20,6 +20,10 @@ use Illuminate\Support\Facades\Log;
  * Partially live once some are published, Live once all are. Only shoots whose
  * edit is done and that are not Live yet are checked, oldest check first, so a
  * shoot drops out once it is Live and the Shopify calls stay few.
+ *
+ * Shopify Ready shoots also get the images on their products counted, Live or
+ * not, for IMAGE_COUNT_DAYS after upload: photos edited outside the Photo
+ * Editor and uploaded by hand are only visible this way.
  */
 class RefreshShootLiveStatusJob implements ShouldQueue
 {
@@ -47,6 +51,9 @@ class RefreshShootLiveStatusJob implements ShouldQueue
                 ->whereNull('shop_published_by')
                 ->withEditStatus()
                 ->get())
+            // Shopify Ready shoots, Live ones included: count the images on
+            // their products, so photos uploaded by hand are counted too.
+            ->concat(PhotoUpload::awaitingImageCount(self::FRESH_MINUTES))
             ->unique('id')
             ->take(self::MAX_PER_RUN);
 
@@ -80,6 +87,10 @@ class RefreshShootLiveStatusJob implements ShouldQueue
 
                 if ($upload->liveSetAutomatically() && $upload->shop_published_by === null) {
                     $upload->recordShopifyPublisher($shops[$store->id], $found);
+                }
+
+                if ($upload->editStatus() === PhotoUpload::EDIT_SHOPIFY) {
+                    $upload->recordShopifyImages($shops[$store->id], $found);
                 }
             } catch (\Throwable $e) {
                 Log::error("RefreshShootLiveStatusJob: upload {$upload->id} failed: " . $e->getMessage());

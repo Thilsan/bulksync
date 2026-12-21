@@ -59,6 +59,7 @@ class PhotoUpload extends Model
         'file_count', 'total_bytes', 'uploaded_count', 'uploaded_bytes', 'verified_at',
         'live_status', 'live_status_by', 'live_status_at',
         'shop_checked_at', 'shop_live_skus', 'shop_total_skus', 'shop_published_by', 'shop_published_at',
+        'shop_image_count', 'shop_images_checked_at',
         'ai_content_session_id',
     ];
 
@@ -72,6 +73,7 @@ class PhotoUpload extends Model
             'live_status_at' => 'datetime',
             'shop_checked_at' => 'datetime',
             'shop_published_at' => 'datetime',
+            'shop_images_checked_at' => 'datetime',
         ];
     }
 
@@ -237,6 +239,49 @@ class PhotoUpload extends Model
         $this->update($attributes);
 
         return $changes;
+    }
+
+    /**
+     * Count the images on the shoot's products as Shopify has them now, so
+     * photos edited elsewhere and uploaded by hand count alongside the ones
+     * the Photo Editor pushed. Every product a shoot SKU belongs to counts
+     * once, published or not. Throws when Shopify does not answer, leaving
+     * the last count in place.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $found  findVariantsBySkus() answer
+     */
+    public function recordShopifyImages(\App\Services\ShopifyService $shopify, array $found): void
+    {
+        $productIds = collect($found)->flatten(1)
+            ->pluck('product_id')->filter()->map(fn ($id) => (string) $id)->unique()->values()->all();
+
+        $count = $productIds === [] ? 0 : array_sum($shopify->countProductImages($productIds));
+
+        $this->update(['shop_image_count' => $count, 'shop_images_checked_at' => now()]);
+    }
+
+    /** Shoots whose Shopify image count is still re-read: this many days after upload. */
+    public const IMAGE_COUNT_DAYS = 30;
+
+    /**
+     * Shopify Ready shoots whose image count is due a fresh read. A shoot
+     * stays on the list after it is Live, because photos edited elsewhere are
+     * often uploaded by hand later; it drops off IMAGE_COUNT_DAYS after upload.
+     *
+     * @return \Illuminate\Support\Collection<int, self>
+     */
+    public static function awaitingImageCount(int $freshMinutes)
+    {
+        return self::query()
+            ->where('created_at', '>=', now()->subDays(self::IMAGE_COUNT_DAYS))
+            ->whereHas('editSessions', fn ($q) => $q->where('pushed_files', '>', 0))
+            ->where(fn ($q) => $q->whereNull('shop_images_checked_at')
+                ->orWhere('shop_images_checked_at', '<', now()->subMinutes($freshMinutes)))
+            ->withEditStatus()
+            ->orderByRaw('shop_images_checked_at is not null, shop_images_checked_at')
+            ->get()
+            ->filter(fn (self $upload) => $upload->editStatus() === self::EDIT_SHOPIFY)
+            ->values();
     }
 
     /** Most products whose Shopify history is read for one shoot's publisher. */
