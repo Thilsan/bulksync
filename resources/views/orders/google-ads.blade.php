@@ -23,6 +23,12 @@
 
     $share = fn ($v, $max) => $max > 0 ? max(1.5, $v / $max * 100) : 0;
 
+    // An amount from the Ads account, in its own currency: shown in the
+    // dashboard's currency where there is a rate for it, else as it is.
+    $adsMoney = fn (array $d, float $v) => $d['rate'] !== null
+        ? $money($v * $d['rate'])
+        : $d['currency'] . ' ' . number_format($v, $v >= 1000 ? 0 : 2);
+
     $states = [
         'not_linked'     => ['dot' => 'bg-gray-300',  'text' => 'text-gray-500',  'label' => 'Google Ads not linked to this GA4 property'],
         'no_spend'       => ['dot' => 'bg-gray-300',  'text' => 'text-gray-500',  'label' => 'No Google Ads spend in this range'],
@@ -250,6 +256,36 @@
                         <p class="mt-1 text-xs text-gray-400">{{ $row['message'] }}</p>
                     @endisset
                 @endif
+
+                {{-- The same ads as the Ads account itself counts them. --}}
+                @if($ad = $row['ads_direct'] ?? null)
+                    <div class="mt-3 rounded-lg bg-sky-50 border border-sky-100 px-3 py-2" data-ads-direct>
+                        <p class="text-[11px] font-semibold uppercase tracking-wide text-sky-700">As Google Ads reports it</p>
+                        <dl class="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2">
+                            <div>
+                                <dt class="text-[11px] text-sky-700/70">Spend</dt>
+                                <dd class="text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ $adsMoney($ad, $ad['cost']) }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] text-sky-700/70">Conversions</dt>
+                                <dd class="text-sm font-semibold text-gray-900 tabular-nums">{{ $conv($ad['conversions']) }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] text-sky-700/70">Conv. value</dt>
+                                <dd class="text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ $adsMoney($ad, $ad['value']) }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-[11px] text-sky-700/70">ROAS</dt>
+                                <dd class="text-sm font-semibold text-gray-900 tabular-nums">{{ $roas($ad['roas']) }}</dd>
+                            </div>
+                        </dl>
+                        <p class="mt-1 text-[11px] text-sky-700/60">
+                            Google Ads' own attribution: also counts later visits, other devices and ad views.
+                            @if($ad['rate'] !== null && $ad['currency'] !== $currency) Converted from {{ $ad['currency'] }} at {{ $ad['rate'] }}. @endif
+                            @if($ad['synced_at']) Synced {{ $ad['synced_at']->diffForHumans() }}. @endif
+                        </p>
+                    </div>
+                @endif
             </div>
 
             @if($ok)
@@ -265,6 +301,10 @@
                                         <th class="py-1 font-medium text-right">Clicks</th>
                                         <th class="py-1 font-medium text-right">Purchases</th>
                                         <th class="py-1 font-medium text-right">Revenue</th>
+                                        @if($row['ads_direct'] ?? null)
+                                            <th class="py-1 font-medium text-right text-sky-700" title="As Google Ads reports it">Ads conv.</th>
+                                            <th class="py-1 font-medium text-right text-sky-700" title="As Google Ads reports it">Ads value</th>
+                                        @endif
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-gray-100">
@@ -275,6 +315,11 @@
                                             <td class="py-1.5 text-right tabular-nums text-gray-500">{{ $num($campaign['clicks']) }}</td>
                                             <td class="py-1.5 text-right tabular-nums text-gray-500">{{ $conv($campaign['conversions']) }}</td>
                                             <td class="py-1.5 text-right tabular-nums text-gray-700 whitespace-nowrap">{{ $money($campaign['revenue']) }}</td>
+                                            @if($ad = $row['ads_direct'] ?? null)
+                                                @php $ac = $ad['campaigns'][trim($campaign['name'])] ?? null; @endphp
+                                                <td class="py-1.5 text-right tabular-nums text-sky-700">{{ $ac ? $conv($ac['conversions']) : '—' }}</td>
+                                                <td class="py-1.5 text-right tabular-nums text-sky-700 whitespace-nowrap">{{ $ac ? $adsMoney($ad, $ac['value']) : '—' }}</td>
+                                            @endif
                                         </tr>
                                     @endforeach
                                 </tbody>

@@ -147,6 +147,19 @@
                         @enderror
                     </div>
                     <div>
+                        <label class="block text-xs font-medium text-gray-600 mb-1">Google Ads customer ID <span class="text-gray-400 font-normal">(for Google Ads' own conversions and ROAS)</span></label>
+                        <input type="text" name="google_ads_customer_id"
+                            value="{{ $store->google_ads_customer_id ? preg_replace('/^(\d{3})(\d{3})(\d{4})$/', '$1-$2-$3', $store->google_ads_customer_id) : '' }}"
+                            placeholder="123-456-7890"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent">
+                        <p class="mt-1 text-xs text-gray-400">
+                            Shown at the top of Google Ads next to the account name. Leave blank if this website has no Ads account.
+                        </p>
+                        @error('google_ads_customer_id')
+                            <p class="mt-1 text-xs text-rose-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    <div>
                         <label class="block text-xs font-medium text-gray-600 mb-1">Search Console site <span class="text-gray-400 font-normal">(for impressions, clicks and ranking)</span></label>
                         <input type="text" name="gsc_site_url" value="{{ $store->gsc_site_url }}"
                             placeholder="sc-domain:example.com"
@@ -249,6 +262,11 @@
                         <label class="block text-xs font-medium text-gray-600 mb-1">GA4 Property ID <span class="text-gray-400 font-normal">(optional)</span></label>
                         <input type="text" name="ga4_property_id" inputmode="numeric"
                             placeholder="123456789 — digits only, not G-XXXXXXX"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-600 mb-1">Google Ads customer ID <span class="text-gray-400 font-normal">(optional)</span></label>
+                        <input type="text" name="google_ads_customer_id" placeholder="123-456-7890"
                             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent">
                     </div>
                     <div>

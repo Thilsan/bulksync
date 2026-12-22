@@ -243,6 +243,15 @@ class OrdersDashboardController extends Controller
             $stores = Store::accessibleBy($user)->orderBy('name')->get();
             $rows   = $ads->forStores($stores, $filters['from'], $filters['to'], $filters['compare']);
 
+            // Google Ads' own conversions and value, beside GA4's, for every
+            // store whose Ads account the sync script has posted.
+            $direct = app(\App\Services\GoogleAdsDirectService::class)->forStores(
+                $stores->pluck('google_ads_customer_id', 'id')->all(),
+                $filters['from'],
+                $filters['to'],
+            );
+            $rows = array_map(fn ($row) => $row + ['ads_direct' => $direct[$row['store_id']] ?? null], $rows);
+
             // Biggest spenders lead; a website with nothing to report has no
             // spend to sort by and falls to the end.
             $rows = collect($rows)

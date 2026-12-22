@@ -396,6 +396,20 @@ return [
     ],
 
     /*
+     * Google Ads' own figures (conversions, conversion value), posted by a
+     * Google Ads Script to /api/google-ads/ingest with this secret as a
+     * bearer token. Unset, the endpoint refuses everything.
+     *
+     * Rates turn an account's currency into the dashboard's QAR for display.
+     * The riyal is pegged to the dollar, so a fixed rate is exact enough; an
+     * account in a currency not listed here is shown in its own currency.
+     */
+    'google_ads' => [
+        'ingest_secret' => env('GOOGLE_ADS_INGEST_SECRET'),
+        'to_qar'        => ['QAR' => 1.0, 'USD' => 3.64],
+    ],
+
+    /*
      * AI SEO Support, run by easybits. The engine, scoring and AI rewrites all
      * live on their side; this app only calls three webhooks and draws the
      * screens. Called from the server rather than the browser: easybits will

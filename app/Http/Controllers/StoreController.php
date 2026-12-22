@@ -41,7 +41,11 @@ class StoreController extends Controller
      */
     private const GA4_RULES = ['nullable', 'string', 'regex:/^\d{4,20}$/'];
 
+    /** A Google Ads customer ID, as Ads shows it (356-965-6167) or as bare digits. */
+    private const ADS_RULES = ['nullable', 'string', 'regex:/^\s*\d{3}-?\d{3}-?\d{4}\s*$/'];
+
     private const GA4_MESSAGES = [
+        'google_ads_customer_id.regex' => 'The Google Ads customer ID is ten digits, shown at the top of Google Ads as 123-456-7890.',
         'ga4_property_id.regex' => 'The GA4 property ID is all digits (e.g. 123456789). A measurement ID like G-AB12CD34EF is a different thing and will not work here.',
         'gsc_site_url.regex'    => 'Search Console site URLs come in two shapes: a domain property is "sc-domain:example.com", and a URL-prefix property is the full address with its trailing slash, e.g. "https://example.com/". Copy it exactly as Search Console shows it.',
     ];
@@ -62,11 +66,13 @@ class StoreController extends Controller
             'shopify_client_secret' => ['nullable', 'string', 'max:500'],
             'shopify_access_token'  => ['nullable', 'string', 'max:500'],
             'ga4_property_id'       => self::GA4_RULES,
+            'google_ads_customer_id' => self::ADS_RULES,
             'gsc_site_url'          => self::GSC_RULES,
             'requires_sku_mapping'  => ['nullable', 'boolean'],
         ], self::GA4_MESSAGES);
 
         $validated['requires_sku_mapping'] = $request->boolean('requires_sku_mapping');
+        $validated['google_ads_customer_id'] = self::adsCustomerId($validated['google_ads_customer_id'] ?? null);
 
         $user = auth()->user();
 
@@ -89,6 +95,7 @@ class StoreController extends Controller
             'shopify_client_secret' => ['nullable', 'string', 'max:500'],
             'shopify_access_token'  => ['nullable', 'string', 'max:500'],
             'ga4_property_id'       => self::GA4_RULES,
+            'google_ads_customer_id' => self::ADS_RULES,
             'gsc_site_url'          => self::GSC_RULES,
             'requires_sku_mapping'  => ['nullable', 'boolean'],
         ], self::GA4_MESSAGES);
@@ -101,6 +108,7 @@ class StoreController extends Controller
         // validate() simply omits it, so it is read defensively.
         $validated['ga4_property_id'] = ($validated['ga4_property_id'] ?? null) ?: null;
         $validated['gsc_site_url']    = ($validated['gsc_site_url'] ?? null) ?: null;
+        $validated['google_ads_customer_id'] = self::adsCustomerId($validated['google_ads_customer_id'] ?? null);
 
         $mappingChanged = $store->requires_sku_mapping !== $validated['requires_sku_mapping'];
 
@@ -120,6 +128,14 @@ class StoreController extends Controller
         }
 
         return back()->with('success', $message);
+    }
+
+    /** Stored as bare digits, so it compares with what the sync script posts. */
+    private static function adsCustomerId(?string $value): ?string
+    {
+        $digits = preg_replace('/\D/', '', (string) $value);
+
+        return $digits === '' ? null : $digits;
     }
 
     /**

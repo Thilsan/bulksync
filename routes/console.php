@@ -520,3 +520,19 @@ Schedule::call(function () {
         \Illuminate\Support\Facades\Log::info('Pruned abandoned photoshoot uploads', ['uploads' => $deleted]);
     }
 })->daily()->name('prune-abandoned-photo-uploads')->withoutOverlapping();
+
+// Google Ads figures posted by the sync script: one row per account, campaign
+// and day. Bounded by that already, but kept to three years so a long-lived
+// account cannot grow the table without end. Chunked like activity_logs.
+$pruneGoogleAdsDaily = function () {
+    $cutoff = now()->subYears(3)->toDateString();
+
+    do {
+        $deleted = DB::table('google_ads_daily')
+            ->where('date', '<', $cutoff)
+            ->limit(5000)
+            ->delete();
+    } while ($deleted > 0);
+};
+
+Schedule::call($pruneGoogleAdsDaily)->daily()->name('prune-google-ads-daily')->withoutOverlapping();
