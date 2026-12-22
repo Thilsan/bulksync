@@ -277,7 +277,7 @@ class GoogleAdsViaGa4Service
         return [$prevTo->copy()->subDays($days - 1), $prevTo];
     }
 
-    private static function trendDimension(Carbon $from, Carbon $to): string
+    public static function trendDimension(Carbon $from, Carbon $to): string
     {
         return $from->diffInDays($to) + 1 > self::DAILY_TREND_MAX_DAYS ? 'yearMonth' : 'date';
     }

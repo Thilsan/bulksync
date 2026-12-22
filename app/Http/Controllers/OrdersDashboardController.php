@@ -241,16 +241,20 @@ class OrdersDashboardController extends Controller
         // access as Visitor Sessions — whoever sees one sees the other.
         if ($tab === 'google_ads') {
             $stores = Store::accessibleBy($user)->orderBy('name')->get();
-            $rows   = $ads->forStores($stores, $filters['from'], $filters['to'], $filters['compare']);
 
-            // Google Ads' own conversions and value, beside GA4's, for every
-            // store whose Ads account the sync script has posted.
-            $direct = app(\App\Services\GoogleAdsDirectService::class)->forStores(
-                $stores->pluck('google_ads_customer_id', 'id')->all(),
-                $filters['from'],
-                $filters['to'],
+            // Google Ads' own figures wherever the sync script has posted the
+            // store's account; GA4's only for the stores it has not, so GA4
+            // is not asked a question whose answer would not be shown.
+            $direct = app(\App\Services\GoogleAdsDirectService::class)
+                ->forStores($stores, $filters['from'], $filters['to'], $filters['compare']);
+
+            $rows = array_merge(
+                array_values(array_filter($direct)),
+                $ads->forStores(
+                    $stores->filter(fn (Store $s) => ($direct[$s->id] ?? null) === null)->values(),
+                    $filters['from'], $filters['to'], $filters['compare'],
+                ),
             );
-            $rows = array_map(fn ($row) => $row + ['ads_direct' => $direct[$row['store_id']] ?? null], $rows);
 
             // Biggest spenders lead; a website with nothing to report has no
             // spend to sort by and falls to the end.

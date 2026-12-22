@@ -149,65 +149,86 @@ class GoogleAdsDirectTest extends TestCase
 
     // ── The tab ──────────────────────────────────────────────────────────────
 
+    /** GA4 must not be asked about a store whose card it would not draw. */
+    private function ga4MustNotBeAsked(): void
+    {
+        $this->app->instance(GoogleAdsViaGa4Service::class, new GoogleAdsViaGa4Service(
+            fn () => throw new \RuntimeException('GA4 was asked about a store synced from Google Ads.'),
+        ));
+    }
+
+    private function tab()
+    {
+        return $this->actingAs($this->admin)
+            ->get('/management-dashboard?tab=google_ads&preset=custom&from=2026-12-01&to=2026-12-22');
+    }
+
     /**
-     * Beside GA4's figures: Ads' own spend, conversions, value (converted to
-     * QAR) and ROAS, and per-campaign Ads columns matched by name.
+     * A synced store's card is Google Ads' own figures, in QAR: the same
+     * numbers as the Google Ads screen, not GA4's.
      */
-    public function test_the_card_shows_google_ads_own_figures_beside_ga4(): void
+    public function test_a_synced_store_shows_google_ads_figures_instead_of_ga4(): void
     {
         Store::create([
             'name' => 'Colehaan', 'shopify_domain' => 'colehaan.myshopify.com',
             'ga4_property_id' => '279772687', 'google_ads_customer_id' => '3569656167',
         ]);
+        $this->ga4MustNotBeAsked();
 
         $this->ingest($this->body([
             $this->row('2026-12-01', '11', 'Hosny P-Max', 100, 2.5, 500),
             $this->row('2026-12-02', '11', 'Hosny P-Max', 100, 1.5, 300),
         ]))->assertOk();
 
-        // GA4: one campaign of the same name, QAR 728 spend, 2 purchases.
-        $this->app->instance(GoogleAdsViaGa4Service::class, new GoogleAdsViaGa4Service(
-            fn (string $property, array $requests) => array_map(function (array $r) {
-                $dimension = $r['dimensions'][0]['name'] ?? null;
-                $metrics   = fn (array $v) => array_map(fn ($x) => ['value' => (string) $x], $v);
-
-                return match ($dimension) {
-                    null => ['rows' => [['metricValues' => $metrics(['728', '20', '200', '36.4', '2', '1000'])]]],
-                    'sessionGoogleAdsCampaignName' => ['rows' => [[
-                        'dimensionValues' => [['value' => 'Hosny P-Max']],
-                        'metricValues'    => $metrics(['728', '20', '2', '1000']),
-                    ]]],
-                    default => ['rows' => []],
-                };
-            }, $requests),
-        ));
-
-        $response = $this->actingAs($this->admin)
-            ->get('/management-dashboard?tab=google_ads&preset=custom&from=2026-12-01&to=2026-12-22');
-
-        $response->assertOk();
-        $response->assertSee('data-ads-direct', false);
-        $response->assertSee('As Google Ads reports it');
-        $response->assertSee('QAR 2,912');   // $800 value × 3.64
-        $response->assertSee('4.00×');       // 800 / 200, no rate needed
-        $response->assertSee('Converted from USD at 3.64');
-        $response->assertSee('Ads conv.');
+        $this->tab()
+            ->assertOk()
+            ->assertSee('Google Ads · QAR')
+            ->assertSee('QAR 728.00')    // $200 spend × 3.64
+            ->assertSee('QAR 2,912')     // $800 value × 3.64
+            ->assertSee('4.00×')         // 800 / 200
+            ->assertSee('Hosny P-Max')
+            ->assertSee('Conv.')
+            ->assertDontSee('No access to this property');
     }
 
-    /** A store whose GA4 is not linked still shows what Ads itself reports. */
-    public function test_ads_figures_show_even_without_a_ga4_property(): void
+    /** A store whose GA4 is not linked still gets a full card from Ads. */
+    public function test_a_synced_store_needs_no_ga4_property(): void
     {
         Store::create([
             'name' => 'American Tourister', 'shopify_domain' => 'at.myshopify.com',
             'google_ads_customer_id' => '3569656167',
         ]);
+        $this->ga4MustNotBeAsked();
         $this->ingest($this->body([$this->row('2026-12-05', '11', 'AT Search', 50, 1, 150)]))->assertOk();
 
-        $this->actingAs($this->admin)
-            ->get('/management-dashboard?tab=google_ads&preset=custom&from=2026-12-01&to=2026-12-22')
+        $this->tab()
             ->assertOk()
-            ->assertSee('No GA4 property set')
-            ->assertSee('As Google Ads reports it')
+            ->assertDontSee('No GA4 property set')
+            ->assertSee('AT Search')
             ->assertSee('3.00×');
+    }
+
+    /**
+     * The previous period is compared only when the synced history reaches
+     * back over all of it; a partly synced period would show a false change.
+     */
+    public function test_the_comparison_waits_for_history_covering_the_previous_period(): void
+    {
+        $store = Store::create([
+            'name' => 'Colehaan', 'shopify_domain' => 'colehaan.myshopify.com',
+            'google_ads_customer_id' => '3569656167',
+        ]);
+        $service = app(\App\Services\GoogleAdsDirectService::class);
+        $range   = [Carbon::parse('2026-12-01'), Carbon::parse('2026-12-22')];
+
+        $this->ingest($this->body([$this->row('2026-12-05', '11', 'A', 100, 1, 300)]))->assertOk();
+        $this->assertNull($service->forStores(collect([$store]), ...$range)[$store->id]['previous']);
+
+        // Previous period is Nov 9–30; history now starts on Nov 9.
+        $this->ingest($this->body([$this->row('2026-11-09', '11', 'A', 50, 1, 100)], '2026-11-09', '2026-11-30'))->assertOk();
+        $row = $service->forStores(collect([$store]), ...$range)[$store->id];
+
+        $this->assertNotNull($row['previous']);
+        $this->assertEqualsWithDelta(100.0, $row['deltas']['cost'], 0.001);   // $100 vs $50
     }
 }
