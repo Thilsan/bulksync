@@ -2,9 +2,11 @@
     Google Ads spend per website, and what it brought in — read through each
     website's GA4 property, not the Ads API.
 
-    Revenue and conversions here are GA4's: what it credits to sessions that
-    arrived from an ad click. The Ads account counts conversions under its own
-    attribution and will not agree, so the tab says whose figures these are.
+    Purchases and revenue here are GA4's: the purchases, and their value, in
+    sessions that arrived from an ad click. The Ads account counts conversions
+    under its own attribution and will not agree exactly, so the tab says whose
+    figures these are. Spend and clicks are the Ads account's own, converted
+    by GA4 into the property's currency.
 
     A website that cannot answer, or whose property has no Ads account linked,
     still gets a card saying which. A row of zeros would read as "we spent
@@ -103,7 +105,7 @@
         ['label' => 'Clicks',           'value' => $num($c['clicks']),    'delta' => $delta($d['clicks'], 'up'),  'note' => $num($c['impressions']) . ' impressions'],
         ['label' => 'Cost per click',   'value' => $cpc($c['cpc']),       'delta' => $delta($d['cpc'], 'down'),   'note' => null],
         ['label' => 'ROAS',             'value' => $roas($c['roas']),     'delta' => $delta($d['roas'], 'up'),    'note' => 'Revenue from ads ÷ spend'],
-        ['label' => 'Revenue from ads', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $conv($c['conversions']) . ' conversions'],
+        ['label' => 'Revenue from ads', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $conv($c['conversions']) . ' purchases'],
     ];
 @endphp
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4" data-ads-totals>
@@ -125,8 +127,8 @@
 </div>
 
 <p class="text-xs text-gray-400 -mt-2">
-    Amounts in {{ $currency }}, the GA4 properties' currency.
-    Revenue and conversions are what GA4 credits to sessions from a Google Ads click, so they will not match the Ads account's own conversion figures.
+    Amounts in {{ $currency }}, the GA4 properties' currency: spend billed in another currency is converted by GA4 at each day's rate.
+    Purchases and revenue are GA4's count of orders from visits that started with a Google Ads click, so they will be close to, but not the same as, the Ads account's own conversion figures.
     @if($compareNote) Changes are {{ $compareNote }}. @endif
 </p>
 
@@ -261,7 +263,7 @@
                                         <th class="py-1 font-medium">Campaign</th>
                                         <th class="py-1 font-medium text-right">Spend</th>
                                         <th class="py-1 font-medium text-right">Clicks</th>
-                                        <th class="py-1 font-medium text-right">Conv.</th>
+                                        <th class="py-1 font-medium text-right">Purchases</th>
                                         <th class="py-1 font-medium text-right">Revenue</th>
                                     </tr>
                                 </thead>

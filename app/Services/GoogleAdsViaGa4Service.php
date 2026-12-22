@@ -225,9 +225,8 @@ class GoogleAdsViaGa4Service
                 'advertiserAdClicks',
                 'advertiserAdImpressions',
                 'advertiserAdCostPerClick',
-                'returnOnAdSpend',
-                'keyEvents',
-                'totalRevenue',
+                'ecommercePurchases',
+                'purchaseRevenue',
             ]),
         ];
 
@@ -244,8 +243,8 @@ class GoogleAdsViaGa4Service
             'metrics'    => [
                 ['name' => 'advertiserAdCost'],
                 ['name' => 'advertiserAdClicks'],
-                ['name' => 'keyEvents'],
-                ['name' => 'totalRevenue'],
+                ['name' => 'ecommercePurchases'],
+                ['name' => 'purchaseRevenue'],
             ],
             'orderBys'   => [['metric' => ['metricName' => 'advertiserAdCost'], 'desc' => true]],
             'limit'      => self::TOP_CAMPAIGNS,
@@ -256,7 +255,7 @@ class GoogleAdsViaGa4Service
         $requests['trend'] = $filter + [
             'dateRanges' => $range($from, $to),
             'dimensions' => [['name' => $bucket]],
-            'metrics'    => [['name' => 'advertiserAdCost'], ['name' => 'totalRevenue']],
+            'metrics'    => [['name' => 'advertiserAdCost'], ['name' => 'purchaseRevenue']],
             'orderBys'   => [['dimension' => ['dimensionName' => $bucket]]],
             'limit'      => 400,
         ];
@@ -311,18 +310,18 @@ class GoogleAdsViaGa4Service
             'cost'        => $v(0),
             'clicks'      => (int) $v(1),
             'impressions' => (int) $v(2),
-            'conversions' => $v(5),
-            'revenue'     => $v(6),
+            'conversions' => $v(4),
+            'revenue'     => $v(5),
         ];
 
-        // GA4's own CPC and ROAS where it gave them. They are the same
-        // divisions done on Google's side, and computing them here as well
-        // is only the fallback for a row where it sent nothing.
+        // GA4's own CPC where it gave one; the division here is only the
+        // fallback. ROAS is always divided here: GA4's returnOnAdSpend uses
+        // total revenue, and revenue on these cards is purchase revenue.
         $ratios = $this->ratios($row);
 
         return $row + [
             'cpc'  => $v(3) > 0 ? $v(3) : $ratios['cpc'],
-            'roas' => $v(4) > 0 ? $v(4) : $ratios['roas'],
+            'roas' => $ratios['roas'],
         ];
     }
 

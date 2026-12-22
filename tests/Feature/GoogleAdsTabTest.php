@@ -51,7 +51,7 @@ class GoogleAdsTabTest extends TestCase
      * Answers each request by what it asks for, not by position, so these
      * tests hold however the batch is ordered.
      *
-     * Totals rows: [cost, clicks, impressions, cpc, roas, keyEvents, revenue].
+     * Totals rows: [cost, clicks, impressions, cpc, purchases, purchase revenue].
      *
      * @param  array{0: list<string>, 1?: list<string>}  $totals  current, then previous
      */
@@ -68,7 +68,7 @@ class GoogleAdsTabTest extends TestCase
                 return match ($dimension) {
                     null => ['rows' => [['metricValues' => array_map(
                         fn ($v) => ['value' => (string) $v],
-                        $r['dateRanges'][0]['startDate'] === $currentStart ? $current : ($previous ?? array_fill(0, 7, '0')),
+                        $r['dateRanges'][0]['startDate'] === $currentStart ? $current : ($previous ?? array_fill(0, 6, '0')),
                     )]]],
                     'sessionGoogleAdsCampaignName' => ['rows' => array_map(fn ($c) => [
                         'dimensionValues' => [['value' => $c[0]]],
@@ -95,8 +95,8 @@ class GoogleAdsTabTest extends TestCase
         $store = $this->store('Blue Salon', '307311411');
 
         $service = new GoogleAdsViaGa4Service($this->reporter(
-            current:  ['500', '250', '10000', '2', '4', '12', '2000'],
-            previous: ['400', '200', '8000', '2', '2.5', '6', '1000'],
+            current:  ['500', '250', '10000', '2', '12', '2000'],
+            previous: ['400', '200', '8000', '2', '6', '1000'],
         ));
 
         [$row] = $service->forStores(collect([$store]), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-25'));
@@ -123,7 +123,7 @@ class GoogleAdsTabTest extends TestCase
     {
         $store = $this->store('Blue Salon', '307311411');
 
-        $service = new GoogleAdsViaGa4Service($this->reporter(current: ['300', '150', '5000', '0', '0', '3', '900']));
+        $service = new GoogleAdsViaGa4Service($this->reporter(current: ['300', '150', '5000', '0', '3', '900']));
 
         [$row] = $service->forStores(collect([$store]), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-25'));
 
@@ -143,8 +143,8 @@ class GoogleAdsTabTest extends TestCase
 
         $service = new GoogleAdsViaGa4Service(function (string $property, array $requests) {
             $values = $property === '111111111'
-                ? ['900', '300', '9000', '3', '5', '10', '4500']
-                : ['100', '100', '1000', '1', '1', '1', '100'];
+                ? ['900', '300', '9000', '3', '10', '4500']
+                : ['100', '100', '1000', '1', '1', '100'];
 
             return array_map(fn ($r) => isset($r['dimensions'])
                 ? ['rows' => []]
@@ -168,7 +168,7 @@ class GoogleAdsTabTest extends TestCase
         $seen  = [];
 
         $service = new GoogleAdsViaGa4Service($this->reporter(
-            current: ['500', '250', '10000', '2', '4', '12', '2000'],
+            current: ['500', '250', '10000', '2', '12', '2000'],
             campaigns: [
                 ['Black Friday – Search', '320.5', '140', '7', '1300'],
                 ['Brand – Exact', '120', '80', '4', '600'],
@@ -202,7 +202,7 @@ class GoogleAdsTabTest extends TestCase
         $store = $this->store('Blue Salon', '307311411');   // the property with excluded countries
         $seen  = [];
 
-        $service = new GoogleAdsViaGa4Service($this->reporter(current: ['1', '1', '1', '1', '1', '1', '1'], seen: $seen));
+        $service = new GoogleAdsViaGa4Service($this->reporter(current: ['1', '1', '1', '1', '1', '1'], seen: $seen));
         $service->forStores(collect([$store]), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-25'));
 
         $this->assertCount(4, $seen['307311411']);   // current, previous, campaigns, trend — one batch
@@ -220,7 +220,7 @@ class GoogleAdsTabTest extends TestCase
         $store = $this->store('Blue Salon', '307311411');
 
         $service = new GoogleAdsViaGa4Service($this->reporter(
-            current: ['30', '10', '100', '3', '2', '1', '60'],
+            current: ['30', '10', '100', '3', '1', '60'],
             trend: ['20261101' => ['10', '20'], '20261103' => ['20', '40']],
         ));
 
@@ -237,7 +237,7 @@ class GoogleAdsTabTest extends TestCase
         $store = $this->store('Blue Salon', '307311411');
         $seen  = [];
 
-        $service = new GoogleAdsViaGa4Service($this->reporter(current: ['5', '1', '1', '5', '1', '0', '5'], seen: $seen));
+        $service = new GoogleAdsViaGa4Service($this->reporter(current: ['5', '1', '1', '5', '0', '5'], seen: $seen));
         [$row] = $service->forStores(collect([$store]), Carbon::parse('2019-01-01'), Carbon::parse('2026-11-25'), compare: false);
 
         $this->assertCount(3, $seen['307311411']);
@@ -275,7 +275,7 @@ class GoogleAdsTabTest extends TestCase
     public function test_a_linked_property_with_no_ad_cost_reads_as_not_linked(): void
     {
         $this->store('Mosafer', '222222222');
-        $this->useReporter($this->reporter(current: ['0', '0', '0', '0', '0', '0', '0']));
+        $this->useReporter($this->reporter(current: ['0', '0', '0', '0', '0', '0']));
 
         $response = $this->actingAs($this->admin)->get('/management-dashboard?tab=google_ads');
 
@@ -291,8 +291,8 @@ class GoogleAdsTabTest extends TestCase
         $store = $this->store('Mosafer', '222222222');
 
         $service = new GoogleAdsViaGa4Service($this->reporter(
-            current:  ['0', '0', '0', '0', '0', '0', '0'],
-            previous: ['250', '90', '4000', '2.7', '3', '2', '750'],
+            current:  ['0', '0', '0', '0', '0', '0'],
+            previous: ['250', '90', '4000', '2.7', '2', '750'],
         ));
 
         [$row] = $service->forStores(collect([$store]), Carbon::parse('2026-11-01'), Carbon::parse('2026-11-25'));
@@ -306,7 +306,7 @@ class GoogleAdsTabTest extends TestCase
         $this->store('Mosafer', '999999999');
 
         $working = $this->reporter(
-            current: ['500', '250', '10000', '2', '4', '12', '2000'],
+            current: ['500', '250', '10000', '2', '12', '2000'],
             campaigns: [['Black Friday – Search', '320', '140', '7', '1300']],
         );
 
@@ -333,8 +333,8 @@ class GoogleAdsTabTest extends TestCase
     {
         $this->store('Blue Salon', '307311411');
         $this->useReporter($this->reporter(
-            current:  ['1500', '600', '20000', '2.5', '4', '18', '6000'],
-            previous: ['1200', '500', '15000', '2.4', '2.5', '10', '3000'],
+            current:  ['1500', '600', '20000', '2.5', '18', '6000'],
+            previous: ['1200', '500', '15000', '2.4', '10', '3000'],
             campaigns: [
                 ['Black Friday – Search', '900', '400', '12', '4200'],
                 ['Brand – Exact', '600', '200', '6', '1800'],
@@ -365,7 +365,7 @@ class GoogleAdsTabTest extends TestCase
     public function test_the_tab_carries_its_own_date_filter(): void
     {
         $this->store('Blue Salon', '307311411');
-        $this->useReporter($this->reporter(current: ['10', '5', '50', '2', '1', '0', '10']));
+        $this->useReporter($this->reporter(current: ['10', '5', '50', '2', '0', '10']));
 
         $this->actingAs($this->admin)
             ->get('/management-dashboard?tab=google_ads&preset=custom&from=2026-08-01&to=2026-08-31')
@@ -391,7 +391,7 @@ class GoogleAdsTabTest extends TestCase
         ]);
         $mine->users()->attach($staff);
 
-        $this->useReporter($this->reporter(current: ['10', '5', '50', '2', '1', '0', '10']));
+        $this->useReporter($this->reporter(current: ['10', '5', '50', '2', '0', '10']));
 
         $this->actingAs($staff)->get('/management-dashboard?tab=google_ads')->assertForbidden();
 
