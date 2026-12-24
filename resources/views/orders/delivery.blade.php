@@ -130,6 +130,11 @@
 
     // A label under roughly every week, so the axis can be read without crowding.
     $every = $monthly ? 1 : max(1, (int) ceil(count($series) / 6));
+
+    // Each bar carries its number on top, so bars stay wide enough to hold
+    // it; a long range scrolls sideways instead of squeezing the numbers.
+    $dense    = count($series) > 40;
+    $minWidth = count($series) * ($dense ? 22 : 28) + 64;
 @endphp
 <section class="bg-white rounded-2xl border border-gray-200 shadow-sm" aria-labelledby="delivery-daily">
     <div class="px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -144,25 +149,28 @@
     </div>
 
     <div class="px-6 pb-5 overflow-x-auto">
-        <div class="relative" style="min-width: {{ max(320, count($series) * 16) }}px">
-            <div class="flex items-end gap-1 h-48">
+        {{-- mt-5 leaves room for the number over the tallest bar; mr-16 for the average label. --}}
+        <div class="relative mt-5" style="min-width: {{ $minWidth }}px">
+            <div class="flex items-end gap-1 h-48 mr-16">
                 @foreach($series as $b)
                     @php $isPeak = $peak && $b['period'] === $peak['period'] && $b['orders'] > 0; @endphp
                     <div class="flex-1 h-full flex items-end" title="{{ $b['label'] }}: {{ $num($b['orders']) }} orders{{ $isPartial($b) ? ' (today so far)' : '' }}">
-                        <div class="w-full rounded-t-md {{ $isPeak ? 'bg-brand-700' : ($isPartial($b) ? 'bg-brand-200' : 'bg-brand-400') }}"
-                             style="height: {{ $share($b['orders'], $maxBar) }}%"></div>
+                        <div class="relative w-full rounded-t-md {{ $isPeak ? 'bg-brand-700' : ($isPartial($b) ? 'bg-brand-200' : 'bg-brand-400') }}"
+                             style="height: {{ $share($b['orders'], $maxBar) }}%">
+                            <span class="absolute inset-x-0 bottom-full mb-1 text-center whitespace-nowrap tabular-nums {{ $dense ? 'text-[9px]' : 'text-[11px]' }} {{ $isPeak ? 'font-bold text-gray-900' : ($isPartial($b) ? 'font-medium text-gray-400' : 'font-semibold text-gray-600') }}">{{ $num($b['orders']) }}</span>
+                        </div>
                     </div>
                 @endforeach
             </div>
-            {{-- The average, as a line across the bars. --}}
+            {{-- The average, as a line across the bars, labelled in the space beside them. --}}
             @if($average > 0)
                 <div class="absolute inset-x-0 border-t-2 border-dashed border-gray-400/70 pointer-events-none"
                      style="bottom: {{ $average / $maxBar * 100 }}%" aria-hidden="true">
-                    <span class="absolute right-0 -top-5 text-[11px] font-medium text-gray-500 bg-white/90 px-1 rounded">average</span>
+                    <span class="absolute right-0 top-0 -translate-y-1/2 text-[11px] leading-tight font-medium text-gray-500 bg-white px-1 text-right">average<br><span class="font-semibold text-gray-700 tabular-nums">{{ $num(round($average)) }}</span></span>
                 </div>
             @endif
         </div>
-        <div class="flex gap-1 mt-2 text-xs text-gray-500" style="min-width: {{ max(320, count($series) * 16) }}px">
+        <div class="flex gap-1 mt-2 mr-16 text-xs text-gray-500" style="min-width: {{ $minWidth - 64 }}px">
             @foreach($series as $i => $b)
                 <span class="flex-1 whitespace-nowrap overflow-visible">{{ $i % $every === 0 ? $b['label'] : '' }}</span>
             @endforeach
