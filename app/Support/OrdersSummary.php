@@ -194,7 +194,27 @@ class OrdersSummary
         'delivery'       => 'Local delivery',
         'pickup'         => 'Pickup',
         'intl_shipping'  => 'International',
-        'unknown'        => 'Not recorded',
+        'unknown'        => 'Not delivered yet',
+    ];
+
+    /**
+     * One plain sentence under a row whose name alone would leave a reader
+     * asking "what does that mean?". The dashboard is read by managers, not
+     * by whoever knows which column is empty, so the rows that stand for a
+     * missing value say what the orders actually are.
+     *
+     * Each is what the data showed when checked across 2024–2026: a missing
+     * source was always exactly the web orders (staff tag a source only on
+     * orders they enter by hand); a missing delivery type was the open and
+     * cancelled orders (it is saved when an order is completed); a missing
+     * payment method was only ever on QAR 0 orders. payments() checks that
+     * last one every time rather than trusting it.
+     */
+    public const NOTES = [
+        'Online store'            => 'Placed by customers on the website or app. Staff tag a source (shop, WhatsApp, phone) only on orders they enter by hand.',
+        'Not delivered yet'       => 'Still open, or cancelled. The delivery type is saved when an order is completed.',
+        'Free orders'             => 'Orders with a total of QAR 0, such as replacements or gifts, so there was nothing to pay.',
+        'No payment method saved' => 'The store did not save how these orders were paid.',
     ];
 
     /**
@@ -311,7 +331,20 @@ class OrdersSummary
      */
     public static function payments(array $rows): array
     {
-        return self::fold($rows, 'payment_method', self::PAYMENT_LABELS);
+        $folded = self::fold($rows, 'payment_method', self::PAYMENT_LABELS);
+
+        // An order without a payment method is a free order when, and only
+        // when, it carries no money: that is what the data has always shown,
+        // but the label is earned from the figures each time, not assumed.
+        foreach ($folded as &$row) {
+            if ($row['label'] === 'Not recorded') {
+                $row['label'] = abs($row['revenue']) < 0.005 ? 'Free orders' : 'No payment method saved';
+                $row['note']  = self::NOTES[$row['label']];
+            }
+        }
+        unset($row);
+
+        return $folded;
     }
 
     /** The two delivery spellings merged; see SHIPPING_LABELS. */
@@ -320,10 +353,10 @@ class OrdersSummary
         return self::fold($rows, 'shipping_method', self::SHIPPING_LABELS);
     }
 
-    /** Source values are readable enough raw — they just need capital letters. */
+    /** Source values are readable enough raw — they just need capital letters; untagged ones are the online store's. */
     public static function sources(array $rows): array
     {
-        return self::fold($rows, 'source', ['unknown' => 'Not recorded', 'online_web' => 'Website']);
+        return self::fold($rows, 'source', ['unknown' => 'Online store', 'online_web' => 'Online store']);
     }
 
     /**
@@ -340,7 +373,7 @@ class OrdersSummary
             $raw   = (string) ($row[$key] ?? 'unknown');
             $label = $labels[self::normalise($raw)] ?? self::titleise($raw);
 
-            $merged[$label] ??= ['label' => $label, 'orders' => 0, 'revenue' => 0.0, 'raw' => []];
+            $merged[$label] ??= ['label' => $label, 'note' => self::NOTES[$label] ?? null, 'orders' => 0, 'revenue' => 0.0, 'raw' => []];
             $merged[$label]['orders']  += (int) ($row['orders'] ?? 0);
             $merged[$label]['revenue'] += (float) ($row['revenue'] ?? 0);
             $merged[$label]['raw'][]    = $raw;

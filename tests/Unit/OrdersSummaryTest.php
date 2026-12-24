@@ -92,6 +92,30 @@ class OrdersSummaryTest extends TestCase
         $this->assertSame(273, array_sum($byLabel));
     }
 
+    /** A missing payment method is only called a free order when it carries no money. */
+    public function test_orders_without_a_payment_method_are_free_only_when_they_total_zero(): void
+    {
+        $free = OrdersSummary::payments([$this->row('payment_method', 'unknown', 1, 0), $this->row('payment_method', 'cod', 5, 50)]);
+        $paid = OrdersSummary::payments([$this->row('payment_method', 'unknown', 3, 300), $this->row('payment_method', 'cod', 5, 50)]);
+
+        $this->assertSame('Free orders', $free[1]['label']);
+        $this->assertStringContainsString('QAR 0', $free[1]['note']);
+        $this->assertSame('No payment method saved', $paid[0]['label']);
+        $this->assertNull($paid[1]['note']);
+    }
+
+    public function test_missing_source_and_delivery_type_say_what_the_orders_are(): void
+    {
+        $sources  = OrdersSummary::sources([$this->row('source', 'unknown', 90, 900), $this->row('source', 'online_web', 5, 50), $this->row('source', 'shop', 5, 50)]);
+        $shipping = OrdersSummary::shipping([$this->row('shipping_method', 'unknown', 10, 100)]);
+
+        $this->assertSame(['Online store', 'Shop'], array_column($sources, 'label'));
+        $this->assertSame(95, $sources[0]['orders']);
+        $this->assertNotNull($sources[0]['note']);
+        $this->assertSame('Not delivered yet', $shipping[0]['label']);
+        $this->assertNotNull($shipping[0]['note']);
+    }
+
     public function test_the_two_delivery_spellings_become_one(): void
     {
         $folded = OrdersSummary::shipping([
