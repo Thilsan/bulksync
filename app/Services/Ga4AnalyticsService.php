@@ -134,7 +134,7 @@ class Ga4AnalyticsService
             $data = Cache::remember($key, now()->addMinutes(self::CACHE_TTL_MINUTES), function () use ($store, $from, $to, $excluded) {
                 return $this->shape(
                     ($this->reporter)($store->ga4_property_id, $this->requests($from, $to, $excluded)),
-                );
+                ) + ['fetched_at' => now()->toIso8601String()];   // inside the cache: how old the figures are
             });
         } catch (\Throwable $e) {
             Log::warning("GA4 analytics failed for store {$store->id}: " . $e->getMessage());

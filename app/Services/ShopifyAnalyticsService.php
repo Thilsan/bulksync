@@ -57,7 +57,8 @@ class ShopifyAnalyticsService
 
         try {
             $data = Cache::remember($key, now()->addMinutes(self::CACHE_TTL_MINUTES), function () use ($store, $from, $to) {
-                return ($this->clientFactory)($store)->getOrderAnalytics($from, $to);
+                // Stamped inside the cache, so the page can say how old the figures are.
+                return ($this->clientFactory)($store)->getOrderAnalytics($from, $to) + ['fetched_at' => now()->toIso8601String()];
             });
         } catch (\Throwable $e) {
             Log::warning("Shopify analytics failed for store {$store->id}: " . $e->getMessage());

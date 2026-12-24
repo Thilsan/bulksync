@@ -5,7 +5,18 @@
 {{-- The stores, as a dropdown on the banner, on the tabs that filter by store. --}}
 @if(in_array($tab, ['orders', 'analytics', 'sessions', 'google_ads'], true))
     @section('page-hero-aside')
-        @include('orders._store-menu')
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {{-- How fresh the figures are, so nobody mistakes an answer kept
+                 from a few minutes ago for this second's. --}}
+            @if(! empty($asOf))
+                <p class="inline-flex items-center gap-1.5 text-xs text-white/75 whitespace-nowrap" data-as-of>
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path stroke-linecap="round" d="M12 7.5V12l3 2"/></svg>
+                    <span>Figures as of <span class="font-semibold text-white">{{ $asOf->isToday() ? $asOf->format('H:i') : $asOf->format('j M, H:i') }}</span></span>
+                    @include('orders._hint', ['label' => 'figures as of', 'align' => 'right', 'tone' => 'text-white/70 hover:text-white', 'text' => 'When these figures were fetched. They are kept for up to 15 minutes so the page opens quickly; open it again after that for newer ones. Google Ads figures are as of the last copy from the Ads account.'])
+                </p>
+            @endif
+            @include('orders._store-menu')
+        </div>
     @endsection
 @endif
 

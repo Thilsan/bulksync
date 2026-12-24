@@ -200,6 +200,7 @@ class OrdersDashboardController extends Controller
                 'workspace'       => null,
                 'analytics'       => $rows,
                 'analyticsTotals' => $this->analyticsTotals($rows),
+                'asOf'            => $this->asOf(array_column($rows, 'fetched_at')),
                 'unmatched'       => $unmatched,
                 'sessions'        => null,
                 'sessionsTotals'  => null,
@@ -241,6 +242,7 @@ class OrdersDashboardController extends Controller
                 'analyticsTotals' => null,
                 'sessions'        => $rows,
                 'sessionsTotals'  => $this->sessionsTotals($rows),
+                'asOf'            => $this->asOf(array_column($rows, 'fetched_at')),
                 'integrating'     => self::INTEGRATING,
             ]);
         }
@@ -295,6 +297,8 @@ class OrdersDashboardController extends Controller
                 'sessionsTotals'  => null,
                 'ads'             => $rows,
                 'adsTotals'       => $ads->totals($rows),
+                // Google Ads' own figures are as old as their last sync.
+                'asOf'            => $this->asOf(array_map(fn ($r) => $r['synced_at'] ?? $r['fetched_at'] ?? null, $rows)),
                 'integrating'     => self::INTEGRATING,
             ]);
         }
@@ -334,6 +338,7 @@ class OrdersDashboardController extends Controller
             // Stores with no orders for a long while, left out of the store menu.
             'quietPlatforms' => $this->quietPlatforms($platforms, $filters['platforms']),
             'fallback'  => $this->fallbackRange($filters),
+            'asOf'      => $summary ? $this->asOf([$result['fetched_at'] ?? null]) : null,
             'workspace' => null,
             'analytics' => null,
             'analyticsTotals' => null,
@@ -341,6 +346,25 @@ class OrdersDashboardController extends Controller
             'sessionsTotals'  => null,
             'integrating'     => self::INTEGRATING,
         ]);
+    }
+
+    /**
+     * When the figures on screen were fetched: the oldest of them, since that
+     * is all "as of" can honestly claim. Each tab keeps an answer for a few
+     * minutes, so this is often a little before the page was opened. An
+     * answer fetched just now carries no stamp and counts as now.
+     *
+     * @param  iterable<string|\DateTimeInterface|null>  $stamps
+     */
+    private function asOf(iterable $stamps): Carbon
+    {
+        $oldest = collect($stamps)
+            ->filter()
+            ->map(fn ($t) => Carbon::parse($t))
+            ->sortBy(fn (Carbon $t) => $t->getTimestamp())
+            ->first();
+
+        return ($oldest ?? now())->copy()->timezone(config('app.timezone'));
     }
 
     /**

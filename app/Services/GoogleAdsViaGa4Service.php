@@ -159,7 +159,7 @@ class GoogleAdsViaGa4Service
                     ),
                     $from,
                     $to,
-                );
+                ) + ['fetched_at' => now()->toIso8601String()];   // inside the cache: how old the figures are
             });
         } catch (\Throwable $e) {
             Log::warning("Google Ads via GA4 failed for store {$store->id}: " . $e->getMessage());

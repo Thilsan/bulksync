@@ -85,6 +85,34 @@ class OrdersDashboardAnalyticsTest extends TestCase
         $response->assertSee('Red Shirt');
     }
 
+    /**
+     * Figures are kept for a few minutes, so the page says when they were
+     * fetched: the older store's time, since the totals are only as fresh
+     * as their stalest part.
+     */
+    public function test_the_tab_says_when_its_figures_were_fetched(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+        Store::create(['name' => 'Pari Gallery', 'shopify_domain' => 'parigallery.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = new class {
+            public function getOrderAnalytics($from, $to): array
+            {
+                return ['orders' => 2, 'revenue' => 100.0, 'currency' => 'QAR', 'top_products' => [], 'capped' => false];
+            }
+        };
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(fn ($s) => $fake));
+
+        // Doha time: the first store is read at 09:05, the second at 09:12.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-24 09:05', 'Asia/Qatar'));
+        $this->actingAs($this->admin)->get('/management-dashboard?tab=analytics&platforms[]=bluesalon')->assertOk();
+
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-24 09:12', 'Asia/Qatar'));
+        $html = $this->actingAs($this->admin)->get('/management-dashboard?tab=analytics')->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/Figures as of <span[^>]*>09:05<\/span>/', $html);
+    }
+
     public function test_a_store_without_shopify_credentials_shows_as_not_connected(): void
     {
         Store::create(['name' => 'No Token Shop', 'shopify_domain' => 'notoken.myshopify.com']);
