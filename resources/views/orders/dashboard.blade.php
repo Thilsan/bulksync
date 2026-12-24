@@ -32,7 +32,45 @@
 @endphp
 
 @section('content')
-<div class="space-y-5" x-data="{ busy: false, going: null }">
+{{-- The management dashboard's look: frosted glass cards on the page's own
+     background, soft pastel tiles, and a navy pill for whatever is chosen.
+     Written here rather than as Tailwind classes because backdrop blur and
+     the hatched chart tracks have no utility on the CDN build, and each has
+     a dark-mode version beside it. --}}
+<style>
+    .dash-card { background: rgba(255,255,255,.72); -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%);
+                 border: 1px solid rgba(255,255,255,.9); border-radius: 1.75rem; box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 18px 40px -24px rgba(44,63,89,.38); }
+    .dash-solid { background: #fff; border: 1px solid rgba(226,232,240,.9); border-radius: 1.75rem; box-shadow: 0 26px 54px -26px rgba(44,63,89,.45); }
+    .dash-pill { background: rgba(255,255,255,.88); box-shadow: 0 1px 2px rgba(44,63,89,.08); }
+    .dash-well { background: rgba(241,245,249,.75); }
+    .tile-blue  { background: #d9e6f8; }  .tone-blue  { color: #4a7bc8; } .fill-blue  { background: #6f9be0; }
+    .tile-lilac { background: #e8e5fa; }  .tone-lilac { color: #7462c9; } .fill-lilac { background: #9f8be0; }
+    .tile-peach { background: #f8dccf; }  .tone-peach { color: #c4613d; } .fill-peach { background: #e08a6b; }
+    .dash-hatch { background-image: repeating-linear-gradient(135deg, rgba(148,163,184,.30) 0 2px, transparent 2px 7px); }
+    .ring-track { stroke: rgba(148,163,184,.22); }
+    /* A soft wash of the three tints behind the cards, so the glass has something to frost. */
+    .dash-bg { position: relative; isolation: isolate; }
+    .dash-bg::before { content: ''; position: absolute; inset: -1.25rem -1.25rem -2rem; z-index: -1; border-radius: 2.5rem; pointer-events: none;
+                       background: radial-gradient(60% 40% at 8% 4%, rgba(201,214,232,.75), transparent 70%),
+                                   radial-gradient(45% 35% at 95% 22%, rgba(232,229,250,.85), transparent 70%),
+                                   radial-gradient(55% 35% at 40% 62%, rgba(217,230,248,.55), transparent 70%),
+                                   radial-gradient(50% 30% at 85% 92%, rgba(248,220,207,.45), transparent 70%); }
+    html.dark .dash-bg::before { opacity: .12; }
+    html.dark .dash-bg .border-white\/70 { border-color: rgba(255,255,255,.06); }
+    html.dark .dash-bg .bg-brand-900 { background-color: #4f72a0; }
+    .dash-bar { box-shadow: 0 0 0 2.5px #fff, 0 6px 12px -6px rgba(44,63,89,.45); }
+    html.dark .dash-bar { box-shadow: 0 0 0 2.5px #16212d, 0 6px 12px -6px rgba(0,0,0,.6); }
+    html.dark .dash-card  { background: rgba(22,33,45,.78); border-color: rgba(255,255,255,.06); box-shadow: 0 18px 40px -24px rgba(0,0,0,.7); }
+    html.dark .dash-solid { background: #16212d; border-color: rgba(255,255,255,.07); box-shadow: 0 26px 54px -26px rgba(0,0,0,.75); }
+    html.dark .dash-pill  { background: rgba(255,255,255,.08); box-shadow: none; }
+    html.dark .dash-well  { background: rgba(255,255,255,.04); }
+    html.dark .tile-blue  { background: rgba(111,155,224,.17); } html.dark .tone-blue  { color: #a9c5f0; }
+    html.dark .tile-lilac { background: rgba(159,139,224,.18); } html.dark .tone-lilac { color: #c7bcf2; }
+    html.dark .tile-peach { background: rgba(224,138,107,.17); } html.dark .tone-peach { color: #f0b49d; }
+    html.dark .dash-hatch { background-image: repeating-linear-gradient(135deg, rgba(148,163,184,.14) 0 2px, transparent 2px 7px); }
+    html.dark .ring-track { stroke: rgba(255,255,255,.07); }
+</style>
+<div class="space-y-5 dash-bg" x-data="{ busy: false, going: null }">
 
     {{-- ── Tabs ─────────────────────────────────────────────────────────────
          Views of the same business: what shipped, what sold, who visited, and
@@ -59,7 +97,7 @@
         $soon = \App\Http\Controllers\OrdersDashboardController::COMING_SOON;
     @endphp
     {{-- A bar of pills: the open tab is filled in; the ones not built yet are greyed, and say so on hover. --}}
-    <nav class="bg-white rounded-2xl border border-gray-200 shadow-sm p-1.5" aria-label="Dashboard sections">
+    <nav class="dash-card !rounded-full p-1.5" aria-label="Dashboard sections">
         <div class="flex flex-wrap items-center gap-1" role="tablist">
             @foreach($tabs as $key => $label)
                 {{-- Every tab but Studio and the not-yet-built ones shares the date
@@ -68,10 +106,10 @@
                    role="tab" @if($tab === $key) aria-selected="true" @endif
                    @if(in_array($key, $soon, true)) title="Coming soon" @endif
                    @if($tab !== $key) @click="busy = true; going = '{{ $key }}'" @endif
-                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13.5px] whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13.5px] whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
                           {{ $tab === $key
-                              ? 'bg-brand-600 text-white font-semibold shadow-sm'
-                              : (in_array($key, $soon, true) ? 'text-gray-400 font-medium hover:bg-gray-50 hover:text-gray-600' : 'text-gray-600 font-medium hover:bg-gray-100 hover:text-gray-900') }}">
+                              ? 'bg-brand-900 text-white font-semibold shadow-md'
+                              : (in_array($key, $soon, true) ? 'text-gray-400 font-medium hover:bg-white/60 hover:text-gray-600' : 'text-gray-600 font-medium hover:bg-white/70 hover:text-gray-900') }}">
                     <svg x-show="going !== '{{ $key }}'" class="w-[1.05rem] h-[1.05rem] shrink-0 {{ $tab === $key ? 'text-white' : 'text-gray-400' }}" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="{{ $tabIcons[$key] ?? '' }}"/>
                     </svg>
@@ -128,19 +166,19 @@
          somebody. The preset chips are submit buttons rather than links, which
          is what keeps the date basis and the platform picker with them. --}}
     <form method="GET" action="{{ route('orders.dashboard') }}" @submit="busy = true"
-          class="bg-white rounded-2xl border border-gray-200 shadow-sm">
+          class="dash-card">
 
         {{-- The quick periods, as one control: the one in use is lifted out. --}}
         <div class="px-5 pt-4 pb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
             <span class="text-sm font-medium text-gray-700">Show orders for</span>
-            <div class="inline-flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1" role="group" aria-label="Period">
+            <div class="inline-flex flex-wrap gap-1 rounded-full dash-well p-1" role="group" aria-label="Period">
                 @foreach($presets as $key => $label)
                     <button type="submit" name="preset" value="{{ $key }}"
                             @if($filters['preset'] === $key) aria-pressed="true" @endif
-                            class="px-3.5 py-1.5 text-sm rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
+                            class="px-4 py-1.5 text-sm rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
                                    {{ $filters['preset'] === $key
-                                       ? 'bg-white text-brand-700 font-semibold shadow-sm ring-1 ring-gray-200'
-                                       : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-white/60' }}">
+                                       ? 'bg-brand-900 text-white font-semibold shadow-md'
+                                       : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-white/70' }}">
                         {{ $label }}
                     </button>
                 @endforeach
@@ -148,24 +186,24 @@
         </div>
 
         {{-- Everything else, each with a label saying what it does. --}}
-        <div class="px-5 py-3.5 border-t border-gray-100 flex flex-wrap items-end gap-x-5 gap-y-3">
+        <div class="px-5 py-3.5 border-t border-white/70 flex flex-wrap items-end gap-x-5 gap-y-3">
             <div>
                 <label class="block text-xs font-medium text-gray-500 mb-1">Or choose your own dates</label>
                 <div class="flex items-center gap-2">
                     <input type="date" name="from" value="{{ $filters['from']->format('Y-m-d') }}"
                            aria-label="From date"
-                           class="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                           class="rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
                     <span class="text-gray-400 text-sm">to</span>
                     <input type="date" name="to" value="{{ $filters['to']->format('Y-m-d') }}"
                            aria-label="To date"
-                           class="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                           class="rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
                 </div>
             </div>
 
             <div>
                 <label for="orders-basis" class="block text-xs font-medium text-gray-500 mb-1">Count orders by</label>
                 <select id="orders-basis" name="basis"
-                        class="rounded-lg border border-gray-300 bg-white pl-2.5 pr-8 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        class="rounded-full border border-gray-200 bg-white pl-3.5 pr-8 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500">
                     @foreach($bases as $key => $label)
                         <option value="{{ $key }}" @selected($filters['basis'] === $key)>{{ $label }}</option>
                     @endforeach
@@ -178,7 +216,7 @@
             </div>
 
             <button type="submit" name="preset" value="custom"
-                    class="ml-auto px-5 py-2 text-sm font-semibold text-white rounded-lg bg-brand-600 hover:bg-brand-700 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-500">
+                    class="ml-auto px-5 py-2 text-sm font-semibold text-white rounded-full bg-brand-900 hover:bg-brand-800 shadow-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-500">
                 <span x-show="!busy">Show results</span>
                 <span x-show="busy" x-cloak>Loading…</span>
             </button>

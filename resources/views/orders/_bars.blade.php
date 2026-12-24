@@ -3,23 +3,27 @@
      Expects $rows, a list of ['n' => int, 'axis' => label under the bar or '',
      'title' => hover text, 'tone' => 'peak' | 'partial' | null], $average (a
      dashed line across, or null for none), and $num and $share from the page.
-     A peak is drawn darkest; a partial bar (a day or week still running) is
-     drawn lighter so it does not read as a collapse. --}}
+     Each bar is a pill on a striped track. The peak is drawn in the accent
+     colour; a partial bar (a day or week still running) is drawn lighter so
+     it does not read as a collapse. --}}
 @php
     $maxBar   = max(1, (int) collect($rows)->max('n'));
     $dense    = count($rows) > 40;
     // Bars stay wide enough to hold their numbers; a long range scrolls sideways.
-    $minWidth = count($rows) * ($dense ? 22 : 28) + 64;
+    $minWidth = count($rows) * ($dense ? 22 : 32) + 64;
 @endphp
 <div class="overflow-x-auto">
     {{-- mt-5 leaves room for the number over the tallest bar; mr-16 for the average label. --}}
     <div class="relative mt-5" style="min-width: {{ $minWidth }}px">
-        <div class="flex items-end gap-1 h-48 mr-16">
+        <div class="flex items-end {{ $dense ? 'gap-1' : 'gap-2' }} h-52 mr-16">
             @foreach($rows as $r)
-                <div class="flex-1 h-full flex items-end" title="{{ $r['title'] }}">
-                    <div class="relative w-full rounded-t-md {{ $r['tone'] === 'peak' ? 'bg-brand-700' : ($r['tone'] === 'partial' ? 'bg-brand-200' : 'bg-brand-400') }}"
-                         style="height: {{ $share($r['n'], $maxBar) }}%">
-                        <span class="absolute inset-x-0 bottom-full mb-1 text-center whitespace-nowrap tabular-nums {{ $dense ? 'text-[9px]' : 'text-[11px]' }} {{ $r['tone'] === 'peak' ? 'font-bold text-gray-900' : ($r['tone'] === 'partial' ? 'font-medium text-gray-400' : 'font-semibold text-gray-600') }}">{{ $num($r['n']) }}</span>
+                @php $h = $r['n'] > 0 ? max(7, $share($r['n'], $maxBar)) : 0; @endphp
+                {{-- A striped track the full height, and the bar as a pill inside it. --}}
+                <div class="relative flex-1 h-full flex items-end" title="{{ $r['title'] }}">
+                    <div class="absolute inset-x-0 bottom-0 top-0 rounded-full dash-hatch" aria-hidden="true"></div>
+                    <div class="relative w-full rounded-full dash-bar {{ $r['tone'] === 'peak' ? 'fill-peach' : ($r['tone'] === 'partial' ? 'bg-brand-100' : 'bg-brand-300') }}"
+                         style="height: {{ $h }}%">
+                        <span class="absolute inset-x-0 bottom-full mb-1.5 text-center whitespace-nowrap tabular-nums {{ $dense ? 'text-[9px]' : 'text-[11px]' }} {{ $r['tone'] === 'peak' ? 'font-bold text-gray-900' : ($r['tone'] === 'partial' ? 'font-medium text-gray-400' : 'font-semibold text-gray-600') }}">{{ $num($r['n']) }}</span>
                     </div>
                 </div>
             @endforeach
