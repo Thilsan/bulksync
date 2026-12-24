@@ -60,7 +60,15 @@
     @include('orders.loading')
 </template>
 
-<div x-show="!busy" class="space-y-5">
+@php
+    // The period before arrives after the page draws (see dashPrev); none for All time.
+    $prevUrl = $filters['compare'] ? route('orders.dashboard.previous', [
+        'tab' => 'analytics', 'preset' => 'custom',
+        'from' => $filters['from']->format('Y-m-d'), 'to' => $filters['to']->format('Y-m-d'),
+        'platforms' => $filters['platforms'],
+    ]) : null;
+@endphp
+<div x-show="!busy" class="space-y-5" x-data="dashPrev(@js($prevUrl))">
 
 {{-- A picked platform with no Shopify store behind it would otherwise just
      be missing from the cards, which reads as "it sold nothing". --}}
@@ -95,7 +103,8 @@
 @endphp
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <div class="dash-solid p-5 flex flex-col">
-        <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Revenue @include('orders._hint', ['label' => 'revenue', 'text' => 'The value of every order placed on the websites in these dates, as the customer was charged it, delivery included. Cancelled and refunded orders are still in it.'])</p>
+        <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Revenue @include('orders._hint', ['label' => 'revenue', 'text' => 'The value of every order placed on the websites in these dates, as the customer was charged it, delivery included. Cancelled and refunded orders are still in it.'])
+            <span class="ml-auto">@include('orders._delta-live', ['cur' => json_encode((float) $totals['revenue']), 'prev' => 'p.totals?.revenue', 'good' => 'up'])</span></p>
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900"><span class="text-base font-sans font-medium text-gray-400 mr-1">{{ $totals['currency'] }}</span>{{ $money($totals['revenue']) }}</p>
         @if(! empty($totals['excluded']))
@@ -126,13 +135,15 @@
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Orders @include('orders._hint', ['label' => 'an order', 'text' => 'Orders placed on the websites in these dates, whatever happened to them afterwards. Ecom Delivery counts what the delivery team handled, so the two can differ.'])</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Orders @include('orders._hint', ['label' => 'an order', 'text' => 'Orders placed on the websites in these dates, whatever happened to them afterwards. Ecom Delivery counts what the delivery team handled, so the two can differ.'])
+            <span class="ml-auto">@include('orders._delta-live', ['cur' => (int) $totals['orders'], 'prev' => 'p.totals?.orders', 'good' => 'up'])</span></p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['orders']) }}</p>
         <p class="mt-1 text-xs text-gray-500">across {{ $totals['selling'] }} {{ \Illuminate\Support\Str::plural('website', $totals['selling']) }}</p>
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Average order @include('orders._hint', ['label' => 'average order', 'text' => 'Revenue ÷ orders: what a typical order is worth. A rise means customers are buying more, or dearer things, each time.', 'align' => 'right'])</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Average order @include('orders._hint', ['label' => 'average order', 'text' => 'Revenue ÷ orders: what a typical order is worth. A rise means customers are buying more, or dearer things, each time.', 'align' => 'right'])
+            <span class="ml-auto">@include('orders._delta-live', ['cur' => json_encode((float) $totals['aov']), 'prev' => 'p.totals?.aov', 'good' => 'up'])</span></p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900"><span class="text-base font-sans font-medium text-gray-400 mr-1">{{ $totals['currency'] }}</span>{{ $money($totals['aov']) }}</p>
         <p class="mt-1 text-xs text-gray-500">spent per order, on average</p>
     </div>
@@ -190,7 +201,10 @@
                     <span class="min-w-0">
                         <span class="flex items-baseline justify-between gap-2">
                             <span class="text-sm font-medium text-gray-800 truncate" title="{{ $row['store'] }}">{{ $row['store'] }}</span>
-                            <span class="text-xs text-gray-400 tabular-nums">{{ $pct($sharePct) }}</span>
+                            <span class="shrink-0 inline-flex items-baseline gap-1.5 text-xs text-gray-400 tabular-nums">
+                                @include('orders._delta-live', ['cur' => json_encode((float) $row['revenue']), 'prev' => "p.stores['" . $row['store_id'] . "']?.revenue", 'good' => 'up', 'bare' => true])
+                                <span>{{ $pct($sharePct) }}</span>
+                            </span>
                         </span>
                         <span class="mt-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation">
                             <span class="block h-full rounded-full {{ $rank === 0 ? 'fill-peach' : 'bg-brand-400' }}" style="width: {{ $share($row['revenue'], $maxStore) }}%"></span>

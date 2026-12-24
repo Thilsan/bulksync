@@ -104,6 +104,10 @@
                         'tip' => 'These stores had orders in ' . $prevWords . ' and none in this range. Worth checking the website is up and taking orders: ' . $wentQuiet->join(', ') . '.'];
     }
 
+    // No up/down on these three, on purpose. The period before has had time
+    // to finish delivering and this one has not, so Delivered would always
+    // read as a fall and In progress as a rise, whatever actually happened.
+    // Total orders and each store's orders compare fairly and carry one.
     $cards = [
         ['label' => 'Delivered',   'n' => $counts['completed'],  'tile' => 'tile-blue',  'fill' => 'fill-blue',  'tone' => 'tone-blue',  'ring' => '#6f9be0', 'note' => 'Reached the customer'],
         ['label' => 'In progress', 'n' => $counts['processing'], 'tile' => 'tile-lilac', 'fill' => 'fill-lilac', 'tone' => 'tone-lilac', 'ring' => '#9f8be0', 'note' => 'Still on the way'],
@@ -504,7 +508,15 @@
                     <span class="min-w-0">
                         <span class="flex items-baseline justify-between gap-2">
                             <span class="text-sm font-medium text-gray-800 truncate" title="{{ $row['platform'] }}">{{ $name }}</span>
-                            <span class="text-xs text-gray-400 tabular-nums">{{ $pct($row['share_of_orders']) }}</span>
+                            <span class="shrink-0 inline-flex items-baseline gap-1.5 text-xs text-gray-400 tabular-nums">
+                                @php $before = $summary['previous_platforms'] === null ? null : (int) ($summary['previous_platforms'][$row['platform']] ?? 0); @endphp
+                                @if($before === 0 && (int) $row['orders'] > 0)
+                                    <span class="font-semibold text-emerald-700" title="No orders in {{ $prevWords }}">new</span>
+                                @else
+                                    @include('orders._delta', ['change' => $before === null ? null : \App\Support\OrdersSummary::delta((float) $row['orders'], (float) $before), 'good' => 'up', 'bare' => true, 'title' => 'Compared with ' . number_format((int) $before) . ' in ' . $prevWords])
+                                @endif
+                                <span>{{ $pct($row['share_of_orders']) }}</span>
+                            </span>
                         </span>
                         <span class="mt-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-400" style="width: {{ $share((int) $row['orders'], $topStore) }}%"></span></span>
                     </span>

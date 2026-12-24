@@ -110,6 +110,24 @@
     html.dark .ring-track { stroke: rgba(255,255,255,.07); }
     html.dark [data-attention] .bg-rose-50 { background-color: rgba(244,63,94,.14); } html.dark [data-attention] .text-rose-800 { color: #fda4af; }
 </style>
+<script>
+    // Up/down on the period before, worked out in the browser for the tabs
+    // whose period before is fetched after the page draws.
+    window.dashChange = function (cur, prev, good) {
+        if (prev === null || prev === undefined || !(prev > 0) || cur === null || cur === undefined) return null;
+        const c = (cur - prev) / prev * 100;
+        const flat = Math.abs(c) < 0.5;
+        const ok = flat || !good ? null : ((c > 0) === (good === 'up'));
+        return {
+            text: flat ? 'Same' : (c > 0 ? '▲ ' : '▼ ') + (Math.abs(c) >= 10 ? Math.round(Math.abs(c)) : Math.abs(c).toFixed(1)) + '%',
+            cls: ok === null ? 'text-gray-500' : (ok ? 'text-emerald-700' : 'text-rose-700'),
+        };
+    };
+    // Fetches the period before once; `p` stays null until it arrives, or if it fails.
+    window.dashPrev = function (url) {
+        return { p: null, init() { if (url) fetch(url, { headers: { Accept: 'application/json' } }).then(r => r.ok ? r.json() : null).then(d => { this.p = d && d.ok ? d : null; }).catch(() => {}); } };
+    };
+</script>
 <div class="space-y-5 dash-bg" x-data="{ busy: false, going: null }">
 
     {{-- ── Tabs ─────────────────────────────────────────────────────────────

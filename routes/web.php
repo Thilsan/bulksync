@@ -51,6 +51,7 @@ Route::middleware('auth')->group(function () {
     // than paying for every platform's on every page load.
     Route::get('/management-dashboard/platform/{platform}/order-types', [OrdersDashboardController::class, 'platformOrderTypes'])->name('orders.dashboard.platform-order-types');
     Route::get('/management-dashboard/cancellations', [OrdersDashboardController::class, 'cancellations'])->name('orders.dashboard.cancellations');
+    Route::get('/management-dashboard/previous', [OrdersDashboardController::class, 'previous'])->name('orders.dashboard.previous');
 
     // Who owns what in the e-commerce department. A static org chart rather
     // than a module: the table is written into the view, so there is nothing

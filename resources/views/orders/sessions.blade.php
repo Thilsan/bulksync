@@ -53,7 +53,16 @@
     @include('orders.loading')
 </template>
 
-<div x-show="!busy" class="space-y-5">
+@php
+    // The period before arrives after the page draws (see dashPrev); none for All time.
+    $prevUrl = $filters['compare'] ? route('orders.dashboard.previous', [
+        'tab' => 'sessions', 'preset' => 'custom',
+        'from' => $filters['from']->format('Y-m-d'), 'to' => $filters['to']->format('Y-m-d'),
+        'platforms' => $filters['platforms'],
+    ]) : null;
+    $perVisit = $totals['sessions'] > 0 ? $totals['page_views'] / $totals['sessions'] : null;
+@endphp
+<div x-show="!busy" class="space-y-5" x-data="dashPrev(@js($prevUrl))">
 
 {{-- A picked store with no website behind it would otherwise just be
      missing, which reads as "it had nothing". --}}
@@ -66,7 +75,8 @@
 {{-- ── Headline: four small cards ───────────────────────────────────────── --}}
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <div class="dash-solid p-5 flex flex-col">
-        <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Visits @include('orders._hint', ['label' => 'a visit', 'text' => 'Each time someone opens one of the websites counts as one visit. The same person coming back tomorrow is a second visit.'])</p>
+        <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Visits @include('orders._hint', ['label' => 'a visit', 'text' => 'Each time someone opens one of the websites counts as one visit. The same person coming back tomorrow is a second visit.'])
+            <span class="ml-auto">@include('orders._delta-live', ['cur' => (int) $totals['sessions'], 'prev' => 'p.totals?.sessions', 'good' => 'up'])</span></p>
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['sessions']) }}</p>
         <p class="mt-1 text-xs text-gray-500">{{ $totals['reporting'] . ' of ' . $totals['total'] . ' websites reporting' }}</p>
@@ -89,7 +99,8 @@
 
     <div class="dash-card p-5 flex items-center gap-4">
         <div class="flex-1 min-w-0">
-            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Visitors @include('orders._hint', ['label' => 'a visitor', 'text' => 'Different people who visited, counted once each however many times they came. Counted per phone or computer, so one person on two devices counts twice.'])</p>
+            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Visitors @include('orders._hint', ['label' => 'a visitor', 'text' => 'Different people who visited, counted once each however many times they came. Counted per phone or computer, so one person on two devices counts twice.'])
+                @include('orders._delta-live', ['cur' => (int) $totals['users'], 'prev' => 'p.totals?.users', 'good' => 'up'])</p>
             <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['users']) }}</p>
             <p class="mt-1 text-xs text-gray-500">{{ $num($totals['new_users']) }} of them new</p>
         </div>
@@ -109,13 +120,15 @@
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Page views @include('orders._hint', ['label' => 'a page view', 'text' => 'Every page opened, added up: the home page, a product, the basket. A visitor who looks at five products makes five page views.'])</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Page views @include('orders._hint', ['label' => 'a page view', 'text' => 'Every page opened, added up: the home page, a product, the basket. A visitor who looks at five products makes five page views.'])
+            <span class="ml-auto">@include('orders._delta-live', ['cur' => (int) $totals['page_views'], 'prev' => 'p.totals?.page_views', 'good' => 'up'])</span></p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['page_views']) }}</p>
         <p class="mt-1 text-xs text-gray-500">pages opened in all</p>
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Pages per visit @include('orders._hint', ['label' => 'pages per visit', 'text' => 'Page views ÷ visits. Higher means people look around more before leaving; around 1 means most leave after the first page.', 'align' => 'right'])</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Pages per visit @include('orders._hint', ['label' => 'pages per visit', 'text' => 'Page views ÷ visits. Higher means people look around more before leaving; around 1 means most leave after the first page.', 'align' => 'right'])
+            <span class="ml-auto">@include('orders._delta-live', ['cur' => json_encode($perVisit), 'prev' => 'p.totals?.pages_per_visit', 'good' => 'up'])</span></p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $totals['sessions'] > 0 ? number_format($totals['page_views'] / $totals['sessions'], 2) : '—' }}</p>
         <p class="mt-1 text-xs text-gray-500">pages a visitor opens, on average</p>
     </div>
@@ -142,7 +155,10 @@
                     <span class="min-w-0">
                         <span class="flex items-baseline justify-between gap-2">
                             <span class="text-sm font-medium text-gray-800 truncate" title="{{ $row['store'] }}">{{ $row['store'] }}</span>
-                            <span class="text-xs text-gray-400 tabular-nums">{{ $pct($sharePct) }}</span>
+                            <span class="shrink-0 inline-flex items-baseline gap-1.5 text-xs text-gray-400 tabular-nums">
+                                @include('orders._delta-live', ['cur' => (int) $row['sessions'], 'prev' => "p.stores['" . $row['store_id'] . "']?.sessions", 'good' => 'up', 'bare' => true])
+                                <span>{{ $pct($sharePct) }}</span>
+                            </span>
                         </span>
                         <span class="mt-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation">
                             <span class="block h-full rounded-full {{ $rank === 0 ? 'fill-peach' : 'bg-brand-400' }}" style="width: {{ $share($row['sessions'], $busiest) }}%"></span>

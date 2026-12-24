@@ -199,4 +199,23 @@ class VisitorSessionsTabTest extends TestCase
         $response->assertSee('No access to this property');
         $response->assertSee('Viewer');
     }
+
+    /** The period before for the up/down chips, from the same properties. */
+    public function test_the_period_before_is_fetched_for_the_up_and_down_chips(): void
+    {
+        $blue = Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'ga4_property_id' => '111']);
+
+        $august = $this->fakeReporter(1000);
+        $july   = $this->fakeReporter(800);
+        $this->app->instance(Ga4AnalyticsService::class, new Ga4AnalyticsService(
+            fn (string $property, array $requests) => str_starts_with($requests[0]['dateRanges'][0]['startDate'], '2026-08')
+                ? $august($property, $requests) : $july($property, $requests)
+        ));
+
+        $this->actingAs($this->admin)
+            ->getJson(route('orders.dashboard.previous', ['tab' => 'sessions', 'preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31']))
+            ->assertOk()
+            ->assertJsonPath('totals.sessions', 800)
+            ->assertJsonPath("stores.{$blue->id}.sessions", 800);
+    }
 }

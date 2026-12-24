@@ -113,6 +113,67 @@ class OrdersDashboardAnalyticsTest extends TestCase
         $this->assertMatchesRegularExpression('/Figures as of <span[^>]*>09:05<\/span>/', $html);
     }
 
+    /**
+     * The up/down chips' period before: the same number of days just before,
+     * per store and in total, fetched after the page has drawn.
+     */
+    public function test_the_period_before_is_fetched_for_the_up_and_down_chips(): void
+    {
+        $blue = Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = new class {
+            public function getOrderAnalytics($from, $to): array
+            {
+                // August sells 10 for 1,000; July 8 for 640.
+                $august = $from->month === 8;
+
+                return ['orders' => $august ? 10 : 8, 'revenue' => $august ? 1000.0 : 640.0, 'currency' => 'QAR', 'top_products' => [], 'capped' => false];
+            }
+        };
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(fn ($s) => $fake));
+
+        $page = $this->actingAs($this->admin)->get('/management-dashboard?tab=analytics&preset=custom&from=2026-08-01&to=2026-08-31');
+        $page->assertOk()->assertSee('dashPrev(', false);
+
+        $this->actingAs($this->admin)
+            ->getJson(route('orders.dashboard.previous', ['tab' => 'analytics', 'preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31']))
+            ->assertOk()
+            ->assertJsonPath('range', '1–31 Jul')
+            ->assertJsonPath('totals.revenue', 640)
+            ->assertJsonPath('totals.orders', 8)
+            ->assertJsonPath('totals.aov', 80)
+            ->assertJsonPath("stores.{$blue->id}.revenue", 640);
+    }
+
+    /** A store whose history stops short has no fair "before", nor do the totals. */
+    public function test_a_store_with_short_history_is_not_compared(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = new class {
+            public function getOrderAnalytics($from, $to): array
+            {
+                return ['orders' => 5, 'revenue' => 500.0, 'currency' => 'QAR', 'top_products' => [], 'capped' => false]
+                    + ($from->month === 7 ? ['history_from' => '2026-07-20'] : []);
+            }
+        };
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(fn ($s) => $fake));
+
+        $this->actingAs($this->admin)
+            ->getJson(route('orders.dashboard.previous', ['tab' => 'analytics', 'preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31']))
+            ->assertOk()
+            ->assertJsonPath('totals', null)
+            ->assertJsonPath('stores', []);
+    }
+
+    public function test_all_time_has_no_period_before(): void
+    {
+        $this->actingAs($this->admin)
+            ->getJson(route('orders.dashboard.previous', ['tab' => 'analytics', 'preset' => 'all']))
+            ->assertOk()
+            ->assertJsonPath('totals', null);
+    }
+
     public function test_a_store_without_shopify_credentials_shows_as_not_connected(): void
     {
         Store::create(['name' => 'No Token Shop', 'shopify_domain' => 'notoken.myshopify.com']);

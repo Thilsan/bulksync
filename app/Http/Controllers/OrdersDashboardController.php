@@ -349,6 +349,75 @@ class OrdersDashboardController extends Controller
     }
 
     /**
+     * The period before, for the up/down chips on Ecom Order Analytics and
+     * Website Visits: the same number of days just before the range shown,
+     * for the same stores.
+     *
+     * Fetched after the page has drawn rather than with it. Both tabs ask
+     * every website in turn, and doubling that wait for the arrows beside
+     * the figures would make the figures themselves slower to arrive.
+     *
+     * A store is only compared when both periods are its whole story: one
+     * whose Shopify history stops short, or whose orders were capped, has
+     * no fair "before", and the totals are not compared if any store is
+     * left out, since they would then be adding up different websites.
+     */
+    public function previous(Request $request, ShopifyAnalyticsService $analytics, Ga4AnalyticsService $sessions, #[CurrentUser] User $user): JsonResponse
+    {
+        abort_unless($user->hasFeature('orders_dashboard'), 403);
+
+        $tab     = $request->string('tab')->toString();
+        $filters = $this->filters($request);
+
+        if (! $filters['compare'] || ! \in_array($tab, ['analytics', 'sessions'], true)) {
+            return response()->json(['ok' => true, 'totals' => null, 'stores' => (object) []]);
+        }
+
+        [$stores] = $this->storesForPlatforms(Store::accessibleBy($user)->orderBy('name')->get(), $filters['platforms']);
+
+        $to   = $filters['from']->copy()->subDay();
+        $from = $to->copy()->subDays($filters['days'] - 1);
+        $range = $from->isSameMonth($to) ? $from->format('j') . '–' . $to->format('j M') : $from->format('j M') . ' – ' . $to->format('j M');
+
+        if ($tab === 'analytics') {
+            $now    = collect($analytics->forStores($stores, $filters['from'], $filters['to']))->keyBy('store_id');
+            $before = collect($analytics->forStores($stores, $from, $to))->keyBy('store_id');
+            $whole  = fn ($row) => ($row['status'] ?? null) === 'ok' && empty($row['capped']) && empty($row['history_from']);
+
+            $fair = $before->filter(fn ($row, $id) => $whole($row) && $whole($now[$id] ?? []));
+            $sum  = $this->analyticsTotals($before->values()->all());
+
+            return response()->json([
+                'ok'     => true,
+                'range'  => $range,
+                'totals' => $fair->count() === $now->where('status', 'ok')->count()
+                    ? ['revenue' => $sum['revenue'], 'orders' => $sum['orders'], 'aov' => $sum['aov'], 'currency' => $sum['currency']]
+                    : null,
+                'stores' => (object) $fair->map(fn ($row) => ['revenue' => (float) $row['revenue'], 'orders' => (int) $row['orders'], 'currency' => $row['currency'] ?? null])->all(),
+            ]);
+        }
+
+        // The page's own answer is still cached, so asking for it again costs nothing.
+        $okIds  = fn ($rows) => collect($rows)->where('status', 'ok')->pluck('store_id')->sort()->values()->all();
+        $before = $sessions->forStores($stores, $from, $to);
+        $sum    = $this->sessionsTotals($before);
+        $same   = $okIds($before) !== [] && $okIds($before) === $okIds($sessions->forStores($stores, $filters['from'], $filters['to']));
+
+        return response()->json([
+            'ok'     => true,
+            'range'  => $range,
+            // Totals only when the same websites answered both times.
+            'totals' => $same
+                ? ['sessions' => $sum['sessions'], 'users' => $sum['users'], 'page_views' => $sum['page_views'],
+                   'pages_per_visit' => $sum['sessions'] > 0 ? $sum['page_views'] / $sum['sessions'] : null]
+                : null,
+            'stores' => (object) collect($before)->where('status', 'ok')->keyBy('store_id')
+                ->map(fn ($row) => ['sessions' => (int) $row['sessions'], 'users' => (int) $row['users'], 'page_views' => (int) $row['page_views']])
+                ->all(),
+        ]);
+    }
+
+    /**
      * When the figures on screen were fetched: the oldest of them, since that
      * is all "as of" can honestly claim. Each tab keeps an answer for a few
      * minutes, so this is often a little before the page was opened. An
