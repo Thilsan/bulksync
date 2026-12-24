@@ -44,26 +44,47 @@
          even clicked. Marking the click busy puts the skeleton up on the page
          being left, which is the only page there is until the next one
          arrives. --}}
-    <div class="border-b border-gray-200 flex items-center gap-1" role="tablist">
-        @foreach($tabs as $key => $label)
-            {{-- Every tab but Studio and the not-yet-built ones shares the date
-                 range, so switching keeps it; the others ignore it. --}}
-            <a href="{{ route('orders.dashboard', $key === 'studio' || in_array($key, \App\Http\Controllers\OrdersDashboardController::COMING_SOON, true) ? ['tab' => $key] : array_merge(request()->query(), ['tab' => $key])) }}"
-               role="tab" @if($tab === $key) aria-selected="true" @endif
-               @if($tab !== $key) @click="busy = true; going = '{{ $key }}'" @endif
-               class="px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors inline-flex items-center gap-1.5
-                      {{ $tab === $key
-                          ? 'border-brand-600 text-brand-700'
-                          : 'border-transparent text-gray-500 hover:text-gray-800 hover:border-gray-300' }}">
-                {{ $label }}
-                <svg x-show="going === '{{ $key }}'" x-cloak class="h-3.5 w-3.5 animate-spin text-brand-600"
-                     fill="none" viewBox="0 0 24 24" aria-hidden="true">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
-                </svg>
-            </a>
-        @endforeach
-    </div>
+    @php
+        // One outline icon per tab, so each is recognisable before it is read.
+        $tabIcons = [
+            'orders'     => 'M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12',
+            'analytics'  => 'M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z',
+            'sessions'   => 'M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z',
+            'google_ads' => 'M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z',
+            'meta_ads'   => 'M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 010 3.46',
+            'crm'        => 'M17.982 18.725A7.488 7.488 0 0012 15.75a7.488 7.488 0 00-5.982 2.975m11.963 0a9 9 0 10-11.963 0m11.963 0A8.966 8.966 0 0112 21a8.966 8.966 0 01-5.982-2.275M15 9.75a3 3 0 11-6 0 3 3 0 016 0z',
+            'email'      => 'M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75',
+            'studio'     => 'M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z',
+        ];
+        $soon = \App\Http\Controllers\OrdersDashboardController::COMING_SOON;
+    @endphp
+    {{-- A bar of pills: the open tab is filled in; the ones not built yet are greyed, and say so on hover. --}}
+    <nav class="bg-white rounded-2xl border border-gray-200 shadow-sm p-1.5" aria-label="Dashboard sections">
+        <div class="flex flex-wrap items-center gap-1" role="tablist">
+            @foreach($tabs as $key => $label)
+                {{-- Every tab but Studio and the not-yet-built ones shares the date
+                     range, so switching keeps it; the others ignore it. --}}
+                <a href="{{ route('orders.dashboard', $key === 'studio' || in_array($key, $soon, true) ? ['tab' => $key] : array_merge(request()->query(), ['tab' => $key])) }}"
+                   role="tab" @if($tab === $key) aria-selected="true" @endif
+                   @if(in_array($key, $soon, true)) title="Coming soon" @endif
+                   @if($tab !== $key) @click="busy = true; going = '{{ $key }}'" @endif
+                   class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[13.5px] whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
+                          {{ $tab === $key
+                              ? 'bg-brand-600 text-white font-semibold shadow-sm'
+                              : (in_array($key, $soon, true) ? 'text-gray-400 font-medium hover:bg-gray-50 hover:text-gray-600' : 'text-gray-600 font-medium hover:bg-gray-100 hover:text-gray-900') }}">
+                    <svg x-show="going !== '{{ $key }}'" class="w-[1.05rem] h-[1.05rem] shrink-0 {{ $tab === $key ? 'text-white' : 'text-gray-400' }}" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="{{ $tabIcons[$key] ?? '' }}"/>
+                    </svg>
+                    <svg x-show="going === '{{ $key }}'" x-cloak class="w-[1.05rem] h-[1.05rem] shrink-0 animate-spin text-brand-600"
+                         fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/>
+                    </svg>
+                    {{ $label }}
+                </a>
+            @endforeach
+        </div>
+    </nav>
 
     @if($tab === 'studio')
         {{-- Read-only by design: management asked to see the numbers, not to
