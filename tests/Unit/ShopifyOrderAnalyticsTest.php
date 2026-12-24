@@ -56,6 +56,7 @@ class ShopifyOrderAnalyticsTest extends TestCase
                 'cursor' => 'cursor-' . $o['id'],
                 'node'   => [
                     'id'            => 'gid://shopify/Order/' . $o['id'],
+                    'createdAt'     => $o['created_at'] ?? null,
                     'totalPriceSet' => ['shopMoney' => ['amount' => $o['total'], 'currencyCode' => 'QAR']],
                     'channelInformation' => $channel === null
                         ? null
@@ -345,5 +346,23 @@ class ShopifyOrderAnalyticsTest extends TestCase
         $result = $service->getOrderAnalytics(Carbon::parse('2026-10-01'), Carbon::parse('2026-10-06'));
 
         $this->assertNull($result['history_from']);
+    }
+
+    /**
+     * Orders by the day they were placed in Doha, for the revenue chart: an
+     * order placed at 22:30 UTC on the 2nd is the 3rd's there.
+     */
+    public function test_orders_are_counted_by_the_day_they_were_placed_in_doha(): void
+    {
+        $data = $this->service([$this->ordersPage([
+            ['id' => 1, 'total' => '100.00', 'created_at' => '2026-12-02T08:00:00Z', 'line_items' => []],
+            ['id' => 2, 'total' => '50.00',  'created_at' => '2026-12-02T22:30:00Z', 'line_items' => []],
+            ['id' => 3, 'total' => '25.00',  'created_at' => '2026-12-03T10:00:00Z', 'line_items' => []],
+        ])])->getOrderAnalytics(Carbon::parse('2026-12-01'), Carbon::parse('2026-12-03'));
+
+        $this->assertSame([
+            '2026-12-02' => ['orders' => 1, 'revenue' => 100.0],
+            '2026-12-03' => ['orders' => 2, 'revenue' => 75.0],
+        ], $data['by_day']);
     }
 }

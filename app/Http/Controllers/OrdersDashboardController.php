@@ -516,7 +516,7 @@ class OrdersDashboardController extends Controller
 
         if ($selling->isEmpty()) {
             return ['currency' => 'QAR', 'revenue' => 0.0, 'orders' => 0, 'aov' => 0.0,
-                    'selling' => 0, 'connected' => 0, 'other_currencies' => 0, 'excluded' => []];
+                    'selling' => 0, 'connected' => 0, 'other_currencies' => 0, 'excluded' => [], 'by_day' => null];
         }
 
         $currency = $selling->groupBy('currency')
@@ -546,6 +546,20 @@ class OrdersDashboardController extends Controller
                 ->values()
                 ->all(),
             'other_currencies' => \count($excluded),
+            // Day by day across the same stores as the revenue total. Null
+            // while any of them was read before days were kept (an answer
+            // cached from before), since a chart missing a store would
+            // quietly disagree with the total above it.
+            'by_day' => $counted->every(fn ($row) => \is_array($row['by_day'] ?? null))
+                ? $counted->reduce(function (array $sum, $row) {
+                    foreach ($row['by_day'] as $day => $f) {
+                        $sum[$day]['orders']  = ($sum[$day]['orders'] ?? 0) + (int) $f['orders'];
+                        $sum[$day]['revenue'] = ($sum[$day]['revenue'] ?? 0.0) + (float) $f['revenue'];
+                    }
+
+                    return $sum;
+                }, [])
+                : null,
         ];
     }
 

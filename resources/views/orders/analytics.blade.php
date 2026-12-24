@@ -178,6 +178,56 @@
     </div>
 </div>
 
+{{-- ── Revenue over time ────────────────────────────────────────────────────
+     Every day of the range, quiet ones as zero so a gap reads as a gap;
+     by month past three months, when days would be too thin to read. --}}
+@php
+    $C       = \Illuminate\Support\Carbon::class;
+    $byDay   = $totals['by_day'] ?? null;
+    $revRows = [];
+    if (is_array($byDay) && $byDay) {
+        $start = $filters['from']->copy()->startOfDay();
+        if ($filters['preset'] === 'all') {
+            $start = $C::parse(array_key_first($byDay));   // all time starts at the first sale, not the epoch
+        }
+        $end      = $filters['to']->copy()->min($C::today());
+        $byMonth  = $start->diffInDays($end) > 92;
+        $buckets  = [];
+        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+            $key = $byMonth ? $d->format('Y-m') : $d->toDateString();
+            $buckets[$key] ??= ['date' => $d->copy(), 'orders' => 0, 'revenue' => 0.0];
+            $buckets[$key]['orders']  += (int) ($byDay[$d->toDateString()]['orders'] ?? 0);
+            $buckets[$key]['revenue'] += (float) ($byDay[$d->toDateString()]['revenue'] ?? 0);
+        }
+        $short = fn ($v) => $v >= 999500 ? rtrim(rtrim(number_format($v / 1e6, 1), '0'), '.') . 'M'
+            : ($v >= 1000 ? number_format($v / 1000, $v >= 10000 ? 0 : 1) . 'k' : number_format($v));
+        $isNow   = fn ($b) => $byMonth ? $b['date']->isSameMonth($C::today()) : $b['date']->isToday();
+        $full    = collect($buckets)->reject($isNow);
+        $revAvg  = $full->isNotEmpty() ? $full->avg('revenue') : null;
+        $revPeak = collect($buckets)->sortByDesc('revenue')->first();
+        $every   = max(1, (int) ceil(count($buckets) / ($byMonth ? 12 : 16)));
+        $revRows = collect($buckets)->values()->map(fn ($b, $i) => [
+            'n'     => $b['revenue'],
+            'axis'  => $i % $every === 0 ? $b['date']->format($byMonth ? 'M y' : 'j M') : '',
+            'title' => $b['date']->format($byMonth ? 'F Y' : 'D j M') . ': ' . $totals['currency'] . ' ' . number_format($b['revenue']) . ' · ' . number_format($b['orders']) . ' ' . Str::plural('order', $b['orders']) . ($isNow($b) ? ' (so far)' : ''),
+            'tone'  => $revPeak && $b['date']->eq($revPeak['date']) && $b['revenue'] > 0 ? 'peak' : ($isNow($b) ? 'partial' : null),
+        ])->all();
+    }
+@endphp
+@if(count($revRows) > 1)
+    <section class="dash-card px-5 pt-4 pb-4" aria-labelledby="analytics-over-time" data-revenue-chart>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h3 id="analytics-over-time" class="text-sm font-semibold text-gray-800">Revenue each {{ $byMonth ? 'month' : 'day' }}</h3>
+            <span class="text-xs text-gray-400">{{ $totals['currency'] }}{{ $totals['other_currencies'] ? ', websites in ' . $totals['currency'] . ' only' : '' }}</span>
+        </div>
+        <p class="mt-0.5 text-sm text-gray-500">
+            @if($revAvg !== null)On average <span class="font-semibold text-gray-800">{{ $totals['currency'] }} {{ number_format($revAvg) }}</span> a {{ $byMonth ? 'month' : 'day' }} · @endif
+            best <span class="font-semibold text-gray-800">{{ $revPeak['date']->format($byMonth ? 'F Y' : 'D j M') }}</span> with {{ $totals['currency'] }} {{ number_format($revPeak['revenue']) }}
+        </p>
+        @include('orders._bars', ['rows' => $revRows, 'average' => $revAvg, 'fmt' => $short, 'num' => fn ($v) => number_format((float) $v), 'share' => fn ($v, $max) => $max > 0 ? $v / $max * 100 : 0])
+    </section>
+@endif
+
 {{-- ── Revenue by website ───────────────────────────────────────────────────
      The one picture that answers "which site is carrying the quarter", which
      a grid of cards cannot show at a glance however tidy each card is. --}}

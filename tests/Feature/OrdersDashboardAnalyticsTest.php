@@ -174,6 +174,46 @@ class OrdersDashboardAnalyticsTest extends TestCase
             ->assertJsonPath('totals', null);
     }
 
+    /** Revenue day by day, every day of the range, quiet ones as zero. */
+    public function test_revenue_is_charted_day_by_day(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = new class {
+            public function getOrderAnalytics($from, $to): array
+            {
+                return ['orders' => 3, 'revenue' => 3500.0, 'currency' => 'QAR', 'top_products' => [], 'capped' => false,
+                        'by_day' => ['2026-08-02' => ['orders' => 1, 'revenue' => 1000.0], '2026-08-05' => ['orders' => 2, 'revenue' => 2500.0]]];
+            }
+        };
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(fn ($s) => $fake));
+
+        $html = $this->actingAs($this->admin)->get('/management-dashboard?tab=analytics&preset=custom&from=2026-08-01&to=2026-08-07')->assertOk()->getContent();
+        $chart = substr($html, strpos($html, 'data-revenue-chart'), 20000);
+
+        $this->assertStringContainsString('Revenue each day', $chart);
+        $this->assertSame(7, substr_count($chart, 'dash-hatch'));        // one track per day
+        $this->assertStringContainsString('Wed 5 Aug: QAR 2,500 · 2 orders', $chart);
+        $this->assertStringContainsString('>2.5k</span>', $chart);
+    }
+
+    /** An answer cached before days were kept has no chart, rather than a wrong one. */
+    public function test_no_chart_without_days(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = new class {
+            public function getOrderAnalytics($from, $to): array
+            {
+                return ['orders' => 3, 'revenue' => 3500.0, 'currency' => 'QAR', 'top_products' => [], 'capped' => false];
+            }
+        };
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(fn ($s) => $fake));
+
+        $this->actingAs($this->admin)->get('/management-dashboard?tab=analytics&preset=custom&from=2026-08-01&to=2026-08-07')
+            ->assertOk()->assertDontSee('data-revenue-chart', false);
+    }
+
     public function test_a_store_without_shopify_credentials_shows_as_not_connected(): void
     {
         Store::create(['name' => 'No Token Shop', 'shopify_domain' => 'notoken.myshopify.com']);

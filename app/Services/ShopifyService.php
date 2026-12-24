@@ -2670,6 +2670,7 @@ class ShopifyService
         $channels = [];
         $vendors  = [];
         $types    = [];
+        $days     = [];
         $cursor   = null;
         $capped   = false;
 
@@ -2704,6 +2705,14 @@ class ShopifyService
                 $orderRevenue = (float) ($shopMoney['amount'] ?? 0);
                 $revenue  += $orderRevenue;
                 $currency ??= $shopMoney['currencyCode'] ?? null;
+
+                // The day it was placed, in the dashboard's own timezone (the
+                // one the date filter is in), for the revenue-over-time chart.
+                if (!empty($node['createdAt'])) {
+                    $day = Carbon::parse($node['createdAt'])->timezone(config('app.timezone'))->toDateString();
+                    $days[$day]['orders']  = ($days[$day]['orders'] ?? 0) + 1;
+                    $days[$day]['revenue'] = ($days[$day]['revenue'] ?? 0.0) + $orderRevenue;
+                }
 
                 // Attribution lives on the order, not the line item — a single
                 // channel name per order, unlike revenue which is split by product.
@@ -2810,6 +2819,9 @@ class ShopifyService
             'by_product_type' => $this->rankGroups($types),
             'capped'          => $capped,
             'history_from'    => $historyFrom,
+            // One entry per day with orders, oldest first: at most one per
+            // day of the range, so it stays small however busy the store.
+            'by_day'          => (function () use ($days) { ksort($days); return $days; })(),
         ];
     }
 
@@ -2958,6 +2970,7 @@ class ShopifyService
         return 'query($q:String!,$cursor:String){'
             . 'orders(first:250,query:$q,after:$cursor,sortKey:CREATED_AT){'
             . 'edges{cursor node{'
+            . 'createdAt '
             . 'totalPriceSet{shopMoney{amount currencyCode}}'
             . 'channelInformation{channelDefinition{channelName}}'
             . 'app{name}'
