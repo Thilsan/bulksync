@@ -1538,4 +1538,16 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString("cut['Bluesalon']", $stores);
         $this->assertStringContainsString("new CustomEvent('cancel-counts'", $html);
     }
+
+    /** Download PDF prints the page as a report that says what it covers. */
+    public function test_the_page_can_be_downloaded_as_a_pdf_report(): void
+    {
+        $this->fakeOk();
+
+        $html = $this->augustPage();
+
+        $this->assertStringContainsString('onclick="window.print()" data-print-button', $this->banner($html));
+        $this->assertMatchesRegularExpression('/data-print-only[^>]*>.*Ecom Delivery.*1 Aug 2026 – 31 Aug 2026 · All stores/s', $html);
+        $this->assertStringContainsString('@media print', $html);
+    }
 }

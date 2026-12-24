@@ -16,6 +16,13 @@
                 </p>
             @endif
             @include('orders._store-menu')
+            {{-- The browser's own print, which every browser can save as a PDF;
+                 the print styles below turn the page into a clean report. --}}
+            <button type="button" onclick="window.print()" data-print-button
+                    class="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-3.5 py-2 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                <svg class="w-4 h-4 text-white/80" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+                <span>Download PDF</span>
+            </button>
         </div>
     @endsection
 @endif
@@ -109,8 +116,37 @@
     html.dark .dash-hatch { background-image: repeating-linear-gradient(135deg, rgba(148,163,184,.14) 0 2px, transparent 2px 7px); }
     html.dark .ring-track { stroke: rgba(255,255,255,.07); }
     html.dark [data-attention] .bg-rose-50 { background-color: rgba(244,63,94,.14); } html.dark [data-attention] .text-rose-800 { color: #fda4af; }
+
+    /* ── Download PDF: the page as a report ────────────────────────────────
+       Everything that is for using the page rather than reading it goes:
+       the app's frame, tabs, filters, menus, (i) buttons. A heading says
+       what the report covers, and cards are not split across pages. */
+    [data-print-only] { display: none; }
+    @media print {
+        @page { size: A4 landscape; margin: 10mm; }
+        html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+        body { display: block !important; }
+        body > div:has(> main), main { overflow: visible !important; height: auto !important; display: block !important; }
+        body > div:not(:has(> main)), .app-sidebar, .topbar, .app-net, .page-hero, #dash-filters, [data-print-hide], [data-hint], [data-print-button],
+        .store-fade { display: none !important; }
+        main:has(.dash-bg) { background: #fff !important; padding: 0 !important; }
+        [data-print-only] { display: block !important; }
+        .dash-card, .dash-solid { box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+            background: #fff !important; border: 1px solid #e5e7eb !important; break-inside: avoid; }
+        .overflow-x-auto { overflow: visible !important; }
+        * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        a { text-decoration: none !important; }
+        /* A4 landscape is narrower than the wide-screen layout; keep its rows. */
+        .dash-bg .xl\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+        .dash-bg .xl\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+        .dash-bg .xl\:grid-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+    }
 </style>
 <script>
+    // A report prints light, whatever the screen is set to.
+    window.addEventListener('beforeprint', () => { const h = document.documentElement; h.dataset.wasDark = h.classList.contains('dark') ? '1' : ''; h.classList.remove('dark'); });
+    window.addEventListener('afterprint', () => { const h = document.documentElement; if (h.dataset.wasDark) h.classList.add('dark'); });
+
     // Up/down on the period before, worked out in the browser for the tabs
     // whose period before is fetched after the page draws.
     window.dashChange = function (cur, prev, good) {
@@ -129,6 +165,18 @@
     };
 </script>
 <div class="space-y-5 dash-bg" x-data="{ busy: false, going: null }">
+
+    {{-- Only on paper: what this report covers, since the filters are not printed. --}}
+    @php
+        $printStores = empty($filters['platforms']) ? 'All stores' : collect($filters['platforms'])->map(fn ($p) => \App\Support\OrdersSummary::platform($p))->join(', ');
+    @endphp
+    <div data-print-only class="pb-3 border-b border-gray-200">
+        <p class="text-xs text-gray-500">Management Dashboard</p>
+        <p class="text-2xl font-semibold text-gray-900">{{ $tabs[$tab] ?? '' }}</p>
+        <p class="mt-1 text-sm text-gray-600">
+            {{ $filters['from']->format('j M Y') }} – {{ $filters['to']->format('j M Y') }} · {{ $printStores }}@if(! empty($asOf)) · figures as of {{ $asOf->format('j M Y, H:i') }}@endif
+        </p>
+    </div>
 
     {{-- ── Tabs ─────────────────────────────────────────────────────────────
          Views of the same business: what shipped, what sold, who visited, and
@@ -155,7 +203,7 @@
         $soon = \App\Http\Controllers\OrdersDashboardController::COMING_SOON;
     @endphp
     {{-- A bar of pills: the open tab is filled in; the ones not built yet are greyed, and say so on hover. --}}
-    <nav class="dash-card !rounded-full p-1.5" aria-label="Dashboard sections">
+    <nav class="dash-card !rounded-full p-1.5" aria-label="Dashboard sections" data-print-hide>
         <div class="flex flex-wrap items-center gap-1" role="tablist">
             @foreach($tabs as $key => $label)
                 {{-- Every tab but Studio and the not-yet-built ones shares the date
