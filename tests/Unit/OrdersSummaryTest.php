@@ -81,12 +81,15 @@ class OrdersSummaryTest extends TestCase
             $this->row('payment_method', 'Payment with Credit/Debit card upon delivery', 3, 30),
             $this->row('payment_method', 'Cash on Delivery (COD)', 30, 300),
             $this->row('payment_method', 'manual', 5, 50),
+            $this->row('payment_method', 'card', 4, 40),
+            $this->row('payment_method', 'qpay', 3, 30),
+            $this->row('payment_method', 'credit', 3, 30),
         ]);
 
         $byLabel = array_column($folded, 'orders', 'label');
 
-        $this->assertSame(['Online' => 175, 'PayLater' => 43, 'Cash on Delivery' => 30, 'Card on Delivery' => 10, 'Manual' => 5], $byLabel);
-        $this->assertSame(263, array_sum($byLabel));
+        $this->assertSame(['Online' => 175, 'PayLater' => 43, 'Cash on Delivery' => 30, 'Card on Delivery' => 10, 'Card' => 10, 'Manual' => 5], $byLabel);
+        $this->assertSame(273, array_sum($byLabel));
     }
 
     public function test_the_two_delivery_spellings_become_one(): void

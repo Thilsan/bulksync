@@ -59,6 +59,8 @@ class OrdersSummary
         'card'                                             => 'Card',
         'mpgs_hostedcheckout'                              => 'Card',
         'tns_hosted'                                       => 'Card',
+        'qpay'                                             => 'Card',
+        'credit'                                           => 'Card',
         'cash'                                             => 'Cash',
         'store'                                            => 'Paid in Store',
         'split'                                            => 'Split Payment',
