@@ -555,6 +555,24 @@ class OrdersDashboardTest extends TestCase
             ->assertDontSee('All platforms');
     }
 
+    /** Every store is in view as a pill to tap, not hidden in a dropdown. */
+    public function test_every_store_is_a_pill_in_the_filter_bar(): void
+    {
+        $this->fakeOk();
+
+        $html = $this->actingAs($this->admin)
+            ->get(route('orders.dashboard', ['platforms' => ['bluesalon']]))
+            ->assertOk()
+            ->assertSee('1 store picked')
+            ->getContent();
+
+        $form = $this->between($html, 'aria-label="Stores"', 'Show results');
+        $this->assertSame(substr_count($form, 'name="platforms[]"'), substr_count($form, 'class="sr-only peer"'));
+        $this->assertGreaterThanOrEqual(2, substr_count($form, 'name="platforms[]"'));
+        $this->assertMatchesRegularExpression('/value="bluesalon" x-model="picked" class="sr-only peer"\s+checked/', $form);
+        $this->assertStringNotContainsString('@click.outside', $form);
+    }
+
     public function test_payment_methods_are_folded_into_readable_names(): void
     {
         $this->fakeOk();

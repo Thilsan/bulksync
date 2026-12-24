@@ -216,16 +216,40 @@
                 </select>
             </div>
 
-            <div>
-                <span class="block text-xs font-medium text-gray-500 mb-1">Stores</span>
-                @include('orders._platform-picker', ['size' => 'sm'])
-            </div>
+        </div>
 
-            <button type="submit" name="preset" value="custom"
-                    class="ml-auto px-5 py-2 text-sm font-semibold text-white rounded-full bg-brand-900 hover:bg-brand-800 shadow-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-500">
-                <span x-show="!busy">Show results</span>
-                <span x-show="busy" x-cloak>Loading…</span>
-            </button>
+        {{-- Every store in view as a pill, rather than behind a dropdown:
+             tap to pick, tap again to drop, All stores to clear. --}}
+        @php
+            $storeNames = collect($platforms)->mapWithKeys(fn ($slug) => [$slug => \App\Support\OrdersSummary::platform($slug)])->sort();
+            $pickedN = count($filters['platforms']);
+        @endphp
+        <div class="px-5 pt-3 pb-4 border-t border-white/70"
+             x-data="{ picked: @js(array_values($filters['platforms'])), start: @js(array_values($filters['platforms'])) }">
+            <div class="mb-2 flex flex-wrap items-baseline gap-x-2 text-xs">
+                <span class="font-medium text-gray-500">Stores</span>
+                <span class="text-gray-400" x-text="picked.length ? picked.length + (picked.length === 1 ? ' store' : ' stores') + ' picked' : ''">{{ $pickedN ? $pickedN . ' ' . \Illuminate\Support\Str::plural('store', $pickedN) . ' picked' : '' }}</span>
+                <span x-show="JSON.stringify([...picked].sort()) !== JSON.stringify([...start].sort())" x-cloak class="text-brand-700 font-medium">· press Show results to update</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Stores">
+                <button type="button" @click="picked = []"
+                        class="px-3.5 py-1.5 text-sm rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        :class="picked.length ? 'dash-pill text-gray-600 font-medium hover:text-gray-900' : 'bg-brand-900 text-white font-semibold shadow-md'">All stores</button>
+                @foreach($storeNames as $slug => $name)
+                    <label title="{{ $slug }}" class="cursor-pointer">
+                        <input type="checkbox" name="platforms[]" value="{{ $slug }}" x-model="picked" class="sr-only peer"
+                               @checked(in_array($slug, $filters['platforms'], true))>
+                        <span class="inline-block px-3.5 py-1.5 text-sm rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500"
+                              :class="picked.includes(@js($slug)) ? 'bg-brand-900 text-white font-semibold shadow-md' : 'dash-pill text-gray-600 font-medium hover:text-gray-900'">{{ $name }}</span>
+                    </label>
+                @endforeach
+
+                <button type="submit" name="preset" value="custom"
+                        class="ml-auto px-5 py-2 text-sm font-semibold text-white rounded-full bg-brand-900 hover:bg-brand-800 shadow-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-500">
+                    <span x-show="!busy">Show results</span>
+                    <span x-show="busy" x-cloak>Loading…</span>
+                </button>
+            </div>
         </div>
     </form>
 
