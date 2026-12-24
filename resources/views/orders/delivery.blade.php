@@ -670,7 +670,7 @@
                         </td>
                         {{-- Shopify's note box is optional, so an empty one is said in words, not a dash. --}}
                         <td class="px-3 py-3 text-[13px] leading-snug max-w-[22rem]" :class="o.staff_note ? 'text-gray-700' : 'text-gray-400 italic'"
-                            x-text="o.staff_note || (o.reason_label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}' ? 'Cancelled in the delivery app before notes were sent' : 'No note written')"></td>
+                            x-text="o.staff_note || 'No note written'"></td>
                         <td class="px-3 py-3 text-right whitespace-nowrap">
                             <span class="block text-gray-800" x-text="o.cancelled_at ? day(o.cancelled_at) : '—'"></span>
                             <span class="block text-xs text-gray-400 tabular-nums" x-text="o.cancelled_at ? time(o.cancelled_at) : ''"></span>
