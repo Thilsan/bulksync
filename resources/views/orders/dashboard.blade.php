@@ -43,6 +43,8 @@
     .dash-solid { background: #fff; border: 1px solid rgba(226,232,240,.9); border-radius: 1.75rem; box-shadow: 0 26px 54px -26px rgba(44,63,89,.45); }
     .dash-pill { background: rgba(255,255,255,.88); box-shadow: 0 1px 2px rgba(44,63,89,.08); }
     .dash-well { background: rgba(241,245,249,.75); }
+    .dash-table { background: rgba(255,255,255,.6); }
+    .dash-row:hover { background: rgba(255,255,255,.85); }
     .tile-blue  { background: #d9e6f8; }  .tone-blue  { color: #4a7bc8; } .fill-blue  { background: #6f9be0; }
     .tile-lilac { background: #e8e5fa; }  .tone-lilac { color: #7462c9; } .fill-lilac { background: #9f8be0; }
     .tile-peach { background: #f8dccf; }  .tone-peach { color: #c4613d; } .fill-peach { background: #e08a6b; }
@@ -64,6 +66,10 @@
     html.dark .dash-solid { background: #16212d; border-color: rgba(255,255,255,.07); box-shadow: 0 26px 54px -26px rgba(0,0,0,.75); }
     html.dark .dash-pill  { background: rgba(255,255,255,.08); box-shadow: none; }
     html.dark .dash-well  { background: rgba(255,255,255,.04); }
+    html.dark .dash-table { background: rgba(255,255,255,.02); }
+    html.dark .dash-row:hover { background: rgba(255,255,255,.04); }
+    html.dark .dash-bg .bg-rose-50 { background-color: rgba(244,63,94,.14); }
+    html.dark .dash-bg .text-rose-600 { color: #fda4af; }
     html.dark .tile-blue  { background: rgba(111,155,224,.17); } html.dark .tone-blue  { color: #a9c5f0; }
     html.dark .tile-lilac { background: rgba(159,139,224,.18); } html.dark .tone-lilac { color: #c7bcf2; }
     html.dark .tile-peach { background: rgba(224,138,107,.17); } html.dark .tone-peach { color: #f0b49d; }

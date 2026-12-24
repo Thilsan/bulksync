@@ -565,8 +565,12 @@
                                                                                  ['question', 'gray'];
              return { icon: icons[icon], ...tones[tone] };
          },
-         when(iso) { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Qatar' }); },
-         money(o) { return o.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (o.currency || ''); },
+         amount(o) { return o.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
+         day(iso) { return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Qatar' }); },
+         time(iso) { return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Qatar' }); },
+         // The same initials-on-a-tint badge as the store list, one tint per store.
+         initials(s) { return (s || '?').split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join(''); },
+         badge(s) { const t = ['tile-blue tone-blue', 'tile-lilac tone-lilac', 'tile-peach tone-peach']; let h = 0; for (const c of (s || '')) h = (h * 31 + c.charCodeAt(0)) % 997; return t[h % 3]; },
      }"
      x-init="load()">
     <div class="px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -632,44 +636,62 @@
             </p>
         </div>
 
-        <button type="button" @click="open = !open" class="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3.5 py-2 text-sm font-medium text-brand-700 hover:bg-gray-50">
+        <button type="button" @click="open = !open" class="mt-4 inline-flex items-center gap-1.5 dash-pill rounded-full border border-gray-200 px-4 py-1.5 text-sm font-medium text-brand-700 hover:text-brand-900">
             <span x-text="open ? 'Hide the cancelled orders' : 'See the cancelled orders'"></span>
             <svg class="w-3.5 h-3.5 transition-transform" :class="open && 'rotate-180'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
         </button>
     </div>
 
-    <div x-show="open && !loading && !failed && orders.length > 0" x-cloak class="overflow-x-auto border-t border-gray-100">
-        <table class="w-full text-sm min-w-[640px]">
-            <thead class="text-sm text-gray-500 border-b border-gray-100 text-left">
+    <div x-show="open && !loading && !failed && orders.length > 0" x-cloak class="px-5 pb-5">
+        <div class="overflow-x-auto rounded-2xl border border-gray-100 dash-table">
+        <table class="w-full text-sm min-w-[760px]">
+            <thead class="dash-well text-left text-xs text-gray-500 [&_th]:normal-case [&_th]:tracking-normal">
                 <tr>
-                    <th class="px-6 py-2.5 font-medium">Order</th>
-                    <th class="px-6 py-2.5 font-medium">Reason</th>
-                    <th class="px-6 py-2.5 font-medium">Staff note</th>
-                    <th class="px-6 py-2.5 font-medium text-right">Cancelled</th>
-                    <th class="px-6 py-2.5 font-medium text-right">Total</th>
+                    <th class="pl-4 pr-3 py-2.5 font-medium">Order</th>
+                    <th class="px-3 py-2.5 font-medium">Reason</th>
+                    <th class="px-3 py-2.5 font-medium">Staff note</th>
+                    <th class="px-3 py-2.5 font-medium text-right">Cancelled</th>
+                    <th class="pl-3 pr-4 py-2.5 font-medium text-right">Total</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
                 <template x-for="o in shown" :key="o.store + o.id">
-                    <tr class="hover:bg-gray-50 align-top">
-                        <td class="px-6 py-2.5 whitespace-nowrap">
-                            <template x-if="o.url"><a :href="o.url" target="_blank" rel="noopener" class="font-medium text-gray-800 hover:text-brand-600" x-text="o.number"></a></template>
-                            <template x-if="!o.url"><span class="font-medium text-gray-800" x-text="o.number"></span></template>
-                            <span class="block text-xs text-gray-500" x-text="o.store"></span>
+                    <tr class="dash-row transition-colors">
+                        <td class="pl-4 pr-3 py-3 whitespace-nowrap">
+                            <div class="flex items-center gap-3">
+                                <span class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] font-semibold" :class="badge(o.store)" x-text="initials(o.store)" aria-hidden="true"></span>
+                                <div>
+                                    <template x-if="o.url"><a :href="o.url" target="_blank" rel="noopener" class="font-semibold text-gray-800 hover:text-brand-600" x-text="o.number"></a></template>
+                                    <template x-if="!o.url"><span class="font-semibold text-gray-800" x-text="o.number"></span></template>
+                                    <span class="block text-xs text-gray-500" x-text="o.store"></span>
+                                </div>
+                            </div>
                         </td>
-                        <td class="px-6 py-2.5 text-gray-700" x-text="o.reason_label"></td>
+                        <td class="px-3 py-3 whitespace-nowrap">
+                            <span class="inline-flex items-center gap-1.5 rounded-full pl-1.5 pr-2.5 py-1 text-xs font-medium" :class="look(o.reason_label || 'Other').chip">
+                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" :d="look(o.reason_label || 'Other').icon"/></svg>
+                                <span x-text="o.reason_label"></span>
+                            </span>
+                        </td>
                         {{-- Shopify's note box is optional, so an empty one is said in words, not a dash. --}}
-                        <td class="px-6 py-2.5" :class="o.staff_note ? 'text-gray-600' : 'text-gray-400 italic'"
+                        <td class="px-3 py-3 text-[13px] leading-snug max-w-[22rem]" :class="o.staff_note ? 'text-gray-700' : 'text-gray-400 italic'"
                             x-text="o.staff_note || (o.reason_label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}' ? 'Cancelled in the delivery app before notes were sent' : 'No note written')"></td>
-                        <td class="px-6 py-2.5 text-right text-gray-500 whitespace-nowrap" x-text="o.cancelled_at ? when(o.cancelled_at) : '—'"></td>
-                        <td class="px-6 py-2.5 text-right tabular-nums text-gray-800 whitespace-nowrap" x-text="money(o)"></td>
+                        <td class="px-3 py-3 text-right whitespace-nowrap">
+                            <span class="block text-gray-800" x-text="o.cancelled_at ? day(o.cancelled_at) : '—'"></span>
+                            <span class="block text-xs text-gray-400 tabular-nums" x-text="o.cancelled_at ? time(o.cancelled_at) : ''"></span>
+                        </td>
+                        <td class="pl-3 pr-4 py-3 text-right whitespace-nowrap tabular-nums">
+                            <span class="font-semibold text-gray-900" x-text="amount(o)"></span>
+                            <span class="text-xs text-gray-400" x-text="o.currency || ''"></span>
+                        </td>
                     </tr>
                 </template>
             </tbody>
         </table>
-        <div class="px-6 py-3 border-t border-gray-100" x-show="orders.length > 10">
-            <button type="button" @click="showAll = !showAll" class="text-sm text-brand-600 hover:underline font-medium"
-                    x-text="showAll ? 'Show fewer' : 'Show all ' + orders.length"></button>
+        </div>
+        <div class="mt-4 flex justify-center" x-show="orders.length > 10">
+            <button type="button" @click="showAll = !showAll" class="dash-pill rounded-full border border-gray-200 px-4 py-1.5 text-sm font-medium text-brand-700 hover:text-brand-900"
+                    x-text="showAll ? 'Show fewer' : 'Show all ' + orders.length + ' cancelled orders'"></button>
         </div>
     </div>
 
