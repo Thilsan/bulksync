@@ -1177,8 +1177,12 @@
             </div>
 
             <div class="flex shrink-0 items-center gap-2">
-                {{-- Store switcher --}}
-                @if($allStores->isNotEmpty())
+                {{-- Store switcher. It picks the Shopify store the media and
+                     catalogue tools work on, which means nothing on the
+                     management dashboard: that page covers every store and has
+                     its own store filter, and two store pickers read as one
+                     contradicting the other. --}}
+                @if($allStores->isNotEmpty() && ! request()->routeIs('orders.dashboard*'))
                 <div x-data="{ open: false }" class="relative">
                     <button @click="open = !open" :aria-expanded="open"
                         class="flex h-9 max-w-[13rem] items-center gap-2 rounded-lg border border-brand-200 bg-white px-3 text-sm shadow-sm transition-transform hover:-translate-y-px">

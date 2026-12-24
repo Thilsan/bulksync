@@ -211,7 +211,7 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['platforms' => ['bluesalon', 'wcmq']]))
             ->assertOk()
-            ->assertSee('2 platforms');
+            ->assertSee('2 stores');
 
         Http::assertSent(fn (Request $r) => str_contains(urldecode($r->url()), 'platform=bluesalon,wcmq'));
     }
@@ -318,11 +318,22 @@ class OrdersDashboardTest extends TestCase
         $summary = $this->summaryHtml($this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()->getContent());
 
-        $this->assertStringContainsString('1,797 orders', $summary);   // orders
-        $this->assertStringContainsString('1,697', $summary);          // fulfilled and delivered
-        $this->assertStringContainsString('have been delivered', $summary);
-        $this->assertStringContainsString('94.4%', $summary);
-        $this->assertStringContainsString('5.6%', $summary);           // the 100 cancelled
+        // The total comes first, as the old Orders tile did, then the groups.
+        $this->assertSeeInOrderIn($summary, ['Total orders', '1,797', 'Delivered', '1,697', '94.4% of orders', 'Cancelled', '5.6% of orders']);
+        // Figures, not a sentence.
+        foreach (['came in', 'have been delivered', 'are still in progress'] as $sentence) {
+            $this->assertStringNotContainsString($sentence, $summary);
+        }
+    }
+
+    private function assertSeeInOrderIn(string $html, array $needles): void
+    {
+        $at = 0;
+        foreach ($needles as $needle) {
+            $found = strpos($html, $needle, $at);
+            $this->assertNotFalse($found, "\"{$needle}\" missing, or out of order.");
+            $at = $found + strlen($needle);
+        }
     }
 
     /**
@@ -380,7 +391,7 @@ class OrdersDashboardTest extends TestCase
             ->assertDontSee('How orders were placed');
     }
 
-    /** The written summary at the top of the tab, up to the daily chart. */
+    /** The summary at the top of the tab, up to the daily chart. */
     private function summaryHtml(string $html): string
     {
         return $this->between($html, 'id="delivery-summary"', 'id="delivery-daily"');
@@ -454,11 +465,15 @@ class OrdersDashboardTest extends TestCase
         // 400 still going out plus the 97 sitting back at the hub, in progress.
         $this->assertStringContainsString('In progress', $summary);
         $this->assertStringContainsString('497', $summary);
-        // Named in plain words under the number.
-        $this->assertStringContainsString('Back at the hub 97', $summary);
-        // The 80 cancelled and the 20 that failed, counted as one thing.
+        // Each status listed in plain words under the number, with its count,
+        // and drawn as its own piece of the bar.
+        $this->assertMatchesRegularExpression('/Back at the hub<\/span>\s*<span[^>]*>97</', $summary);
+        $this->assertMatchesRegularExpression('/Being prepared<\/span>\s*<span[^>]*>400</', $summary);
+        $this->assertStringContainsString('title="Back at the hub: 97"', $summary);
+        $this->assertStringContainsString('title="Being prepared: 400"', $summary);
+        // The 80 cancelled and the 20 that failed, one group with both inside.
         $this->assertStringContainsString('100', $summary);
-        $this->assertStringContainsString('Delivery failed 20', $summary);
+        $this->assertMatchesRegularExpression('/Delivery failed<\/span>\s*<span[^>]*>20</', $summary);
 
         foreach (['Where orders sit', 'In flight', '>Lost<'] as $gone) {
             $this->assertStringNotContainsString($gone, $html, "\"{$gone}\" should have been renamed.");
@@ -486,7 +501,7 @@ class OrdersDashboardTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()
-            ->assertSeeInOrder(['Cancelled', '19', 'Cancelled 15', 'Delivery failed 4']);
+            ->assertSeeInOrder(['Cancelled', '19', 'Cancelled', '15', 'Delivery failed', '4']);
     }
 
     /**
@@ -509,6 +524,34 @@ class OrdersDashboardTest extends TestCase
             $html,
             'The Ecom Delivery tab should space its cards apart, like the other tabs do.',
         );
+    }
+
+    /**
+     * The header's store switcher picks the store the media tools work on. On
+     * this page, which covers every store and has a store filter of its own,
+     * it read as a second, contradicting store choice, so it is left out here
+     * and only here.
+     */
+    public function test_the_header_store_switcher_is_left_off_this_page_only(): void
+    {
+        $this->fakeOk();
+        \App\Models\Store::create(['name' => 'Bluesalon Website', 'shopify_domain' => 'qatarbluesalon.myshopify.com', 'is_active' => true]);
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))
+            ->assertOk()->assertDontSee('Switch store');
+
+        $this->actingAs($this->admin)->get(route('dashboard'))
+            ->assertOk()->assertSee('Switch store');
+    }
+
+    public function test_the_filter_bar_labels_every_control(): void
+    {
+        $this->fakeOk();
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))
+            ->assertOk()
+            ->assertSeeInOrder(['Show orders for', 'Or choose your own dates', 'Count orders by', 'Stores', 'All stores', 'Show results'])
+            ->assertDontSee('All platforms');
     }
 
     public function test_payment_methods_are_folded_into_readable_names(): void
@@ -650,7 +693,7 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['platforms' => ['nespresso']]))
             ->assertOk()
-            ->assertSee('All platforms');
+            ->assertSee('All stores');
 
         Http::assertSent(fn (Request $r) => ! str_contains($r->url(), 'platform='));
     }
@@ -663,7 +706,8 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['platforms' => ['bluesalon', 'nespresso']]))
             ->assertOk()
-            ->assertSee('1 platform');
+            ->assertSee('1 store')
+            ->assertDontSee('1 stores');
 
         Http::assertSent(fn (Request $r) => str_contains(urldecode($r->url()), 'platform=bluesalon')
             && ! str_contains(urldecode($r->url()), 'nespresso'));
@@ -706,6 +750,20 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringNotContainsString(route('orders.dashboard.platform-order-types', 'bluesalon'), $html);
 
         Http::assertSentCount(2);
+    }
+
+    /** Management wants every store in view, not the top few behind a toggle. */
+    public function test_every_store_with_orders_is_listed_at_once(): void
+    {
+        $this->fakeOk();
+
+        $html   = $this->actingAs($this->admin)->get(route('orders.dashboard'))->assertOk()->getContent();
+        $stores = $this->between($html, 'id="delivery-stores"', 'id="delivery-paid"');
+
+        $this->assertStringNotContainsString('<details', $stores);
+        $this->assertStringNotContainsString('Show fewer', $stores);
+        $this->assertSame(substr_count($stores, 'data-name="'), substr_count($stores, '<li'));
+        $this->assertGreaterThan(0, substr_count($stores, '<li'));
     }
 
     // ── Per-platform order-type split ───────────────────────────────────────

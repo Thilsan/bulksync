@@ -268,7 +268,7 @@ class OrdersDashboardAnalyticsTest extends TestCase
 
         $this->assertSame(['Blue Salon'], $asked);
         $this->assertStringContainsString('name="platforms[]" value="bluesalon"', $html);
-        $this->assertStringContainsString('2 platforms', $html);
+        $this->assertStringContainsString('2 stores', $html);
         $this->assertStringContainsString('No Shopify store connected for:', $html);
         // The sidebar's store switcher names every store, so only the tab's
         // own markup is searched.

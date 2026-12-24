@@ -35,11 +35,6 @@
         ? $prevFrom->format('j') . '–' . $prevTo->format('j M')
         : $prevFrom->format('j M') . ' – ' . $prevTo->format('j M');
 
-    $verb = match ($basis) {
-        'delivered' => 'were delivered',
-        'updated'   => 'were updated',
-        default     => 'came in',
-    };
 
     // The status names staff use, in words anyone understands.
     $plain = [
@@ -51,52 +46,79 @@
         'Cancelled'                       => 'Cancelled',
         'Failed'                          => 'Delivery failed',
     ];
+    // Each status gets its own colour, kept in its group's family: blues for
+    // orders still moving, in the order a parcel moves through them, amber for
+    // one sent back to the hub, reds for the ones that will not arrive.
+    $tone = [
+        'Processing'                      => 'bg-sky-300',
+        'Ready Order'                     => 'bg-sky-400',
+        'Driver Assigned & Processing'    => 'bg-sky-600',
+        'Out for delivery'                => 'bg-sky-800',
+        'Returned to Delivery Hub & Hold' => 'bg-amber-400',
+        'Cancelled'                       => 'bg-rose-400',
+        'Failed'                          => 'bg-rose-700',
+    ];
+    $order = array_keys($tone);
+
     // outcomes() is a list, so it is found by the label OrdersSummary::OUTCOMES gives each group.
     $groups = collect($summary['outcomes'])->keyBy('label');
-    $detail = fn (string $key) => collect($groups[\App\Support\OrdersSummary::OUTCOMES[$key]['label']]['statuses'] ?? [])
-        ->sortByDesc('orders')
-        ->map(fn ($s) => ($plain[$s['status']] ?? $s['status']) . ' ' . number_format($s['orders']))
-        ->join(' · ');
+    $statuses = fn (string $key, string $fallback) => collect($groups[\App\Support\OrdersSummary::OUTCOMES[$key]['label']]['statuses'] ?? [])
+        ->filter(fn ($s) => (int) $s['orders'] > 0)
+        ->sortBy(fn ($s) => [array_search($s['status'], $order, true) === false ? 99 : array_search($s['status'], $order, true), -$s['orders']])
+        ->map(fn ($s) => ['label' => $plain[$s['status']] ?? $s['status'], 'n' => (int) $s['orders'], 'bar' => $tone[$s['status']] ?? $fallback])
+        ->values()->all();
 
     $parts = [
-        ['key' => 'completed',  'label' => 'Delivered',   'n' => $counts['completed'],  'bar' => 'bg-emerald-500', 'dot' => 'bg-emerald-500', 'detail' => null],
-        ['key' => 'processing', 'label' => 'In progress', 'n' => $counts['processing'], 'bar' => 'bg-sky-500',     'dot' => 'bg-sky-500',     'detail' => $detail('processing')],
-        ['key' => 'cancelled',  'label' => 'Cancelled',   'n' => $counts['cancelled'],  'bar' => 'bg-rose-500',    'dot' => 'bg-rose-500',    'detail' => $detail('cancelled')],
+        ['key' => 'completed',  'label' => 'Delivered',   'n' => $counts['completed'],  'dot' => 'bg-emerald-500',
+         'pieces' => [['label' => 'Delivered', 'n' => $counts['completed'], 'bar' => 'bg-emerald-500']], 'list' => false],
+        ['key' => 'processing', 'label' => 'In progress', 'n' => $counts['processing'], 'dot' => 'bg-sky-500',
+         'pieces' => $statuses('processing', 'bg-sky-200'), 'list' => true],
+        ['key' => 'cancelled',  'label' => 'Cancelled',   'n' => $counts['cancelled'],  'dot' => 'bg-rose-500',
+         'pieces' => $statuses('cancelled', 'bg-rose-200'), 'list' => true],
     ];
     $partsTotal = max(1, array_sum(array_column($parts, 'n')));
 @endphp
 
 {{-- ── The summary ──────────────────────────────────────────────────────
-     The page's one statement. Figures sit inside the sentence, set in the
-     same serif the app uses for every figure, so it reads as a report. --}}
-<section class="bg-white rounded-2xl border border-gray-200 shadow-sm px-6 py-7 sm:px-9 sm:py-8" aria-labelledby="delivery-summary">
-    <p class="text-xs font-semibold uppercase tracking-[.14em] text-brand-600">{{ $rangeWords }}</p>
+     The total first, as management is used to reading it, then where those
+     orders are now: one bar with a piece per status, and the same figures
+     printed under it so nothing depends on reading the bar's lengths. --}}
+@php
+    $webN    = (int) (collect($summary['types'])->firstWhere('order_type', 'Web')['orders'] ?? 0);
+    $manualN = (int) (collect($summary['types'])->firstWhere('order_type', 'Manual')['orders'] ?? 0);
+@endphp
+<section class="bg-white rounded-2xl border border-gray-200 shadow-sm px-6 py-6 sm:px-8 sm:py-7" aria-labelledby="delivery-summary">
+    <h2 id="delivery-summary" class="text-xs font-semibold uppercase tracking-[.14em] text-brand-600">Orders · {{ $rangeWords }}</h2>
 
-    <h2 id="delivery-summary" class="mt-3 font-display text-[1.65rem] sm:text-[2.05rem] leading-[1.25] tracking-[-.01em] text-gray-800 max-w-4xl">
-        <span class="text-gray-900 font-medium tabular-nums">{{ $num($total) }} {{ $total === 1 ? 'order' : 'orders' }}</span> {{ $verb }}@if($delta !== null)@php $flat = abs($delta) < 0.5; @endphp,
-            @if($flat)
-                about the same as
-            @else
-                <span class="font-medium {{ $delta > 0 ? 'text-emerald-700' : 'text-rose-700' }}">{{ number_format(abs($delta), abs($delta) < 10 ? 1 : 0) }}% {{ $delta > 0 ? 'more' : 'fewer' }}</span> than
-            @endif
-            {{ $prevWords }}@endif.
-        <span class="text-gray-900 font-medium tabular-nums">{{ $num($counts['completed']) }}</span> have been delivered,
-        <span class="text-gray-900 font-medium tabular-nums">{{ $num($counts['processing']) }}</span> are still in progress
-        and <span class="text-gray-900 font-medium tabular-nums">{{ $num($counts['cancelled']) }}</span> were cancelled.
-    </h2>
-
-    {{-- Where every order is now, as one bar. The figures are printed under
-         it, so nothing depends on reading the bar's lengths. --}}
-    <div class="mt-7 flex h-3.5 rounded-full overflow-hidden bg-gray-100" role="presentation">
+    <div class="mt-4 flex gap-[2px] h-4 rounded-full overflow-hidden" role="presentation">
         @foreach($parts as $p)
-            @if($p['n'] > 0)
-                <div class="{{ $p['bar'] }} first:rounded-l-full last:rounded-r-full" style="width: {{ $p['n'] / $partsTotal * 100 }}%"
-                     title="{{ $p['label'] }}: {{ $num($p['n']) }}"></div>
-            @endif
+            @foreach($p['pieces'] as $piece)
+                <div class="{{ $piece['bar'] }}" style="width: {{ $piece['n'] / $partsTotal * 100 }}%; min-width: 4px"
+                     title="{{ $piece['label'] }}: {{ $num($piece['n']) }}"></div>
+            @endforeach
         @endforeach
     </div>
 
-    <dl class="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-8">
+    <dl class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
+        <div class="lg:pr-8 lg:border-r lg:border-gray-100" data-total>
+            <dt class="text-sm font-medium text-gray-600">Total orders</dt>
+            <dd class="mt-1.5 flex items-baseline gap-2">
+                <span class="figure text-[2rem] leading-none text-gray-900">{{ $num($total) }}</span>
+            </dd>
+            @if($delta !== null)
+                <dd class="mt-2 text-sm">
+                    @if(abs($delta) < 0.5)
+                        <span class="text-gray-500">Same as {{ $prevWords }}</span>
+                    @else
+                        <span class="font-semibold {{ $delta > 0 ? 'text-emerald-700' : 'text-rose-700' }}">{{ $delta > 0 ? '▲' : '▼' }} {{ number_format(abs($delta), 1) }}%</span>
+                        <span class="text-gray-500">vs {{ $prevWords }}</span>
+                    @endif
+                </dd>
+            @endif
+            @if($webN || $manualN)
+                <dd class="mt-1 text-sm text-gray-500 tabular-nums">{{ $num($webN) }} online · {{ $num($manualN) }} by staff</dd>
+            @endif
+        </div>
         @foreach($parts as $p)
             <div>
                 <dt class="flex items-center gap-2 text-sm font-medium text-gray-600">
@@ -104,10 +126,22 @@
                 </dt>
                 <dd class="mt-1.5 flex items-baseline gap-2">
                     <span class="figure text-[2rem] leading-none text-gray-900">{{ $num($p['n']) }}</span>
-                    <span class="text-sm text-gray-500 tabular-nums">{{ $pct($p['n'] / $partsTotal * 100) }}</span>
+                    <span class="text-sm text-gray-500 tabular-nums">{{ $pct($p['n'] / $partsTotal * 100) }} of orders</span>
                 </dd>
-                @if($p['detail'])
-                    <dd class="mt-1.5 text-xs leading-relaxed text-gray-500">{{ $p['detail'] }}</dd>
+                @if($p['list'] && $p['pieces'])
+                    {{-- Every status in the group, with the colour it has in the bar. --}}
+                    <dd class="mt-3">
+                        <ul class="space-y-1.5">
+                            @foreach($p['pieces'] as $piece)
+                                <li class="flex items-center gap-2 text-sm">
+                                    <span class="w-2.5 h-2.5 rounded-sm shrink-0 {{ $piece['bar'] }}" aria-hidden="true"></span>
+                                    <span class="text-gray-600">{{ $piece['label'] }}</span>
+                                    <span class="ml-auto font-semibold text-gray-900 tabular-nums">{{ $num($piece['n']) }}</span>
+                                    <span class="w-12 text-right text-gray-400 tabular-nums">{{ $pct($piece['n'] / $partsTotal * 100) }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </dd>
                 @endif
             </div>
         @endforeach
@@ -199,7 +233,6 @@
     // Ranked, biggest first: the endpoint returns stores in its own order.
     $stores   = collect($summary['platforms'])->sortByDesc(fn ($r) => (int) $r['orders'])->values()->all();
     $topStore = max(1, (int) ($stores[0]['orders'] ?? 0));
-    $shownTop = 8;
 
     // Every method, biggest first, under a readable name. Nothing is folded
     // into an "Other" line: management wants to see each one.
@@ -229,40 +262,19 @@
             <span class="text-sm text-gray-500">{{ count($stores) }} {{ count($stores) === 1 ? 'store' : 'stores' }} had orders</span>
         </div>
 
-        @php
-            $storeRow = function ($row, $rank) use ($num, $pct, $share, $topStore) {
-                $name = e(\App\Support\OrdersSummary::platform($row['platform']));
-                $w    = $share((int) $row['orders'], $topStore);
-
-                return <<<HTML
-                    <li class="grid grid-cols-[1.5rem_minmax(7rem,11rem)_1fr_auto] items-center gap-3 py-2.5" data-name="{$name}">
-                        <span class="text-sm text-gray-400 tabular-nums text-right">{$rank}</span>
-                        <span class="text-sm font-medium text-gray-800 truncate" title="{$row['platform']}">{$name}</span>
-                        <span class="h-2.5 rounded-full bg-gray-100 overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-500" style="width: {$w}%"></span></span>
-                        <span class="text-sm tabular-nums whitespace-nowrap text-right min-w-[6.5rem]"><span class="font-semibold text-gray-900">{$num($row['orders'])}</span> <span class="text-gray-400">· {$pct($row['share_of_orders'])}</span></span>
-                    </li>
-                HTML;
-            };
-        @endphp
-        <ol class="px-6 divide-y divide-gray-100">
-            @foreach(array_slice($stores, 0, $shownTop) as $i => $row)
-                {!! $storeRow($row, $i + 1) !!}
+        {{-- Every store with orders, biggest first: management wants the whole
+             list in view, not the top few behind a "Show all". --}}
+        <ol class="px-6 pb-1 divide-y divide-gray-100">
+            @foreach($stores as $i => $row)
+                @php $name = \App\Support\OrdersSummary::platform($row['platform']); @endphp
+                <li class="grid grid-cols-[1.5rem_minmax(7rem,11rem)_1fr_auto] items-center gap-3 py-2.5" data-name="{{ $name }}">
+                    <span class="text-sm text-gray-400 tabular-nums text-right">{{ $i + 1 }}</span>
+                    <span class="text-sm font-medium text-gray-800 truncate" title="{{ $row['platform'] }}">{{ $name }}</span>
+                    <span class="h-2.5 rounded-full bg-gray-100 overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-500" style="width: {{ $share((int) $row['orders'], $topStore) }}%"></span></span>
+                    <span class="text-sm tabular-nums whitespace-nowrap text-right min-w-[6.5rem]"><span class="font-semibold text-gray-900">{{ $num($row['orders']) }}</span> <span class="text-gray-400">· {{ $pct($row['share_of_orders']) }}</span></span>
+                </li>
             @endforeach
         </ol>
-
-        @if(count($stores) > $shownTop)
-            <details class="group">
-                <ol class="px-6 divide-y divide-gray-100 border-t border-gray-100">
-                    @foreach(array_slice($stores, $shownTop) as $i => $row)
-                        {!! $storeRow($row, $i + $shownTop + 1) !!}
-                    @endforeach
-                </ol>
-                <summary class="px-6 py-3 border-t border-gray-100 text-sm font-medium text-brand-600 hover:text-brand-700 cursor-pointer list-none">
-                    <span class="group-open:hidden">Show all {{ count($stores) }} stores</span>
-                    <span class="hidden group-open:inline">Show fewer</span>
-                </summary>
-            </details>
-        @endif
 
         {{-- A store that sold nothing still has to be visible, but in one line. --}}
         @if($summary['dormant'])
