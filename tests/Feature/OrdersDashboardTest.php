@@ -197,7 +197,7 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31', 'basis' => 'delivered']))
             ->assertOk()
-            ->assertSee('value="delivered" selected', false);
+            ->assertSee('<input type="hidden" name="basis" :value="basis" value="delivered">', false);
 
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'date_basis=delivered'));
     }

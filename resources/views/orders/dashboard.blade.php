@@ -62,14 +62,22 @@
     .tile-peach { background: #f8dccf; }  .tone-peach { color: #c4613d; } .fill-peach { background: #e08a6b; }
     .dash-hatch { background-image: repeating-linear-gradient(135deg, rgba(148,163,184,.30) 0 2px, transparent 2px 7px); }
     .ring-track { stroke: rgba(148,163,184,.22); }
-    /* A soft wash of the three tints behind the cards, so the glass has something to frost. */
+    /* A soft wash of the three tints across the whole page area, edge to edge,
+       so the glass has something to frost. */
     .dash-bg { position: relative; isolation: isolate; }
-    .dash-bg::before { content: ''; position: absolute; inset: -1rem 0 -2rem; z-index: -1; border-radius: 2.5rem; pointer-events: none;
-                       background: radial-gradient(60% 40% at 8% 4%, rgba(201,214,232,.75), transparent 70%),
-                                   radial-gradient(45% 35% at 95% 22%, rgba(232,229,250,.85), transparent 70%),
-                                   radial-gradient(55% 35% at 40% 62%, rgba(217,230,248,.55), transparent 70%),
-                                   radial-gradient(50% 30% at 85% 92%, rgba(248,220,207,.45), transparent 70%); }
-    html.dark .dash-bg::before { opacity: .12; }
+    main:has(.dash-bg) {
+        background: radial-gradient(55% 35% at 10% 8%, rgba(201,214,232,.75), transparent 70%),
+                    radial-gradient(45% 30% at 95% 20%, rgba(232,229,250,.85), transparent 70%),
+                    radial-gradient(55% 30% at 40% 60%, rgba(217,230,248,.55), transparent 70%),
+                    radial-gradient(50% 30% at 85% 95%, rgba(248,220,207,.45), transparent 70%);
+        background-attachment: local;
+    }
+    html.dark main:has(.dash-bg) {
+        background: radial-gradient(55% 35% at 10% 8%, rgba(79,114,160,.12), transparent 70%),
+                    radial-gradient(45% 30% at 95% 20%, rgba(159,139,224,.10), transparent 70%),
+                    radial-gradient(50% 30% at 85% 95%, rgba(224,138,107,.08), transparent 70%);
+        background-attachment: local;
+    }
     html.dark .dash-bg .border-white\/70 { border-color: rgba(255,255,255,.06); }
     html.dark .dash-bg .bg-brand-900 { background-color: #4f72a0; }
     .dash-bar { box-shadow: 0 0 0 2.5px #fff, 0 6px 12px -6px rgba(44,63,89,.45); }
