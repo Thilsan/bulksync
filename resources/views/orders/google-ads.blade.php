@@ -9,9 +9,10 @@
     figures these are. Spend and clicks are the Ads account's own, converted
     by GA4 into the property's currency.
 
-    A website that cannot answer, or whose property has no Ads account linked,
-    still gets a card saying which. A row of zeros would read as "we spent
-    nothing", which is a decision, not a missing link.
+    Only websites with Ads figures get a card. One that cannot answer, or
+    whose property has no Ads account linked, is named once at the bottom
+    with its reason. A row of zeros would read as "we spent nothing", which
+    is a decision, not a missing link.
 --}}
 @php
     $currency = $totals['currency'];
@@ -53,42 +54,22 @@
         return ['text' => ($up ? '▲ ' : '▼ ') . number_format(abs($d), 1) . '%', 'tone' => $tone];
     };
 
+    // Websites with Ads figures get a card; the rest are named at the bottom.
+    $live   = collect($rows)->filter(fn ($r) => $r['status'] === 'ok')->values();
+    $silent = collect($rows)->reject(fn ($r) => $r['status'] === 'ok')->values()->all();
+
+    $tints = [
+        ['tile' => 'tile-blue',  'tone' => 'tone-blue',  'fill' => 'fill-blue'],
+        ['tile' => 'tile-lilac', 'tone' => 'tone-lilac', 'fill' => 'fill-lilac'],
+        ['tile' => 'tile-peach', 'tone' => 'tone-peach', 'fill' => 'fill-peach'],
+    ];
+    $initials = fn ($n) => collect(preg_split('/\s+/', trim(preg_replace('/[^\pL\pN ]+/u', ' ', preg_replace('/\.(com|qa)$/i', '', (string) $n)))))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->join('') ?: '?';
+
     $compareNote = $filters['compare'] ? 'vs the previous ' . $filters['days'] . ' ' . str('day')->plural($filters['days']) : null;
 @endphp
 
-{{-- ── Filters ───────────────────────────────────────────────────────────── --}}
-<form method="GET" action="{{ route('orders.dashboard') }}" @submit="busy = true"
-      class="bg-white rounded-xl border border-gray-200 shadow-sm p-3 flex flex-wrap items-center gap-2">
-    <input type="hidden" name="tab" value="google_ads">
-
-    <div class="flex flex-wrap items-center gap-1">
-        @foreach($presets as $key => $label)
-            <button type="submit" name="preset" value="{{ $key }}"
-                    class="px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors
-                           {{ $filters['preset'] === $key
-                               ? 'bg-brand-50 border-brand-200 text-brand-700'
-                               : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50' }}">
-                {{ $label }}
-            </button>
-        @endforeach
-    </div>
-
-    <div class="flex items-center gap-1.5 ml-auto">
-        <input type="date" name="from" value="{{ $filters['from']->format('Y-m-d') }}"
-               aria-label="From date"
-               class="rounded-lg border border-gray-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
-        <span class="text-gray-400 text-xs">to</span>
-        <input type="date" name="to" value="{{ $filters['to']->format('Y-m-d') }}"
-               aria-label="To date"
-               class="rounded-lg border border-gray-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
-
-        <button type="submit" name="preset" value="custom"
-                class="px-3 py-1.5 text-xs font-medium text-white rounded-lg bg-brand-600 hover:bg-brand-700 transition-colors">
-            <span x-show="!busy">Apply</span>
-            <span x-show="busy" x-cloak>Loading…</span>
-        </button>
-    </div>
-</form>
+{{-- ── Filters: the same card as the other tabs ─────────────────────────── --}}
+@include('orders._filters', ['filterTab' => 'google_ads', 'showBasis' => false, 'periodLabel' => 'Show ads for'])
 
 <template x-if="busy">
     @include('orders.loading')
@@ -102,59 +83,71 @@
     $d = $totals['deltas'];
 
     $tiles = [
-        ['label' => 'Spend',            'value' => $money($c['cost']),    'delta' => $delta($d['cost'], null),    'note' => $totals['reporting'] . ' of ' . $totals['total'] . ' websites with Google Ads'],
-        ['label' => 'Clicks',           'value' => $num($c['clicks']),    'delta' => $delta($d['clicks'], 'up'),  'note' => $num($c['impressions']) . ' impressions'],
-        ['label' => 'Cost per click',   'value' => $cpc($c['cpc']),       'delta' => $delta($d['cpc'], 'down'),   'note' => null],
-        ['label' => 'ROAS',             'value' => $roas($c['roas']),     'delta' => $delta($d['roas'], 'up'),    'note' => 'Revenue from ads ÷ spend'],
-        ['label' => 'Revenue from ads', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $conv($c['conversions']) . ' conversions'],
+        ['label' => 'Spend',            'dot' => null,         'value' => $money($c['cost']),    'delta' => $delta($d['cost'], null),    'note' => $totals['reporting'] . ' of ' . $totals['total'] . ' websites with Google Ads'],
+        ['label' => 'Clicks',           'dot' => 'fill-blue',  'value' => $num($c['clicks']),    'delta' => $delta($d['clicks'], 'up'),  'note' => $num($c['impressions']) . ' impressions'],
+        ['label' => 'Cost per click',   'dot' => 'fill-lilac', 'value' => $cpc($c['cpc']),       'delta' => $delta($d['cpc'], 'down'),   'note' => 'what one click costs'],
+        ['label' => 'ROAS',             'dot' => 'fill-peach', 'value' => $roas($c['roas']),     'delta' => $delta($d['roas'], 'up'),    'note' => 'Revenue from ads ÷ spend'],
+        ['label' => 'Revenue from ads', 'dot' => 'bg-emerald-400', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $conv($c['conversions']) . ' conversions'],
     ];
+    $trend    = $totals['trend'] ?? [];
+    $spendTop = max(0.0, ...array_map(fn ($p) => (float) $p['cost'], $trend ?: [['cost' => 0.0]]));
 @endphp
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4" data-ads-totals>
-    @foreach($tiles as $tile)
-        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4" data-ads-totals>
+    @foreach($tiles as $i => $tile)
+        <div class="{{ $i === 0 ? 'dash-solid' : 'dash-card' }} p-5 flex flex-col">
             <div class="flex items-start justify-between gap-2">
-                <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">{{ $tile['label'] }}</p>
+                <p class="flex items-center gap-2 text-sm font-medium text-gray-600">
+                    @if($tile['dot'])<span class="w-2.5 h-2.5 rounded-full {{ $tile['dot'] }}" aria-hidden="true"></span>@endif
+                    {{ $tile['label'] }}
+                </p>
                 @if($tile['delta'])
-                    <span class="text-xs font-medium tabular-nums whitespace-nowrap {{ $tile['delta']['tone'] }}"
+                    <span class="dash-pill rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap {{ $tile['delta']['tone'] }}"
                           title="{{ $compareNote }}">{{ $tile['delta']['text'] }}</span>
                 @endif
             </div>
-            <p class="mt-3 text-2xl font-semibold text-gray-900 tabular-nums leading-none">{{ $tile['value'] }}</p>
+            <p class="mt-2 figure text-[1.9rem] leading-none text-gray-900 whitespace-nowrap">{{ $tile['value'] }}</p>
             @if($tile['note'])
-                <p class="text-xs text-gray-400 mt-2">{{ $tile['note'] }}</p>
+                <p class="mt-1 text-xs text-gray-500">{{ $tile['note'] }}</p>
+            @endif
+            {{-- The spend card carries the days behind it as tiny bars. --}}
+            @if($i === 0 && $spendTop > 0)
+                <div class="mt-auto pt-3 flex items-end gap-[2px] h-10" aria-hidden="true">
+                    @foreach($trend as $p)
+                        <span class="flex-1 rounded-full bg-brand-300" style="height: {{ $p['cost'] > 0 ? max(8, $p['cost'] / $spendTop * 100) : 4 }}%"></span>
+                    @endforeach
+                </div>
             @endif
         </div>
     @endforeach
 </div>
 
-<p class="text-xs text-gray-400 -mt-2">
+<p class="px-1 text-xs leading-relaxed text-gray-500">
     Amounts in {{ $currency }}. Cards marked “Google Ads” show the Ads account’s own figures, the same as the Google Ads screen, converted from USD at 3.64.
     Cards marked “GA4” are websites whose Ads account is not synced yet: their revenue counts only sales in the visit that came from the ad click.
     @if($compareNote) Changes are {{ $compareNote }}. @endif
 </p>
 
 {{-- ── Combined trend ───────────────────────────────────────────────────── --}}
-@if($totals['reporting'] > 0 && count($totals['trend']))
+@if($totals['reporting'] > 0 && count($trend))
     @php
-        $trend   = $totals['trend'];
         $peak    = max(1, ...array_map(fn ($p) => max($p['cost'], $p['revenue']), $trend));
         $monthly = strlen($trend[0]['key']) === 6;
     @endphp
-    <div class="bg-white rounded-xl border border-gray-200 shadow-sm">
-        <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
-            <h3 class="text-sm font-semibold text-gray-800">{{ $monthly ? 'Monthly' : 'Daily' }} spend and revenue from ads</h3>
-            <span class="flex items-center gap-3 text-xs text-gray-500">
-                <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-brand-500"></span>Spend</span>
-                <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-emerald-400"></span>Revenue</span>
+    <section class="dash-card" aria-labelledby="ads-trend">
+        <div class="px-5 pt-4 pb-1 flex flex-wrap items-center justify-between gap-3">
+            <h3 id="ads-trend" class="text-sm font-semibold text-gray-800">{{ $monthly ? 'Monthly' : 'Daily' }} spend and revenue from ads</h3>
+            <span class="flex items-center gap-1 rounded-full dash-well p-1 text-xs text-gray-600">
+                <span class="inline-flex items-center gap-1.5 rounded-full dash-pill px-2.5 py-0.5"><span class="w-2 h-2 rounded-full fill-peach"></span>Spend</span>
+                <span class="inline-flex items-center gap-1.5 rounded-full dash-pill px-2.5 py-0.5"><span class="w-2 h-2 rounded-full fill-blue"></span>Revenue</span>
             </span>
         </div>
-        <div class="px-5 py-4 overflow-x-auto">
-            <div class="flex items-end gap-[3px] h-40 min-w-full" style="min-width: {{ max(300, count($trend) * 16) }}px">
+        <div class="px-5 pt-3 pb-3 overflow-x-auto">
+            <div class="flex items-end gap-1 h-40" style="min-width: {{ max(300, count($trend) * 18) }}px">
                 @foreach($trend as $p)
-                    <div class="flex-1 flex items-end justify-center gap-px h-full"
+                    <div class="flex-1 flex items-end justify-center gap-[2px] h-full"
                          title="{{ $p['label'] }} — spend {{ $money($p['cost']) }}, revenue {{ $money($p['revenue']) }}">
-                        <div class="w-1/2 bg-brand-500 rounded-t-sm" style="height: {{ $p['cost'] > 0 ? $share($p['cost'], $peak) : 0 }}%"></div>
-                        <div class="w-1/2 bg-emerald-400 rounded-t-sm" style="height: {{ $p['revenue'] > 0 ? $share($p['revenue'], $peak) : 0 }}%"></div>
+                        <div class="w-1/2 fill-peach rounded-full" style="height: {{ $p['cost'] > 0 ? $share($p['cost'], $peak) : 0 }}%"></div>
+                        <div class="w-1/2 fill-blue rounded-full" style="height: {{ $p['revenue'] > 0 ? $share($p['revenue'], $peak) : 0 }}%"></div>
                     </div>
                 @endforeach
             </div>
@@ -166,10 +159,10 @@
         {{-- Bar height alone carries the meaning, so the numbers are here
              as text too. --}}
         <details class="border-t border-gray-100">
-            <summary class="px-5 py-2.5 text-xs text-gray-500 cursor-pointer hover:text-gray-700">Show as table</summary>
+            <summary class="px-5 py-2.5 text-xs text-gray-500 cursor-pointer hover:text-gray-800">See the numbers</summary>
             <div class="px-5 pb-4 max-h-72 overflow-y-auto">
                 <table class="w-full text-xs">
-                    <thead class="text-gray-500 text-left"><tr>
+                    <thead class="text-gray-500 text-left [&_th]:normal-case [&_th]:tracking-normal"><tr>
                         <th class="py-1 font-medium">Period</th>
                         <th class="py-1 font-medium text-right">Spend</th>
                         <th class="py-1 font-medium text-right">Revenue</th>
@@ -186,119 +179,105 @@
                 </table>
             </div>
         </details>
-    </div>
+    </section>
 @endif
 
-{{-- ── One card per website ─────────────────────────────────────────────── --}}
+{{-- ── One card per website with Ads figures ────────────────────────────── --}}
 <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-    @forelse($rows as $row)
+    @forelse($live as $i => $row)
         @php
-            $ok      = $row['status'] === 'ok';
-            $state   = $states[$row['status']] ?? $states['unavailable'];
+            $tint    = $tints[$i % 3];
             $fromAds = ($row['source'] ?? null) === 'google_ads';
+            $rc = $row['current'];
+            $rd = $row['deltas'];
+            $figures = [
+                ['label' => 'Spend',   'value' => $money($rc['cost']),    'delta' => $delta($rd['cost'], null)],
+                ['label' => 'Clicks',  'value' => $num($rc['clicks']),    'delta' => $delta($rd['clicks'], 'up')],
+                ['label' => 'CPC',     'value' => $cpc($rc['cpc']),       'delta' => $delta($rd['cpc'], 'down')],
+                ['label' => 'ROAS',    'value' => $roas($rc['roas']),     'delta' => $delta($rd['roas'], 'up')],
+                ['label' => 'Revenue', 'value' => $money($rc['revenue']), 'delta' => $delta($rd['revenue'], 'up')],
+            ];
+            $rowPeak = max(0.0, ...array_map(fn ($p) => $p['cost'], $row['trend'] ?: [['cost' => 0.0]]));
         @endphp
 
-        <div class="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col {{ $ok ? '' : 'opacity-75' }}"
-             data-ads-store="{{ $row['store_id'] }}">
-            <div class="px-5 py-3.5 border-b border-gray-100">
-                <div class="flex items-baseline justify-between gap-3">
-                    <h3 class="text-sm font-semibold text-gray-900">{{ $row['store'] }}</h3>
-                    @if($ok)
-                        <span class="text-xs text-gray-400"
-                              title="{{ $fromAds
-                                  ? 'Google Ads’ own figures' . ($row['account_currency'] !== $row['currency'] ? ', converted from ' . $row['account_currency'] . ' at ' . $row['rate'] : '') . ($row['synced_at'] ? '. Synced ' . $row['synced_at']->diffForHumans() . '.' : '')
-                                  : 'GA4: sales in the visit that came from the ad click' }}">
-                            {{ $fromAds ? 'Google Ads' : 'GA4' }} · {{ $row['currency'] }}
-                        </span>
-                    @endif
+        <div class="dash-card flex flex-col" data-ads-store="{{ $row['store_id'] }}">
+            <div class="px-5 pt-4 pb-4">
+                <div class="flex items-center justify-between gap-3">
+                    <h3 class="flex items-center gap-2.5 text-sm font-semibold text-gray-900 min-w-0">
+                        <span class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] font-semibold {{ $tint['tile'] }} {{ $tint['tone'] }}" aria-hidden="true">{{ $initials($row['store']) }}</span>
+                        <span class="truncate">{{ $row['store'] }}</span>
+                    </h3>
+                    <span class="shrink-0 rounded-full dash-pill px-2.5 py-1 text-xs text-gray-600"
+                          title="{{ $fromAds
+                              ? 'Google Ads’ own figures' . ($row['account_currency'] !== $row['currency'] ? ', converted from ' . $row['account_currency'] . ' at ' . $row['rate'] : '') . ($row['synced_at'] ? '. Synced ' . $row['synced_at']->diffForHumans() . '.' : '')
+                              : 'GA4: sales in the visit that came from the ad click' }}">
+                        {{ $fromAds ? 'Google Ads' : 'GA4' }} · {{ $row['currency'] }}
+                    </span>
                 </div>
 
-                @if($ok)
-                    @php
-                        $rc = $row['current'];
-                        $rd = $row['deltas'];
-                        $figures = [
-                            ['label' => 'Spend',   'value' => $money($rc['cost']),    'delta' => $delta($rd['cost'], null)],
-                            ['label' => 'Clicks',  'value' => $num($rc['clicks']),    'delta' => $delta($rd['clicks'], 'up')],
-                            ['label' => 'CPC',     'value' => $cpc($rc['cpc']),       'delta' => $delta($rd['cpc'], 'down')],
-                            ['label' => 'ROAS',    'value' => $roas($rc['roas']),     'delta' => $delta($rd['roas'], 'up')],
-                            ['label' => 'Revenue', 'value' => $money($rc['revenue']), 'delta' => $delta($rd['revenue'], 'up')],
-                        ];
-                    @endphp
-                    <dl class="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-x-4 gap-y-3">
-                        @foreach($figures as $f)
-                            <div>
-                                <dt class="text-[11px] font-medium uppercase tracking-wide text-gray-400">{{ $f['label'] }}</dt>
-                                <dd class="mt-1 text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ $f['value'] }}</dd>
-                                @if($f['delta'])
-                                    <dd class="text-[11px] tabular-nums {{ $f['delta']['tone'] }}" title="{{ $compareNote }}">{{ $f['delta']['text'] }}</dd>
-                                @endif
+                <dl class="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    @foreach($figures as $f)
+                        <div class="rounded-2xl {{ $loop->first ? $tint['tile'] : 'dash-well' }} px-3 py-2.5">
+                            <dt class="text-[11px] font-medium text-gray-500">{{ $f['label'] }}</dt>
+                            <dd class="mt-1 text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ $f['value'] }}</dd>
+                            @if($f['delta'])
+                                <dd class="text-[11px] font-medium tabular-nums {{ $f['delta']['tone'] }}" title="{{ $compareNote }}">{{ $f['delta']['text'] }}</dd>
+                            @endif
+                        </div>
+                    @endforeach
+                </dl>
+
+                {{-- A small spend trend, one bar per day (or month). --}}
+                @if($rowPeak > 0)
+                    <div class="mt-3 flex items-end gap-[2px] h-10" aria-hidden="true">
+                        @foreach($row['trend'] as $p)
+                            <div class="flex-1 h-full flex items-end justify-center" title="{{ $p['label'] }} — {{ $money($p['cost']) }}">
+                                <div class="w-full max-w-[6px] rounded-full {{ $tint['fill'] }}" style="height: {{ $p['cost'] > 0 ? max(8, $share($p['cost'], $rowPeak)) : 4 }}%"></div>
                             </div>
                         @endforeach
-                    </dl>
-
-                    {{-- A small spend trend, one bar per day (or month). --}}
-                    @php $rowPeak = max(0.0, ...array_map(fn ($p) => $p['cost'], $row['trend'] ?: [['cost' => 0.0]])); @endphp
-                    @if($rowPeak > 0)
-                        <div class="mt-3 flex items-end gap-px h-10" aria-hidden="true">
-                            @foreach($row['trend'] as $p)
-                                <div class="flex-1 h-full flex items-end" title="{{ $p['label'] }} — {{ $money($p['cost']) }}">
-                                    <div class="w-full bg-brand-400 rounded-t-sm" style="height: {{ $p['cost'] > 0 ? $share($p['cost'], $rowPeak) : 0 }}%"></div>
-                                </div>
-                            @endforeach
-                        </div>
-                    @endif
-                @else
-                    <p class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium {{ $state['text'] }}">
-                        <span class="h-1.5 w-1.5 rounded-full {{ $state['dot'] }}"></span>
-                        {{ $state['label'] }}
-                    </p>
-                    @isset($row['message'])
-                        <p class="mt-1 text-xs text-gray-400">{{ $row['message'] }}</p>
-                    @endisset
+                    </div>
                 @endif
-
             </div>
 
-            @if($ok)
-                <div class="px-5 py-3.5 flex-1">
-                    <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-400">Top campaigns by spend</p>
-                    @if(count($row['campaigns']))
-                        <div class="mt-2 overflow-x-auto">
-                            <table class="w-full text-xs">
-                                <thead class="text-gray-400 text-left">
-                                    <tr>
-                                        <th class="py-1 font-medium">Campaign</th>
-                                        <th class="py-1 font-medium text-right">Spend</th>
-                                        <th class="py-1 font-medium text-right">Clicks</th>
-                                        <th class="py-1 font-medium text-right">{{ $fromAds ? 'Conv.' : 'Purchases' }}</th>
-                                        <th class="py-1 font-medium text-right">Revenue</th>
+            <div class="px-5 pb-5 flex-1">
+                <p class="text-xs font-medium text-gray-500">Top campaigns by spend</p>
+                @if(count($row['campaigns']))
+                    <div class="mt-2 overflow-x-auto rounded-2xl border border-gray-100 dash-table">
+                        <table class="w-full text-xs">
+                            <thead class="dash-well text-left text-gray-500 [&_th]:normal-case [&_th]:tracking-normal">
+                                <tr>
+                                    <th class="pl-3 pr-2 py-2 font-medium">Campaign</th>
+                                    <th class="px-2 py-2 font-medium text-right">Spend</th>
+                                    <th class="px-2 py-2 font-medium text-right">Clicks</th>
+                                    <th class="px-2 py-2 font-medium text-right">{{ $fromAds ? 'Conv.' : 'Purchases' }}</th>
+                                    <th class="pl-2 pr-3 py-2 font-medium text-right">Revenue</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                @foreach($row['campaigns'] as $campaign)
+                                    <tr class="dash-row">
+                                        <td class="pl-3 pr-2 py-2 text-gray-800 font-medium max-w-[14rem] truncate" title="{{ $campaign['name'] }}">{{ $campaign['name'] }}</td>
+                                        <td class="px-2 py-2 text-right tabular-nums text-gray-800 whitespace-nowrap">{{ $money($campaign['cost']) }}</td>
+                                        <td class="px-2 py-2 text-right tabular-nums text-gray-500">{{ $num($campaign['clicks']) }}</td>
+                                        <td class="px-2 py-2 text-right tabular-nums text-gray-500">{{ $conv($campaign['conversions']) }}</td>
+                                        <td class="pl-2 pr-3 py-2 text-right tabular-nums font-semibold text-gray-900 whitespace-nowrap">{{ $money($campaign['revenue']) }}</td>
                                     </tr>
-                                </thead>
-                                <tbody class="divide-y divide-gray-100">
-                                    @foreach($row['campaigns'] as $campaign)
-                                        <tr>
-                                            <td class="py-1.5 pr-3 text-gray-700 max-w-[14rem] truncate" title="{{ $campaign['name'] }}">{{ $campaign['name'] }}</td>
-                                            <td class="py-1.5 text-right tabular-nums text-gray-700 whitespace-nowrap">{{ $money($campaign['cost']) }}</td>
-                                            <td class="py-1.5 text-right tabular-nums text-gray-500">{{ $num($campaign['clicks']) }}</td>
-                                            <td class="py-1.5 text-right tabular-nums text-gray-500">{{ $conv($campaign['conversions']) }}</td>
-                                            <td class="py-1.5 text-right tabular-nums text-gray-700 whitespace-nowrap">{{ $money($campaign['revenue']) }}</td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-                    @else
-                        <p class="mt-1.5 text-xs text-gray-300">No campaigns recorded in this range.</p>
-                    @endif
-                </div>
-            @endif
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @else
+                    <p class="mt-1.5 text-xs text-gray-400">No campaigns recorded in this range.</p>
+                @endif
+            </div>
         </div>
     @empty
-        <div class="xl:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center">
-            <p class="text-sm text-gray-400">No websites yet.</p>
+        <div class="xl:col-span-2 dash-card px-5 py-10 text-center">
+            <p class="text-sm text-gray-400">No website had Google Ads figures in this range.</p>
         </div>
     @endforelse
 </div>
+
+@include('orders._not-reporting', ['silentRows' => $silent, 'states' => $states, 'title' => 'Websites without Google Ads figures'])
 
 </div>{{-- /busy --}}

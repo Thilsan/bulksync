@@ -4,9 +4,10 @@
     than more columns beside them: the two come from different systems, fail
     independently, and a website can report one without the other.
 
-    A website that cannot answer still gets a card. An absent row would read
-    as "nobody visited", which is a very different claim from "this website
-    has no analytics property".
+    Only websites with visits get a card. One that cannot answer is named
+    once at the bottom with its reason: an absent website would read as
+    "nobody visited", which is a very different claim from "this website has
+    no analytics property".
 --}}
 @php
     $num = fn ($v) => number_format((int) $v);
@@ -14,50 +15,36 @@
 
     $share = fn ($v, $max) => $max > 0 ? max(1.5, $v / $max * 100) : 0;
 
-    $reporting = collect($rows)->where('status', 'ok');
+    // Websites with visits get a row and a card; the rest are named at the bottom.
+    $reporting = collect($rows)->filter(fn ($r) => $r['status'] === 'ok' && (int) ($r['sessions'] ?? 0) > 0)->sortByDesc('sessions');
+    $silent    = collect($rows)->reject(fn ($r) => $r['status'] === 'ok')->values()->all();
     $busiest   = (int) ($reporting->max('sessions') ?? 0);
 
     $states = [
-        'not_configured' => ['dot' => 'bg-gray-300',  'text' => 'text-gray-400',  'label' => 'No GA4 property set'],
+        'not_configured' => ['dot' => 'bg-gray-300',  'text' => 'text-gray-500',  'label' => 'No GA4 property set'],
         'no_access'      => ['dot' => 'bg-amber-400', 'text' => 'text-amber-700', 'label' => 'No access to this property'],
         'no_credentials' => ['dot' => 'bg-amber-400', 'text' => 'text-amber-700', 'label' => 'Analytics key missing on this server'],
         'unavailable'    => ['dot' => 'bg-rose-400',  'text' => 'text-rose-600',  'label' => 'Unavailable'],
     ];
+
+    // The dashboard's three tints, one per website by rank, the same in every section.
+    $tints = [
+        ['tile' => 'tile-blue',  'tone' => 'tone-blue',  'fill' => 'fill-blue'],
+        ['tile' => 'tile-lilac', 'tone' => 'tone-lilac', 'fill' => 'fill-lilac'],
+        ['tile' => 'tile-peach', 'tone' => 'tone-peach', 'fill' => 'fill-peach'],
+    ];
+    $tintOf   = $reporting->keys()->values()->flip()->map(fn ($i) => $tints[$i % 3]);
+    $initials = fn ($n) => collect(preg_split('/\s+/', trim(preg_replace('/[^\pL\pN ]+/u', ' ', preg_replace('/\.(com|qa)$/i', '', (string) $n)))))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->join('') ?: '?';
+    $rangeWords = $filters['from']->format('j M') . ' – ' . $filters['to']->format('j M Y');
+
+    $topSites  = $reporting->take(3);
+    $restShare = $totals['sessions'] > 0 ? max(0, 100 - $topSites->sum(fn ($r) => $r['sessions'] / $totals['sessions'] * 100)) : 0;
+    $newPct    = $totals['users'] > 0 ? min(100, $totals['new_users'] / $totals['users'] * 100) : 0;
+    $ringLen   = 2 * M_PI * 30;
 @endphp
 
-{{-- ── Filters ───────────────────────────────────────────────────────────── --}}
-<form method="GET" action="{{ route('orders.dashboard') }}" @submit="busy = true"
-      class="bg-white rounded-xl border border-gray-200 shadow-sm p-3 flex flex-wrap items-center gap-2">
-    <input type="hidden" name="tab" value="sessions">
-
-    <div class="flex flex-wrap items-center gap-1">
-        @foreach($presets as $key => $label)
-            <button type="submit" name="preset" value="{{ $key }}"
-                    class="px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors
-                           {{ $filters['preset'] === $key
-                               ? 'bg-brand-50 border-brand-200 text-brand-700'
-                               : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50' }}">
-                {{ $label }}
-            </button>
-        @endforeach
-    </div>
-
-    <div class="flex items-center gap-1.5 ml-auto">
-        <input type="date" name="from" value="{{ $filters['from']->format('Y-m-d') }}"
-               aria-label="From date"
-               class="rounded-lg border border-gray-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
-        <span class="text-gray-400 text-xs">to</span>
-        <input type="date" name="to" value="{{ $filters['to']->format('Y-m-d') }}"
-               aria-label="To date"
-               class="rounded-lg border border-gray-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
-
-        <button type="submit" name="preset" value="custom"
-                class="px-3 py-1.5 text-xs font-medium text-white rounded-lg bg-brand-600 hover:bg-brand-700 transition-colors">
-            <span x-show="!busy">Apply</span>
-            <span x-show="busy" x-cloak>Loading…</span>
-        </button>
-    </div>
-</form>
+{{-- ── Filters: the same card as the other tabs ─────────────────────────── --}}
+@include('orders._filters', ['filterTab' => 'sessions', 'showBasis' => false, 'periodLabel' => 'Show visits for'])
 
 {{-- Google answers a range it has not been asked for before in seconds, not
      milliseconds. The filter bar above stays live throughout, so a mis-click
@@ -68,132 +55,168 @@
 
 <div x-show="!busy" class="space-y-5">
 
-{{-- ── Headline ─────────────────────────────────────────────────────────── --}}
-<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    @php
-        $tiles = [
-            ['label' => 'Sessions',   'value' => $num($totals['sessions']),   'note' => $totals['reporting'] . ' of ' . $totals['total'] . ' websites reporting'],
-            ['label' => 'Visitors',   'value' => $num($totals['users']),      'note' => $num($totals['new_users']) . ' of them new'],
-            ['label' => 'Page views', 'value' => $num($totals['page_views']), 'note' => null],
-            ['label' => 'Pages per session', 'value' => $totals['sessions'] > 0
-                ? number_format($totals['page_views'] / $totals['sessions'], 2)
-                : '—', 'note' => null],
-        ];
-    @endphp
-    @foreach($tiles as $tile)
-        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-            <p class="text-xs font-medium text-gray-500">{{ $tile['label'] }}</p>
-            <p class="mt-3 text-2xl font-semibold text-gray-900 tabular-nums leading-none">{{ $tile['value'] }}</p>
-            @if($tile['note'])
-                <p class="text-xs text-gray-400 mt-2">{{ $tile['note'] }}</p>
-            @endif
+{{-- ── Headline: four small cards ───────────────────────────────────────── --}}
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <div class="dash-solid p-5 flex flex-col">
+        <p class="text-sm font-medium text-gray-600">Sessions</p>
+        <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
+        <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['sessions']) }}</p>
+        <p class="mt-1 text-xs text-gray-500">{{ $totals['reporting'] . ' of ' . $totals['total'] . ' websites reporting' }}</p>
+        @if($totals['sessions'] > 0)
+            <div class="mt-auto pt-3">
+                <div class="flex h-2.5 rounded-full overflow-hidden dash-well gap-0.5" role="presentation">
+                    @foreach($topSites as $k => $site)
+                        <span class="{{ $tintOf[$k]['fill'] }}" style="width: {{ $site['sessions'] / $totals['sessions'] * 100 }}%"></span>
+                    @endforeach
+                    <span class="bg-gray-300" style="width: {{ $restShare }}%"></span>
+                </div>
+                <p class="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-gray-500">
+                    @foreach($topSites as $k => $site)
+                        <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full {{ $tintOf[$k]['fill'] }}"></span>{{ $site['store'] }} {{ number_format($site['sessions'] / $totals['sessions'] * 100) }}%</span>
+                    @endforeach
+                </p>
+            </div>
+        @endif
+    </div>
+
+    <div class="dash-card p-5 flex items-center gap-4">
+        <div class="flex-1 min-w-0">
+            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Visitors</p>
+            <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['users']) }}</p>
+            <p class="mt-1 text-xs text-gray-500">{{ $num($totals['new_users']) }} of them new</p>
         </div>
-    @endforeach
+        <div class="relative w-[76px] h-[76px] shrink-0" aria-hidden="true" title="New visitors">
+            <svg viewBox="0 0 76 76" class="w-full h-full -rotate-90">
+                <circle cx="38" cy="38" r="30" fill="none" stroke-width="8" class="ring-track"/>
+                @if($newPct > 0)
+                    <circle cx="38" cy="38" r="30" fill="none" stroke="#6f9be0" stroke-width="8" stroke-linecap="round"
+                            stroke-dasharray="{{ round($newPct / 100 * $ringLen, 2) }} {{ round($ringLen, 2) }}"/>
+                @endif
+            </svg>
+            <span class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                <span class="text-sm font-semibold text-gray-800 tabular-nums">{{ number_format($newPct) }}%</span>
+                <span class="mt-0.5 text-[9px] text-gray-500">new</span>
+            </span>
+        </div>
+    </div>
+
+    <div class="dash-card p-5">
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Page views</p>
+        <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['page_views']) }}</p>
+        <p class="mt-1 text-xs text-gray-500">pages opened in all</p>
+    </div>
+
+    <div class="dash-card p-5">
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Pages per session</p>
+        <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $totals['sessions'] > 0 ? number_format($totals['page_views'] / $totals['sessions'], 2) : '—' }}</p>
+        <p class="mt-1 text-xs text-gray-500">pages a visitor opens, on average</p>
+    </div>
 </div>
 
 {{-- ── Sessions by website ──────────────────────────────────────────────── --}}
 @if($reporting->isNotEmpty())
-    <div class="bg-white rounded-xl border border-gray-200 shadow-sm">
-        <div class="px-5 py-3.5 border-b border-gray-100 flex items-baseline justify-between gap-3">
-            <h3 class="text-sm font-semibold text-gray-800">Sessions by website</h3>
-            <span class="text-xs text-gray-400">{{ $filters['from']->format('d M') }} – {{ $filters['to']->format('d M Y') }}</span>
+    <section class="dash-card" aria-labelledby="sessions-by-website">
+        <div class="px-5 pt-4 pb-1 flex items-baseline justify-between gap-3">
+            <h3 id="sessions-by-website" class="text-sm font-semibold text-gray-800">Sessions by website</h3>
+            <span class="text-xs text-gray-400">{{ $rangeWords }}</span>
         </div>
-        <div class="px-5 py-4 space-y-2.5">
-            @foreach($reporting as $row)
-                @php $sharePct = $totals['sessions'] > 0 ? $row['sessions'] / $totals['sessions'] * 100 : 0; @endphp
-                <div class="grid grid-cols-[minmax(7rem,12rem)_1fr_auto] items-center gap-3">
-                    <span class="text-xs font-medium text-gray-700 truncate" title="{{ $row['store'] }}">{{ $row['store'] }}</span>
-                    <span class="h-2.5 rounded-full bg-gray-100 overflow-hidden" role="presentation">
-                        <span class="block h-full rounded-full bg-sky-500" style="width: {{ $share($row['sessions'], $busiest) }}%"></span>
+        {{-- Two columns, ranked down the first and on down the second. --}}
+        <ol class="px-5 pb-3 lg:columns-2 gap-x-8">
+            @foreach($reporting as $k => $row)
+                @php $sharePct = $totals['sessions'] > 0 ? $row['sessions'] / $totals['sessions'] * 100 : 0; $rank = $loop->index; @endphp
+                <li class="grid grid-cols-[2rem_1fr_auto] items-center gap-3 py-1.5 border-b border-gray-100 break-inside-avoid">
+                    <span class="relative w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-semibold {{ $tintOf[$k]['tile'] }} {{ $tintOf[$k]['tone'] }}" aria-hidden="true">
+                        {{ $initials($row['store']) }}
+                        @if($rank < 3)
+                            <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-brand-900 text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-white">{{ $rank + 1 }}</span>
+                        @endif
                     </span>
-                    <span class="text-xs tabular-nums text-gray-600 whitespace-nowrap">
-                        {{ $num($row['sessions']) }}
-                        <span class="text-gray-400">· {{ $pct($sharePct) }}</span>
+                    <span class="min-w-0">
+                        <span class="flex items-baseline justify-between gap-2">
+                            <span class="text-sm font-medium text-gray-800 truncate" title="{{ $row['store'] }}">{{ $row['store'] }}</span>
+                            <span class="text-xs text-gray-400 tabular-nums">{{ $pct($sharePct) }}</span>
+                        </span>
+                        <span class="mt-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation">
+                            <span class="block h-full rounded-full {{ $rank === 0 ? 'fill-peach' : 'bg-brand-400' }}" style="width: {{ $share($row['sessions'], $busiest) }}%"></span>
+                        </span>
                     </span>
-                </div>
+                    <span class="text-sm font-semibold text-gray-900 tabular-nums text-right">{{ $num($row['sessions']) }}</span>
+                </li>
             @endforeach
-        </div>
-    </div>
+        </ol>
+    </section>
 @endif
 
-{{-- ── One card per website ─────────────────────────────────────────────── --}}
+{{-- ── One card per website with visits ─────────────────────────────────── --}}
 <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
-    @forelse($rows as $row)
+    @forelse($reporting as $k => $row)
         @php
-            $ok    = $row['status'] === 'ok';
-            $state = $states[$row['status']] ?? $states['unavailable'];
-
-            $panels = $ok ? [
-                ['title' => 'By device',       'rows' => $row['by_device'],       'fill' => 'bg-sky-400'],
-                ['title' => 'By location',     'rows' => $row['by_location'] ?? [], 'fill' => 'bg-violet-400'],
-                ['title' => 'By channel',      'rows' => $row['by_channel'],      'fill' => 'bg-emerald-400'],
-                ['title' => 'By landing page', 'rows' => $row['by_landing_page'], 'fill' => 'bg-brand-400'],
-            ] : [];
+            $tint   = $tintOf[$k];
+            $panels = [
+                ['title' => 'By device',       'rows' => $row['by_device'] ?? [],       'fill' => 'fill-blue'],
+                ['title' => 'By location',     'rows' => $row['by_location'] ?? [],     'fill' => 'fill-lilac'],
+                ['title' => 'By channel',      'rows' => $row['by_channel'] ?? [],      'fill' => 'fill-peach'],
+                ['title' => 'By landing page', 'rows' => $row['by_landing_page'] ?? [], 'fill' => 'bg-brand-400'],
+            ];
         @endphp
 
-        <div class="bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col {{ $ok ? '' : 'opacity-75' }}">
-            <div class="px-5 py-3.5 border-b border-gray-100">
-                <h3 class="text-sm font-semibold text-gray-900">{{ $row['store'] }}</h3>
+        <div class="dash-card flex flex-col">
+            <div class="px-5 pt-4 pb-3.5">
+                <h3 class="flex items-center gap-2.5 text-sm font-semibold text-gray-900 min-w-0">
+                    <span class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] font-semibold {{ $tint['tile'] }} {{ $tint['tone'] }}" aria-hidden="true">{{ $initials($row['store']) }}</span>
+                    <span class="truncate">{{ $row['store'] }}</span>
+                </h3>
+                <p class="mt-3 figure text-[1.9rem] leading-none text-gray-900">{{ $num($row['sessions']) }} <span class="text-sm font-sans font-medium text-gray-400">sessions</span></p>
+                <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                    <span class="rounded-full dash-well px-2.5 py-1 tabular-nums"><span class="font-semibold text-gray-800">{{ $num($row['users']) }}</span> visitors</span>
+                    <span class="rounded-full dash-well px-2.5 py-1 tabular-nums"><span class="font-semibold text-gray-800">{{ $num($row['page_views']) }}</span> views</span>
+                </div>
 
-                @if($ok)
-                    <p class="mt-2 text-2xl font-semibold text-gray-900 tabular-nums leading-none">{{ $num($row['sessions']) }}</p>
-                    <div class="mt-2 flex items-center gap-4 text-xs text-gray-500">
-                        <span class="tabular-nums">{{ $num($row['users']) }} visitors</span>
-                        <span class="tabular-nums">{{ $num($row['page_views']) }} views</span>
-                    </div>
+                {{-- Said, not done quietly. These figures leave out most
+                     of what this property records, and a reader with no
+                     way to know that would take a filtered number for the
+                     whole picture.
 
-                    {{-- Said, not done quietly. These figures leave out most
-                         of what this property records, and a reader with no
-                         way to know that would take a filtered number for the
-                         whole picture.
-
-                         What was excluded is named in the service, not here.
-                         A list of countries on a management screen invites
-                         being read as a judgement about those places, when it
-                         is only ever a judgement about their traffic. --}}
-                    @if($row['excluded_countries'] ?? [])
-                        <p class="mt-1.5 text-xs text-gray-400">Excludes datacentre traffic.</p>
-                    @endif
-                @else
-                    <p class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium {{ $state['text'] }}">
-                        <span class="h-1.5 w-1.5 rounded-full {{ $state['dot'] }}"></span>
-                        {{ $state['label'] }}
-                    </p>
-                    @isset($row['message'])
-                        <p class="mt-1 text-xs text-gray-400">{{ $row['message'] }}</p>
-                    @endisset
+                     What was excluded is named in the service, not here.
+                     A list of countries on a management screen invites
+                     being read as a judgement about those places, when it
+                     is only ever a judgement about their traffic. --}}
+                @if($row['excluded_countries'] ?? [])
+                    <p class="mt-2 text-xs text-gray-400">Excludes datacentre traffic.</p>
                 @endif
             </div>
 
             @foreach($panels as $panel)
                 @php $max = (float) (collect($panel['rows'])->max('sessions') ?? 0); @endphp
-                <div class="px-5 py-3.5 {{ $loop->last ? 'flex-1' : 'border-b border-gray-100' }}">
-                    <p class="text-[11px] font-semibold uppercase tracking-wide text-gray-400">{{ $panel['title'] }}</p>
+                <div class="px-5 py-3 border-t border-gray-100 {{ $loop->last ? 'pb-4 flex-1' : '' }}">
+                    <p class="text-xs font-medium text-gray-500">{{ $panel['title'] }}</p>
 
                     @if(count($panel['rows']))
                         <div class="mt-2 space-y-1.5">
                             @foreach($panel['rows'] as $line)
                                 <div class="grid grid-cols-[minmax(5rem,9rem)_1fr_auto] items-center gap-2">
-                                    <span class="text-xs text-gray-600 truncate" title="{{ $line['label'] }}">{{ $line['label'] }}</span>
-                                    <span class="h-1.5 rounded-full bg-gray-100 overflow-hidden" role="presentation">
+                                    <span class="text-xs text-gray-700 truncate" title="{{ $line['label'] }}">{{ $line['label'] }}</span>
+                                    <span class="h-1.5 rounded-full dash-well overflow-hidden" role="presentation">
                                         <span class="block h-full rounded-full {{ $panel['fill'] }}"
                                               style="width: {{ $share($line['sessions'], $max) }}%"></span>
                                     </span>
-                                    <span class="text-xs tabular-nums text-gray-400 whitespace-nowrap">{{ $num($line['sessions']) }}</span>
+                                    <span class="text-xs tabular-nums text-gray-500 whitespace-nowrap">{{ $num($line['sessions']) }}</span>
                                 </div>
                             @endforeach
                         </div>
                     @else
-                        <p class="mt-1.5 text-xs text-gray-300">Nothing recorded in this range.</p>
+                        <p class="mt-1.5 text-xs text-gray-400">Nothing recorded in this range.</p>
                     @endif
                 </div>
             @endforeach
         </div>
     @empty
-        <div class="lg:col-span-2 xl:col-span-3 bg-white rounded-xl border border-gray-200 shadow-sm px-5 py-10 text-center">
-            <p class="text-sm text-gray-400">No websites yet.</p>
+        <div class="lg:col-span-2 xl:col-span-3 dash-card px-5 py-10 text-center">
+            <p class="text-sm text-gray-400">No website had visits in this range.</p>
         </div>
     @endforelse
 </div>
+
+@include('orders._not-reporting', ['silentRows' => $silent, 'states' => $states, 'title' => 'Websites not reporting visits'])
 
 </div>{{-- /busy --}}

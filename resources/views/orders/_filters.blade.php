@@ -5,7 +5,7 @@
 
      $filterTab keeps a tab other than Ecom Delivery on Show results;
      $showBasis false drops "Count orders by" where the source has no
-     choice of date. The stores are picked in the page banner
+     choice of date; $periodLabel renames "Show orders for". The stores are picked in the page banner
      (orders/_store-menu), whose boxes belong to this form by its id. --}}
 <form id="dash-filters" method="GET" action="{{ route('orders.dashboard') }}" @submit="busy = true"
       class="dash-card">
@@ -15,7 +15,7 @@
 
     {{-- The quick periods, as one control: the one in use is lifted out. --}}
     <div class="px-5 pt-4 pb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="text-sm font-medium text-gray-700">Show orders for</span>
+        <span class="text-sm font-medium text-gray-700">{{ $periodLabel ?? 'Show orders for' }}</span>
         <div class="inline-flex flex-wrap gap-1 rounded-full dash-well p-1" role="group" aria-label="Period">
             @foreach($presets as $key => $label)
                 <button type="submit" name="preset" value="{{ $key }}"
