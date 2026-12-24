@@ -72,6 +72,31 @@ class VisitorSessionsTabTest extends TestCase
         $response->assertSee('/summer-sale');
     }
 
+    /** The store menu narrows this tab too, and is shown on its banner. */
+    public function test_the_store_menu_narrows_the_websites(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'ga4_property_id' => '111']);
+        Store::create(['name' => 'Pari Gallery', 'shopify_domain' => 'parigallery.myshopify.com', 'ga4_property_id' => '222']);
+
+        $asked = [];
+        $reporter = $this->fakeReporter();
+        $this->app->instance(Ga4AnalyticsService::class, new Ga4AnalyticsService(function (string $property, array $requests) use (&$asked, $reporter) {
+            $asked[] = $property;
+
+            return $reporter($property, $requests);
+        }));
+
+        $html = $this->actingAs($this->admin)
+            ->get('/management-dashboard?tab=sessions&platforms[]=bluesalon')
+            ->assertOk()->getContent();
+
+        $this->assertSame(['111'], $asked);
+        $this->assertStringContainsString('data-store-menu', substr($html, strpos($html, '<header class="page-hero')));
+        $tab = substr($html, strpos($html, 'data-tab="sessions"'));
+        $this->assertStringContainsString('Blue Salon', $tab);
+        $this->assertStringNotContainsString('Pari Gallery', $tab);
+    }
+
     /** Its own dates, like the other tabs — and submitting must stay on this tab. */
     public function test_the_tab_carries_its_own_date_filter(): void
     {

@@ -210,7 +210,11 @@ class OrdersDashboardController extends Controller
         // Google Analytics, not Shopify: the traffic half of the picture, and
         // answered without either of the other two tabs' calls.
         if ($tab === 'sessions') {
-            $stores = Store::accessibleBy($user)->orderBy('name')->get();
+            // Narrowed by the same store menu as the other tabs.
+            [$stores, $unmatched] = $this->storesForPlatforms(
+                Store::accessibleBy($user)->orderBy('name')->get(),
+                $filters['platforms'],
+            );
             $rows   = $sessions->forStores($stores, $filters['from'], $filters['to']);
 
             // Websites that reported lead, busiest first; one that cannot
@@ -228,7 +232,9 @@ class OrdersDashboardController extends Controller
                 'bases'           => OrdersSummaryService::BASES,
                 'result'          => ['ok' => true, 'status' => 100, 'message' => '', 'data' => null],
                 'summary'         => null,
-                'platforms'       => $this->platformList(null, $filters['platforms']),
+                'platforms'       => $platforms = $this->platformList(null, $filters['platforms']),
+                'quietPlatforms'  => $this->quietPlatforms($platforms, $filters['platforms']),
+                'unmatched'       => $unmatched,
                 'fallback'        => null,
                 'workspace'       => null,
                 'analytics'       => null,
@@ -243,7 +249,11 @@ class OrdersDashboardController extends Controller
         // than the Ads API, so it sits behind the same key and the same store
         // access as Visitor Sessions — whoever sees one sees the other.
         if ($tab === 'google_ads') {
-            $stores = Store::accessibleBy($user)->orderBy('name')->get();
+            // Narrowed by the same store menu as the other tabs.
+            [$stores, $unmatched] = $this->storesForPlatforms(
+                Store::accessibleBy($user)->orderBy('name')->get(),
+                $filters['platforms'],
+            );
 
             // Google Ads' own figures wherever the sync script has posted the
             // store's account; GA4's only for the stores it has not, so GA4
@@ -274,7 +284,9 @@ class OrdersDashboardController extends Controller
                 'bases'           => OrdersSummaryService::BASES,
                 'result'          => ['ok' => true, 'status' => 100, 'message' => '', 'data' => null],
                 'summary'         => null,
-                'platforms'       => $this->platformList(null, $filters['platforms']),
+                'platforms'       => $platforms = $this->platformList(null, $filters['platforms']),
+                'quietPlatforms'  => $this->quietPlatforms($platforms, $filters['platforms']),
+                'unmatched'       => $unmatched,
                 'fallback'        => null,
                 'workspace'       => null,
                 'analytics'       => null,

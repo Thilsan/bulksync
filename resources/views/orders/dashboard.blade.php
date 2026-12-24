@@ -3,7 +3,7 @@
 @section('page-title', 'Management Dashboard')
 
 {{-- The stores, as a dropdown on the banner, on the tabs that filter by store. --}}
-@if(in_array($tab, ['orders', 'analytics'], true))
+@if(in_array($tab, ['orders', 'analytics', 'sessions', 'google_ads'], true))
     @section('page-hero-aside')
         @include('orders._store-menu')
     @endsection

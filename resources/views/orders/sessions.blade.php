@@ -55,6 +55,14 @@
 
 <div x-show="!busy" class="space-y-5">
 
+{{-- A picked store with no website behind it would otherwise just be
+     missing, which reads as "it had nothing". --}}
+@if(!empty($unmatched))
+    <div class="dash-card !rounded-2xl px-4 py-3 text-sm text-gray-600">
+        No website connected for: {{ implode(', ', $unmatched) }}
+    </div>
+@endif
+
 {{-- ── Headline: four small cards ───────────────────────────────────────── --}}
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <div class="dash-solid p-5 flex flex-col">

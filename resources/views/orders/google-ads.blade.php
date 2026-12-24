@@ -77,6 +77,14 @@
 
 <div x-show="!busy" class="space-y-5">
 
+{{-- A picked store with no website behind it would otherwise just be
+     missing, which reads as "it had nothing". --}}
+@if(!empty($unmatched))
+    <div class="dash-card !rounded-2xl px-4 py-3 text-sm text-gray-600">
+        No website connected for: {{ implode(', ', $unmatched) }}
+    </div>
+@endif
+
 {{-- ── Headline, across every website with spend ────────────────────────── --}}
 @php
     $c = $totals['current'];

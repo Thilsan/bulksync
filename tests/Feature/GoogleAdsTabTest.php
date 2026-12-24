@@ -88,6 +88,23 @@ class GoogleAdsTabTest extends TestCase
         $this->app->instance(GoogleAdsViaGa4Service::class, new GoogleAdsViaGa4Service($reporter));
     }
 
+    /** The store menu narrows this tab too: only the picked store's property is asked. */
+    public function test_the_store_menu_narrows_the_websites(): void
+    {
+        $this->store('Blue Salon', '111');
+        $this->store('Pari Gallery', '222');
+        $seen = [];
+        $this->useReporter($this->reporter(['500', '250', '10000', '2', '12', '2000'], null, [], [], $seen));
+
+        $html = $this->actingAs($this->admin)
+            ->get('/management-dashboard?tab=google_ads&platforms[]=bluesalon')
+            ->assertOk()->getContent();
+
+        $this->assertSame(['111'], array_map('strval', array_keys($seen)));
+        $this->assertStringContainsString('data-store-menu', substr($html, strpos($html, '<header class="page-hero')));
+        $this->assertStringNotContainsString('Pari Gallery', substr($html, strpos($html, 'data-tab="google_ads"')));
+    }
+
     // ── Shaping ──────────────────────────────────────────────────────────────
 
     public function test_totals_roas_and_the_comparison_are_shaped_from_the_reports(): void
