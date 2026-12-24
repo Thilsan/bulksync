@@ -693,6 +693,15 @@ class OrdersDashboardController extends Controller
             ->values()
             ->all();
 
+        // Every store that is still selling, all ticked, is the same as All
+        // stores: no filter, so the menu does not keep long-quiet stores in
+        // view just because they were ticked along with the rest.
+        $known  = array_values(array_diff(Cache::get(self::PLATFORM_CACHE, []), self::EXCLUDED_PLATFORMS));
+        $active = array_values(array_diff($known, $this->quietPlatforms($known, [])));
+        if ($platforms && $active && ! array_diff($active, $platforms)) {
+            $platforms = [];
+        }
+
         $days = (int) $from->diffInDays($to) + 1;
 
         return [

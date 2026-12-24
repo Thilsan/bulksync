@@ -709,6 +709,25 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringNotContainsString('value="wcmq"', $hero);
     }
 
+    /** Ticking every store that is still selling is the same as All stores. */
+    public function test_every_selling_store_ticked_counts_as_all_stores(): void
+    {
+        $this->fakeOk();
+        $this->travelTo('2026-12-24 09:00:00');
+        \Illuminate\Support\Facades\Cache::put('orders_dashboard.platforms', ['bluesalon', 'wcmq'], now()->addDay());
+        \Illuminate\Support\Facades\Cache::forever('orders_summary:platform_last_seen', ['bluesalon' => '2026-12-24', 'wcmq' => '2026-08-01']);
+
+        $html = $this->actingAs($this->admin)
+            ->get(route('orders.dashboard', ['platforms' => ['bluesalon', 'wcmq']]))
+            ->assertOk()->getContent();
+
+        $hero = $this->banner($html);
+        $this->assertStringContainsString('All stores', $hero);
+        $this->assertStringNotContainsString('value="wcmq"', $hero);
+        $this->assertStringNotContainsString('Pick every one', $hero);
+        Http::assertSent(fn (Request $r) => ! str_contains($r->url(), 'platform='));
+    }
+
     /** A picked store stays in the menu even with no orders, so it can be unpicked. */
     public function test_a_picked_store_with_no_orders_stays_in_the_menu(): void
     {

@@ -29,8 +29,6 @@
             <p class="text-sm font-semibold text-gray-800">Stores</p>
             <div class="flex items-center gap-3 text-xs font-medium">
                 <button type="button" class="text-brand-700 hover:underline" @click="picked = []">All stores</button>
-                <button type="button" class="text-gray-500 hover:underline"
-                        @click="picked = [...$root.querySelectorAll('input[name=\'platforms[]\']')].map(c => c.value)">Pick every one</button>
             </div>
         </div>
         <input type="search" x-ref="find" x-model="q" @input="measure()" placeholder="Find a store"
