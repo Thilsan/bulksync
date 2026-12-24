@@ -85,6 +85,33 @@ class OrderCancellationsTest extends TestCase
             ->assertJsonPath('orders.0.staff_note', null);
     }
 
+    /** Since the delivery app sends its reason and note, those are shown. */
+    public function test_the_delivery_apps_reason_and_note_are_shown(): void
+    {
+        Store::create(['name' => 'Cole Haan', 'shopify_domain' => 'ch.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = $this->fake([[
+            'id' => '3', 'number' => 'CHQ11200',
+            'reason' => 'CUSTOMER', 'staff_note' => 'Cancelled from the AIH Delivery dashboard (#11200). Reason: Wrong size. Note: wants a 42', 'payment' => 'VOIDED',
+            'cancelled_at' => '2026-12-24T10:27:00Z', 'total' => 400.0, 'currency' => 'QAR', 'url' => null,
+        ]]);
+        $this->app->instance(OrderCancellationsService::class, new OrderCancellationsService(fn ($s) => $fake));
+
+        $this->actingAs($this->admin)
+            ->getJson(route('orders.dashboard.cancellations', ['from' => '2026-12-01', 'to' => '2026-12-24']))
+            ->assertOk()
+            ->assertJsonPath('orders.0.reason_label', 'Wrong size')
+            ->assertJsonPath('orders.0.staff_note', 'wants a 42');
+    }
+
+    public function test_delivery_app_notes_are_read_in_every_shape(): void
+    {
+        $this->assertNull(OrderCancellationsService::fromDeliveryApp('Customer requested to cancel the order.'));
+        $this->assertSame(['reason' => null, 'note' => null], OrderCancellationsService::fromDeliveryApp('Cancelled from the AIH Delivery dashboard (#11127)'));
+        $this->assertSame(['reason' => 'Item out of stock', 'note' => null], OrderCancellationsService::fromDeliveryApp('Cancelled from the AIH Delivery dashboard (#1). Reason: Unavailable physically'));
+        $this->assertSame(['reason' => 'Customer did not answer the call', 'note' => 'tried 3 times. no answer'], OrderCancellationsService::fromDeliveryApp('Cancelled from the AIH Delivery dashboard (#1). Reason: Customer didn’t answer call. Note: tried 3 times. no answer'));
+    }
+
     public function test_a_failing_store_is_named_and_unconnected_ones_are_skipped(): void
     {
         Store::create(['name' => 'Broken Shop', 'shopify_domain' => 'broken.myshopify.com', 'shopify_access_token' => 't']);

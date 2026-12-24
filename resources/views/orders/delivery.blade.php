@@ -542,7 +542,7 @@
         {{-- What the two reasons that are not a choice mean, only when they appear. --}}
         <div class="mt-4 space-y-1 text-xs text-gray-500">
             <p x-show="reasons.some(r => r.label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}')">
-                <span class="font-medium text-gray-700">Cancelled by the delivery team</span> means staff cancelled the order in the delivery app, which does not ask for a reason.
+                <span class="font-medium text-gray-700">Cancelled by the delivery team</span> means the order was cancelled in the delivery app before it started passing on the reason staff pick.
             </p>
             <p x-show="reasons.some(r => r.label === 'No reason given')">
                 <span class="font-medium text-gray-700">No reason given</span> means the order was cancelled in Shopify without choosing or writing a reason.
@@ -574,7 +574,7 @@
                         <td class="px-6 py-2.5 text-gray-700" x-text="o.reason_label"></td>
                         {{-- Shopify's note box is optional, so an empty one is said in words, not a dash. --}}
                         <td class="px-6 py-2.5" :class="o.staff_note ? 'text-gray-600' : 'text-gray-400 italic'"
-                            x-text="o.staff_note || (o.reason_label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}' ? 'The delivery app does not ask for a note' : 'No note written')"></td>
+                            x-text="o.staff_note || (o.reason_label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}' ? 'Cancelled in the delivery app before notes were sent' : 'No note written')"></td>
                         <td class="px-6 py-2.5 text-right text-gray-500 whitespace-nowrap" x-text="o.cancelled_at ? when(o.cancelled_at) : '—'"></td>
                         <td class="px-6 py-2.5 text-right tabular-nums text-gray-800 whitespace-nowrap" x-text="money(o)"></td>
                     </tr>

@@ -44,6 +44,23 @@ class OrderCancellationsService
     public const DELIVERY_APP_REASON = 'Cancelled by the delivery team';
 
     /**
+     * The reasons the delivery app makes staff pick, in plain words. Since
+     * it started sending them (with the note staff must now write), its
+     * staff note reads "Cancelled from the AIH Delivery dashboard (#11127).
+     * Reason: Wrong size. Note: wants a 42".
+     */
+    public const DELIVERY_APP_REASONS = [
+        'Dislike style'                 => 'Customer did not like the style',
+        'Wrong size'                    => 'Wrong size',
+        'Long delivery time'            => 'Delivery took too long',
+        'Customer didn’t answer call'   => 'Customer did not answer the call',
+        'Unavailable physically'        => 'Item out of stock',
+        'Customer returned to store'    => 'Customer returned it to the store',
+        'Customer changed his/her mind' => 'Customer changed their mind',
+        'Test Order'                    => 'Test order',
+    ];
+
+    /**
      * Builds the per-store Shopify client. A plain callable so tests can swap
      * in a stub that never touches the network.
      *
@@ -91,10 +108,12 @@ class OrderCancellationsService
             foreach ($rows as $row) {
                 $label = self::reason($row['reason'] ?? null, $row['staff_note'] ?? null);
 
-                // The delivery app's own note says nothing the reason does not
-                // already, so it is not repeated as if somebody had typed it.
-                if ($label === self::DELIVERY_APP_REASON) {
-                    $row['staff_note'] = null;
+                // Cancelled in the delivery app: its reason and note, when it
+                // sent them, replace its automatic note; older ones only say
+                // where they came from.
+                if ($app = self::fromDeliveryApp($row['staff_note'] ?? null)) {
+                    $label = $app['reason'] ?? self::DELIVERY_APP_REASON;
+                    $row['staff_note'] = $app['note'];
                 }
 
                 $orders[] = $row + [
@@ -107,6 +126,33 @@ class OrderCancellationsService
         usort($orders, fn ($a, $b) => strcmp($b['cancelled_at'], $a['cancelled_at']));
 
         return ['orders' => $orders, 'failed' => $failed];
+    }
+
+    /**
+     * The reason and note inside a staff note the delivery app wrote, or
+     * null for a note it did not write.
+     *
+     * @return array{reason: ?string, note: ?string}|null
+     */
+    public static function fromDeliveryApp(?string $staffNote): ?array
+    {
+        $staffNote = trim((string) $staffNote);
+
+        if (! preg_match(self::DELIVERY_APP_NOTE, $staffNote)) {
+            return null;
+        }
+
+        if (! preg_match('/\. Reason: (.+?)(?:\. Note: (.*))?$/su', $staffNote, $m)) {
+            return ['reason' => null, 'note' => null];
+        }
+
+        $reason = trim($m[1]);
+        $note   = trim($m[2] ?? '');
+
+        return [
+            'reason' => self::DELIVERY_APP_REASONS[$reason] ?? $reason,
+            'note'   => $note !== '' ? $note : null,
+        ];
     }
 
     /** The part of a Shopify failure worth putting on a dashboard. */
