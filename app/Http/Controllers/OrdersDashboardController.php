@@ -218,6 +218,10 @@ class OrdersDashboardController extends Controller
             );
             $rows   = $this->named($sessions->forStores($stores, $filters['from'], $filters['to']), $stores);
 
+            // Orders placed on each website in the same dates, to set beside its visits.
+            $placed = $this->ordersByStore($orders, $filters, $stores);
+            $rows   = array_map(fn ($row) => $row + ['orders' => $placed[$row['store_id']] ?? null], $rows);
+
             // Websites that reported lead, busiest first; one that cannot
             // answer has no session count to sort by and falls to the end.
             $rows = collect($rows)
@@ -415,6 +419,44 @@ class OrdersDashboardController extends Controller
                 ->map(fn ($row) => ['sessions' => (int) $row['sessions'], 'users' => (int) $row['users'], 'page_views' => (int) $row['page_views']])
                 ->all(),
         ]);
+    }
+
+    /**
+     * Orders placed on each store's website in the filter's dates, by store
+     * id, from the same orders service as Ecom Delivery. Asked by order date
+     * whatever that tab counts by, since a visit turns into an order when it
+     * is placed. With the default basis this is the very answer Ecom Delivery
+     * has just cached, so it usually costs nothing.
+     *
+     * A store the orders service does not cover is left out rather than
+     * given a zero, which would read as a website that sold nothing.
+     *
+     * @return array<int, int>|null  null when the service cannot answer
+     */
+    private function ordersByStore(OrdersSummaryService $orders, array $filters, $stores): ?array
+    {
+        if (! $orders->configured()) {
+            return null;
+        }
+
+        $result = $orders->fetch($this->query(['basis' => 'created'] + $filters));
+        if (! $result['ok'] || ! \is_array($result['data'] ?? null)) {
+            return null;
+        }
+
+        $covered = $result['data']['filters']['platforms'] ?? [];
+        $counts  = collect($result['data']['by_platform'] ?? [])->mapWithKeys(fn ($r) => [(string) $r['platform'] => (int) $r['orders']]);
+        $known   = $this->knownSlugs($covered);
+
+        $out = [];
+        foreach ($stores as $store) {
+            $slug = OrdersSummary::platformFor($store->name, $store->shopify_domain, $known);
+            if ($slug !== null && (\in_array($slug, $covered, true) || $counts->has($slug))) {
+                $out[$store->id] = (int) ($counts[$slug] ?? 0);
+            }
+        }
+
+        return $out;
     }
 
     /**

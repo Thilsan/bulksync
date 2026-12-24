@@ -61,6 +61,13 @@
         'platforms' => $filters['platforms'],
     ]) : null;
     $perVisit = $totals['sessions'] > 0 ? $totals['page_views'] / $totals['sessions'] : null;
+
+    // Orders per 100 visits, across the websites the orders service covers.
+    $per100   = fn ($orders, $visits) => $visits > 0 ? $orders / $visits * 100 : null;
+    $per100Words = fn ($r) => $r === null ? '—' : ($r >= 10 ? number_format($r) : number_format($r, 1));
+    $withOrders = $reporting->filter(fn ($r) => ($r['orders'] ?? null) !== null);
+    $allRate    = $withOrders->isNotEmpty() ? $per100($withOrders->sum('orders'), $withOrders->sum('sessions')) : null;
+    $orderHint  = 'Orders placed on the website for every 100 visits. 1.5 means about 3 orders from every 200 visits. Orders come from the delivery system, by order date.';
 @endphp
 <div x-show="!busy" class="space-y-5" x-data="dashPrev(@js($prevUrl))">
 
@@ -80,6 +87,12 @@
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['sessions']) }}</p>
         <p class="mt-1 text-xs text-gray-500">{{ $totals['reporting'] . ' of ' . $totals['total'] . ' websites reporting' }}</p>
+        @if($allRate !== null)
+            <p class="mt-1.5 flex items-center gap-1.5 text-xs text-gray-600" data-orders-per-visit>
+                <span><span class="font-semibold text-gray-900">{{ $per100Words($allRate) }}</span> orders per 100 visits</span>
+                @include('orders._hint', ['label' => 'orders per 100 visits', 'text' => $orderHint])
+            </p>
+        @endif
         @if($totals['sessions'] > 0)
             <div class="mt-auto pt-3">
                 <div class="flex h-2.5 rounded-full overflow-hidden dash-well gap-0.5" role="presentation">
@@ -194,6 +207,11 @@
                 <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-gray-600">
                     <span class="rounded-full dash-well px-2.5 py-1 tabular-nums"><span class="font-semibold text-gray-800">{{ $num($row['users']) }}</span> visitors</span>
                     <span class="rounded-full dash-well px-2.5 py-1 tabular-nums"><span class="font-semibold text-gray-800">{{ $num($row['page_views']) }}</span> views</span>
+                    @if(($row['orders'] ?? null) !== null)
+                        <span class="rounded-full {{ $tint['tile'] }} px-2.5 py-1 tabular-nums" title="{{ $num($row['orders']) }} {{ Str::plural('order', $row['orders']) }} from {{ $num($row['sessions']) }} visits">
+                            <span class="font-semibold text-gray-800">{{ $per100Words($per100($row['orders'], $row['sessions'])) }}</span> orders per 100 visits
+                        </span>
+                    @endif
                 </div>
 
                 {{-- Said, not done quietly. These figures leave out most

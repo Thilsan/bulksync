@@ -6,6 +6,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\Ga4AnalyticsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
@@ -22,6 +23,11 @@ class VisitorSessionsTabTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // The tab sets orders beside visits. Never the real orders service
+        // from a test: off unless a test turns it on, and nothing gets out.
+        config(['services.orders_api.token' => null, 'services.orders_api.url' => 'https://orders.test/orders_summary.php']);
+        Http::preventStrayRequests();
 
         $this->admin = User::create([
             'name' => 'Ada Okonkwo', 'email' => 'ada@example.test',
@@ -217,5 +223,29 @@ class VisitorSessionsTabTest extends TestCase
             ->assertOk()
             ->assertJsonPath('totals.sessions', 800)
             ->assertJsonPath("stores.{$blue->id}.sessions", 800);
+    }
+
+    /** Orders from the delivery system, set beside each website's visits. */
+    public function test_each_website_shows_orders_per_100_visits(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'ga4_property_id' => '111']);
+        Store::create(['name' => 'Mosafer', 'shopify_domain' => 'mosafer.myshopify.com', 'ga4_property_id' => '222']);
+
+        config(['services.orders_api.token' => 't']);
+        Http::fake(['orders.test/*' => Http::response(['status_code' => 100, 'message' => '', 'data' => [
+            'filters'     => ['from' => '2026-08-01', 'to' => '2026-08-31', 'platforms' => ['bluesalon'], 'granularity' => 'daily', 'date_basis' => 'created'],
+            'totals'      => ['total_orders' => 15],
+            'by_platform' => [['platform' => 'bluesalon', 'orders' => 15]],
+        ]])]);
+        $this->app->instance(Ga4AnalyticsService::class, new Ga4AnalyticsService($this->fakeReporter(1000)));
+
+        $html = $this->actingAs($this->admin)
+            ->get('/management-dashboard?tab=sessions&preset=custom&from=2026-08-01&to=2026-08-31')
+            ->assertOk()->getContent();
+
+        // 15 orders from 1,000 visits; Mosafer is not in the delivery system, so it gets no figure at all.
+        $this->assertMatchesRegularExpression('/data-orders-per-visit>\s*<span><span[^>]*>1\.5<\/span> orders per 100 visits/', $html);
+        $this->assertSame(1, substr_count($html, '</span> orders per 100 visits') - 1);
+        Http::assertSent(fn ($r) => ($r->data()['date_basis'] ?? null) === 'created');
     }
 }
