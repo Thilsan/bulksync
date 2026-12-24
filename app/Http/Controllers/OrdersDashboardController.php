@@ -195,7 +195,7 @@ class OrdersDashboardController extends Controller
                 'result'          => ['ok' => true, 'status' => 100, 'message' => '', 'data' => null],
                 'summary'         => null,
                 'platforms'       => $platforms,
-                'quietPlatforms'  => $this->quietPlatforms($platforms, $stores, $rows, $filters['platforms']),
+                'quietPlatforms'  => $this->quietPlatforms($platforms, $filters['platforms']),
                 'fallback'        => null,
                 'workspace'       => null,
                 'analytics'       => $rows,
@@ -305,6 +305,10 @@ class OrdersDashboardController extends Controller
         }
 
         $summary = $result['ok'] && $result['data'] ? $this->shape($result['data'], $previous['data'] ?? null) : null;
+        if ($result['ok'] && $result['data']) {
+            $this->noteActivity($result['data']);
+        }
+        $platforms = $this->platformList($result['data'] ?? null, $filters['platforms']);
 
         return view('orders.dashboard', [
             'tab'       => $tab,
@@ -314,9 +318,9 @@ class OrdersDashboardController extends Controller
             'bases'     => OrdersSummaryService::BASES,
             'result'    => $result,
             'summary'   => $summary,
-            'platforms' => $this->platformList($result['data'] ?? null, $filters['platforms']),
-            // Stores that sold nothing in this range, left out of the store menu.
-            'quietPlatforms' => array_values(array_diff($summary['dormant'] ?? [], $filters['platforms'])),
+            'platforms' => $platforms,
+            // Stores with no orders for a long while, left out of the store menu.
+            'quietPlatforms' => $this->quietPlatforms($platforms, $filters['platforms']),
             'fallback'  => $this->fallbackRange($filters),
             'workspace' => null,
             'analytics' => null,
@@ -515,27 +519,66 @@ class OrdersDashboardController extends Controller
      * @return array{0: \Illuminate\Support\Collection<int, Store>, 1: list<string>}
      */
     /**
-     * The stores to leave out of the store menu on Ecom Order Analytics: those
-     * with no orders in the range, or that could not be read. Only known when
-     * every store was asked, and a picked store always stays in the menu.
+     * The last day each store was seen with orders, from the orders service's
+     * answers. One small entry per store, so it never grows past the store list.
+     */
+    private const LAST_SEEN_KEY = 'orders_summary:platform_last_seen';
+
+    /** A store with no orders for this many days is left out of the store menu. */
+    private const ACTIVE_DAYS = 60;
+
+    /**
+     * Notes the stores with orders in this answer. Only short ranges count:
+     * an "all time" answer would mark a store that last sold a year ago as
+     * seen today.
+     */
+    private function noteActivity(array $data): void
+    {
+        $from = $data['filters']['from'] ?? null;
+        $to   = $data['filters']['to'] ?? null;
+
+        if (! $from || ! $to || Carbon::parse($from)->diffInDays(Carbon::parse($to)) > 62) {
+            return;
+        }
+
+        $seen    = Cache::get(self::LAST_SEEN_KEY, []);
+        $changed = false;
+
+        foreach ($data['by_platform'] ?? [] as $row) {
+            $p = $row['platform'] ?? null;
+            if ($p && (int) ($row['orders'] ?? 0) > 0 && ($seen[$p] ?? '') < $to) {
+                $seen[$p] = $to;
+                $changed  = true;
+            }
+        }
+
+        if ($changed) {
+            Cache::forever(self::LAST_SEEN_KEY, $seen);
+        }
+    }
+
+    /**
+     * The stores to leave out of the store menu: none seen with orders in the
+     * last ACTIVE_DAYS days. The same on every tab and whatever the range, so
+     * the menu does not shrink on a quiet day. Nothing is left out until the
+     * first answer has been noted, and a picked store always stays.
      *
      * @param  list<string>  $platforms
-     * @param  \Illuminate\Support\Collection<int, Store>  $stores
-     * @param  list<array<string, mixed>>  $rows
      * @param  list<string>  $picked
      * @return list<string>
      */
-    private function quietPlatforms(array $platforms, $stores, array $rows, array $picked): array
+    private function quietPlatforms(array $platforms, array $picked): array
     {
-        if ($picked) {
+        $seen = Cache::get(self::LAST_SEEN_KEY, []);
+
+        if (! $seen) {
             return [];
         }
 
-        $selling = collect($rows)->filter(fn ($r) => $r['status'] === 'ok' && (int) ($r['orders'] ?? 0) > 0)->pluck('store_id')->all();
-        $live    = $stores->filter(fn ($s) => \in_array($s->id, $selling, true));
+        $cutoff = Carbon::today()->subDays(self::ACTIVE_DAYS)->format('Y-m-d');
 
         return collect($platforms)
-            ->reject(fn ($p) => $live->contains(fn ($s) => OrdersSummary::storeIsPlatform($s->name, $s->shopify_domain, $p)))
+            ->reject(fn ($p) => ($seen[$p] ?? '') >= $cutoff || \in_array($p, $picked, true))
             ->values()
             ->all();
     }

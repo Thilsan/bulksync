@@ -664,13 +664,14 @@ class OrdersDashboardTest extends TestCase
     }
 
     /**
-     * A store with no orders in the range is left out: not named under the
-     * store list, and not offered in the store menu, where picking it would
-     * only show an empty page.
+     * A store with no orders is left out: not named under the store list,
+     * and not offered in the store menu, where picking it would only show an
+     * empty page.
      */
     public function test_stores_with_no_orders_are_hidden(): void
     {
         $this->fakeOk();
+        $this->travelTo('2026-09-02 09:00:00');   // just after the fixture's August
 
         $html = $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))
@@ -683,6 +684,29 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('value="bluesalon"', $hero);
         $this->assertStringNotContainsString('value="wcmq"', $hero);
         $this->assertStringNotContainsString('WCMQ', $this->between($html, 'id="delivery-stores"', 'id="delivery-paid"'));
+    }
+
+    /**
+     * The menu does not shrink on a quiet day: a store that sold within the
+     * last 60 days stays, whatever range is on screen. One that has not is
+     * left out.
+     */
+    public function test_the_store_menu_keeps_stores_that_sold_in_the_last_60_days(): void
+    {
+        $this->fakeOk();
+        $this->travelTo('2026-12-24 09:00:00');
+
+        \Illuminate\Support\Facades\Cache::forever('orders_summary:platform_last_seen', [
+            'wcmq' => '2026-12-04', 'bluesalon' => '2026-12-24',   // wcmq quiet now, but sold this month
+        ]);
+        $hero = $this->banner($this->actingAs($this->admin)->get(route('orders.dashboard', ['preset' => 'year']))->assertOk()->getContent());
+        $this->assertStringContainsString('value="wcmq"', $hero);
+
+        \Illuminate\Support\Facades\Cache::forever('orders_summary:platform_last_seen', [
+            'wcmq' => '2026-09-01', 'bluesalon' => '2026-12-24',   // nothing since September
+        ]);
+        $hero = $this->banner($this->actingAs($this->admin)->get(route('orders.dashboard', ['preset' => 'year']))->assertOk()->getContent());
+        $this->assertStringNotContainsString('value="wcmq"', $hero);
     }
 
     /** A picked store stays in the menu even with no orders, so it can be unpicked. */
