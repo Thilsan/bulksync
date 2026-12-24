@@ -142,12 +142,28 @@
             </span>
         </div>
         <div class="px-5 pt-3 pb-3 overflow-x-auto">
-            <div class="flex items-end gap-1 h-40" style="min-width: {{ max(300, count($trend) * 18) }}px">
+            {{-- Each bar carries its figure on top, shortened (1.2k) so it fits;
+                 the exact amounts are in the table below and on hover. --}}
+            @php
+                $short = function ($v) {
+                    $v = (float) $v;
+                    if ($v >= 10000) return number_format($v / 1000) . 'k';
+                    if ($v >= 1000)  return rtrim(rtrim(number_format($v / 1000, 1), '0'), '.') . 'k';
+                    return number_format($v);
+                };
+            @endphp
+            <div class="flex items-end gap-1.5 h-48 pt-5" style="min-width: {{ max(300, count($trend) * 40) }}px" data-ads-trend>
                 @foreach($trend as $p)
-                    <div class="flex-1 flex items-end justify-center gap-[2px] h-full"
+                    <div class="flex-1 flex items-end justify-center gap-[3px] h-full"
                          title="{{ $p['label'] }} — spend {{ $money($p['cost']) }}, revenue {{ $money($p['revenue']) }}">
-                        <div class="w-1/2 fill-peach rounded-full" style="height: {{ $p['cost'] > 0 ? $share($p['cost'], $peak) : 0 }}%"></div>
-                        <div class="w-1/2 fill-blue rounded-full" style="height: {{ $p['revenue'] > 0 ? $share($p['revenue'], $peak) : 0 }}%"></div>
+                        @foreach([['v' => $p['cost'], 'fill' => 'fill-peach', 'tone' => 'tone-peach'], ['v' => $p['revenue'], 'fill' => 'fill-blue', 'tone' => 'tone-blue']] as $bar)
+                            <div class="flex-1 max-w-[16px] h-full flex flex-col items-center justify-end">
+                                @if($bar['v'] > 0)
+                                    <span class="mb-1 text-[10px] font-semibold leading-none tabular-nums whitespace-nowrap {{ $bar['tone'] }}">{{ $short($bar['v']) }}</span>
+                                @endif
+                                <div class="w-full rounded-full {{ $bar['fill'] }}" style="height: {{ $bar['v'] > 0 ? $share($bar['v'], $peak) : 0 }}%"></div>
+                            </div>
+                        @endforeach
                     </div>
                 @endforeach
             </div>
