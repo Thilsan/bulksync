@@ -1521,4 +1521,21 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('Orders down 25% on', $strip);
         $this->assertStringContainsString('No orders from WCMQ', $strip);
     }
+
+    /**
+     * Each store's share cancelled is worked out in the browser from the
+     * cancelled orders list, which already names each order's store, so it
+     * costs no second request.
+     */
+    public function test_each_store_gets_its_cancellation_rate_from_the_cancelled_list(): void
+    {
+        $this->fakeOk();
+
+        $html = $this->augustPage();
+        $stores = $this->between($html, 'id="delivery-stores"', '</section>');
+
+        $this->assertStringContainsString('@cancel-counts.window="cut = $event.detail"', $stores);
+        $this->assertStringContainsString("cut['Bluesalon']", $stores);
+        $this->assertStringContainsString("new CustomEvent('cancel-counts'", $html);
+    }
 }

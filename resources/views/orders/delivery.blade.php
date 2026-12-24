@@ -495,7 +495,7 @@
             $initials = fn ($n) => collect(preg_split('/\s+/', trim(preg_replace('/[^\pL\pN ]+/u', ' ', $n))))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->join('') ?: '?';
         @endphp
         {{-- Two columns, ranked down the first and on down the second. --}}
-        <ol class="px-5 pb-2 sm:columns-2 gap-x-8">
+        <ol class="px-5 pb-2 sm:columns-2 gap-x-8" x-data="{ cut: null, overall: {{ $total > 0 ? round($counts['cancelled'] / $total * 100, 2) : 0 }} }" @cancel-counts.window="cut = $event.detail">
             @foreach($stores as $i => $row)
                 @php $name = \App\Support\OrdersSummary::platform($row['platform']); @endphp
                 <li class="grid grid-cols-[2rem_1fr_auto] items-center gap-3 py-1.5 border-b border-gray-100 break-inside-avoid" data-name="{{ $name }}">
@@ -518,7 +518,18 @@
                                 <span>{{ $pct($row['share_of_orders']) }}</span>
                             </span>
                         </span>
-                        <span class="mt-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-400" style="width: {{ $share((int) $row['orders'], $topStore) }}%"></span></span>
+                        <span class="mt-1 flex items-center gap-2">
+                            <span class="flex-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-400" style="width: {{ $share((int) $row['orders'], $topStore) }}%"></span></span>
+                            {{-- Filled in once the cancelled orders below have loaded, for stores with any.
+                                 Rose when above the rate across all stores. --}}
+                            <template x-if="cut && cut[@js($name)]">
+                                <span class="text-[11px] leading-none tabular-nums whitespace-nowrap"
+                                      x-data="{ rate: (cut[@js($name)] || 0) / {{ max(1, (int) $row['orders']) }} * 100 }"
+                                      :class="rate > overall && rate > 0 ? 'text-rose-600 font-medium' : 'text-gray-400'"
+                                      :title="(cut[@js($name)] || 0) + ' of {{ (int) $row['orders'] }} orders cancelled or failed'"
+                                      x-text="(rate >= 10 ? Math.round(rate) : rate.toFixed(1)) + '% cancelled'" data-cancel-rate></span>
+                            </template>
+                        </span>
                     </span>
                     <span class="text-sm font-semibold text-gray-900 tabular-nums text-right min-w-[2.5rem]">{{ $num($row['orders']) }}</span>
                 </li>
@@ -585,7 +596,16 @@
              this.loading = true; this.failed = false;
              fetch('{{ route('orders.dashboard.cancellations', ['from' => $filters['from']->format('Y-m-d'), 'to' => $filters['to']->format('Y-m-d'), 'basis' => $filters['basis'], 'platforms' => $filters['platforms']]) }}', { headers: { 'Accept': 'application/json' } })
                  .then(r => r.ok ? r.json() : Promise.reject())
-                 .then(d => { this.orders = d.orders; this.stores = d.failed; this.unmatched = d.unmatched || []; this.source = d.source || 'shopify'; })
+                 .then(d => {
+                     this.orders = d.orders; this.stores = d.failed; this.unmatched = d.unmatched || []; this.source = d.source || 'shopify';
+                     // Each store's share cancelled, for Orders by store. Only from the delivery
+                     // list, which is exactly what the Cancelled card counts; Shopify's own would not add up.
+                     if (this.source === 'delivery') {
+                         const byStore = {};
+                         this.orders.forEach(o => { byStore[o.store] = (byStore[o.store] || 0) + 1; });
+                         window.dispatchEvent(new CustomEvent('cancel-counts', { detail: byStore }));
+                     }
+                 })
                  .catch(() => { this.failed = true; })
                  .finally(() => { this.loading = false; });
          },
