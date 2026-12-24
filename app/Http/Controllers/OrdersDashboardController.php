@@ -889,6 +889,17 @@ class OrdersDashboardController extends Controller
             ],
             'previous' => $before,
 
+            // The period before, as the same groups and per store, so each
+            // card and each store can say whether it went up or down. Null
+            // when there is no period before (all time) or it failed.
+            'previous_counts'    => $before !== null ? OrdersSummary::outcomeCounts($previous['by_status'] ?? []) : null,
+            'previous_platforms' => $before !== null
+                ? collect($previous['by_platform'] ?? [])
+                    ->reject(fn ($row) => \in_array($row['platform'] ?? null, self::EXCLUDED_PLATFORMS, true))
+                    ->mapWithKeys(fn ($row) => [(string) $row['platform'] => (int) ($row['orders'] ?? 0)])
+                    ->all()
+                : null,
+
             'series'   => OrdersSummary::series(
                 $data['by_period'] ?? [],
                 $data['filters']['from'] ?? '',

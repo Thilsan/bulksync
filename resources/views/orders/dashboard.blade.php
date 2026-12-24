@@ -108,6 +108,7 @@
     html.dark .tile-peach { background: rgba(224,138,107,.17); } html.dark .tone-peach { color: #f0b49d; }
     html.dark .dash-hatch { background-image: repeating-linear-gradient(135deg, rgba(148,163,184,.14) 0 2px, transparent 2px 7px); }
     html.dark .ring-track { stroke: rgba(255,255,255,.07); }
+    html.dark [data-attention] .bg-rose-50 { background-color: rgba(244,63,94,.14); } html.dark [data-attention] .text-rose-800 { color: #fda4af; }
 </style>
 <div class="space-y-5 dash-bg" x-data="{ busy: false, going: null }">
 

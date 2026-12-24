@@ -1457,4 +1457,68 @@ class OrdersDashboardTest extends TestCase
 
         return array_map('trim', $found[1]);
     }
+
+    // ── Needs attention ──────────────────────────────────────────────────────
+
+    /** August as the fixture has it, July with the given changes. */
+    private function fakeAugustAndJuly(array $august, array $july): void
+    {
+        Http::fake(['orders.test/*' => fn (Request $r) => Http::response(
+            $this->payload(($r->data()['from'] ?? '') === '2026-08-01' ? $august : $july)
+        )]);
+    }
+
+    private function augustPage(): string
+    {
+        return $this->actingAs($this->admin)
+            ->get(route('orders.dashboard', ['preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31']))
+            ->assertOk()->getContent();
+    }
+
+    public function test_nothing_to_act_on_shows_no_attention_strip(): void
+    {
+        $this->fakeOk();
+
+        $this->assertStringNotContainsString('data-attention>', $this->augustPage());
+    }
+
+    public function test_orders_back_at_the_hub_and_failed_deliveries_need_attention(): void
+    {
+        $ids    = ['FullFilled' => 10, 'Returned to Delivery Hub & Hold' => 12, 'Cancelled' => 6, 'Failed' => 17];
+        $status = fn ($s, $n) => ['status' => $s, 'status_id' => $ids[$s], 'orders' => $n, 'revenue' => 0, 'average_order_value' => 0, 'share_of_orders' => 0, 'share_of_revenue' => 0];
+        $this->fakeOk(['by_status' => [
+            $status('FullFilled', 1700), $status('Returned to Delivery Hub & Hold', 33),
+            $status('Cancelled', 60), $status('Failed', 4),
+        ]]);
+
+        $strip = $this->between($this->augustPage(), 'data-attention>', '</section>');
+
+        $this->assertStringContainsString('33 orders are back at the hub', $strip);
+        $this->assertStringContainsString('4 deliveries failed', $strip);
+        $this->assertStringNotContainsString('Cancellations up', $strip);
+    }
+
+    public function test_more_cancellations_fewer_orders_and_a_store_gone_quiet_need_attention(): void
+    {
+        $ids    = ['FullFilled' => 10, 'Returned to Delivery Hub & Hold' => 12, 'Cancelled' => 6, 'Failed' => 17];
+        $status = fn ($s, $n) => ['status' => $s, 'status_id' => $ids[$s], 'orders' => $n, 'revenue' => 0, 'average_order_value' => 0, 'share_of_orders' => 0, 'share_of_revenue' => 0];
+        $store  = fn ($p, $n) => ['platform' => $p, 'orders' => $n, 'revenue' => 0, 'average_order_value' => 0, 'share_of_orders' => 0, 'share_of_revenue' => 0, 'orders_with_value' => $n, 'min_order_value' => 0, 'max_order_value' => 0, 'first_order_at' => null, 'last_order_at' => null];
+
+        $this->fakeAugustAndJuly(
+            // 1,797 orders, 100 cancelled (5.6%)
+            [],
+            // 2,400 orders, 48 cancelled (2.0%), and WCMQ still selling
+            [
+                'totals'      => ['total_orders' => 2400],
+                'by_status'   => [$status('FullFilled', 2000), $status('FullFilled', 352), $status('Cancelled', 48)],
+                'by_platform' => [$store('bluesalon', 1800), $store('nespresso', 580), $store('wcmq', 20)],
+            ],
+        );
+
+        $strip = $this->between($this->augustPage(), 'data-attention>', '</section>');
+
+        $this->assertStringContainsString('Cancellations up to 5.6% of orders, from 2.0%', $strip);
+        $this->assertStringContainsString('Orders down 25% on', $strip);
+        $this->assertStringContainsString('No orders from WCMQ', $strip);
+    }
 }

@@ -67,6 +67,43 @@
     $webN    = (int) (collect($summary['types'])->firstWhere('order_type', 'Web')['orders'] ?? 0);
     $manualN = (int) (collect($summary['types'])->firstWhere('order_type', 'Manual')['orders'] ?? 0);
 
+    // ── What needs someone to act, in one line above everything else ──────
+    // Only things a manager would pick up the phone about, and only when they
+    // are there: an empty strip every morning teaches people to skip it.
+    $prevCounts = $summary['previous_counts'] ?? null;
+    $prevTotal  = (int) ($summary['previous']['total_orders'] ?? 0);
+    $failedN    = (int) ($inGroup('cancelled')['Failed'] ?? 0);
+    $cutRate    = $total > 0 ? $counts['cancelled'] / $total * 100 : 0;
+    $cutRateWas = $prevCounts && $prevTotal > 0 ? $prevCounts['cancelled'] / $prevTotal * 100 : null;
+    // Stores that sold in the period before and nothing at all in this one.
+    $wentQuiet  = collect($summary['previous_platforms'] ?? [])
+        ->filter(fn ($n, $slug) => $n >= 5 && ! collect($summary['platforms'])->contains(fn ($r) => $r['platform'] === $slug && (int) $r['orders'] > 0))
+        ->keys()
+        ->reject(fn ($slug) => $filters['platforms'] && ! in_array($slug, $filters['platforms'], true))
+        ->map(fn ($slug) => \App\Support\OrdersSummary::platform($slug));
+
+    $attention = [];
+    if ($atHub > 0) {
+        $attention[] = ['tone' => 'amber', 'href' => '#delivery-journey', 'text' => $num($atHub) . ' ' . ($atHub === 1 ? 'order is' : 'orders are') . ' back at the hub',
+                        'tip' => 'Returned to the delivery hub and on hold, usually because the customer could not be reached. Each needs a call to rearrange or cancel.'];
+    }
+    if ($failedN > 0) {
+        $attention[] = ['tone' => 'rose', 'href' => '#delivery-cancelled', 'text' => $num($failedN) . ' ' . ($failedN === 1 ? 'delivery' : 'deliveries') . ' failed',
+                        'tip' => 'The driver could not complete these deliveries. They are counted under Cancelled.'];
+    }
+    if ($cutRateWas !== null && $counts['cancelled'] >= 5 && $cutRate - $cutRateWas >= 1) {
+        $attention[] = ['tone' => 'rose', 'href' => '#delivery-cancelled', 'text' => 'Cancellations up to ' . number_format($cutRate, 1) . '% of orders, from ' . number_format($cutRateWas, 1) . '%',
+                        'tip' => 'Share of orders cancelled or failed, against ' . $prevWords . '. The cancelled orders table below shows each one with its reason.'];
+    }
+    if ($delta !== null && $delta <= -15) {
+        $attention[] = ['tone' => 'amber', 'href' => '#delivery-daily', 'text' => 'Orders down ' . number_format(abs($delta)) . '% on ' . $prevWords,
+                        'tip' => $num($total) . ' orders against ' . $num($prevTotal) . ' in the same number of days before. The daily chart shows where the drop is.'];
+    }
+    if ($wentQuiet->isNotEmpty() && $days >= 3) {
+        $attention[] = ['tone' => 'amber', 'href' => '#delivery-stores', 'text' => 'No orders from ' . $wentQuiet->take(3)->join(', ', ' and ') . ($wentQuiet->count() > 3 ? ' and ' . ($wentQuiet->count() - 3) . ' more' : ''),
+                        'tip' => 'These stores had orders in ' . $prevWords . ' and none in this range. Worth checking the website is up and taking orders: ' . $wentQuiet->join(', ') . '.'];
+    }
+
     $cards = [
         ['label' => 'Delivered',   'n' => $counts['completed'],  'tile' => 'tile-blue',  'fill' => 'fill-blue',  'tone' => 'tone-blue',  'ring' => '#6f9be0', 'note' => 'Reached the customer'],
         ['label' => 'In progress', 'n' => $counts['processing'], 'tile' => 'tile-lilac', 'fill' => 'fill-lilac', 'tone' => 'tone-lilac', 'ring' => '#9f8be0', 'note' => 'Still on the way'],
@@ -80,6 +117,23 @@
      by colour. Under them, where the orders still in progress are now, as
      the steps an order goes through. --}}
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+{{-- ── Needs attention ─────────────────────────────────────────────────── --}}
+@if($attention)
+    <section class="lg:col-span-12 dash-card !rounded-2xl px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2" aria-label="Needs attention" data-attention>
+        <span class="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-800 mr-1">
+            <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.008M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+            Needs attention
+        </span>
+        @foreach($attention as $item)
+            <span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm {{ $item['tone'] === 'rose' ? 'bg-rose-50 text-rose-800' : 'bg-amber-50 text-amber-800' }}">
+                <span class="w-1.5 h-1.5 rounded-full {{ $item['tone'] === 'rose' ? 'bg-rose-500' : 'bg-amber-500' }}" aria-hidden="true"></span>
+                <a href="{{ $item['href'] }}" class="hover:underline underline-offset-2">{{ $item['text'] }}</a>
+                @include('orders._hint', ['label' => Str::lower($item['text']), 'text' => $item['tip'], 'tone' => 'opacity-60 hover:opacity-100'])
+            </span>
+        @endforeach
+    </section>
+@endif
 
 <section aria-labelledby="delivery-summary" class="lg:col-span-12">
     <h2 id="delivery-summary" class="sr-only">Orders, {{ $rangeWords }}</h2>
@@ -361,7 +415,7 @@
 {{-- ── Where the orders in progress are now ───────────────────────── --}}
 @if($counts['processing'] > 0)
     @php $stepTop = max(1, $journey->max('n')); @endphp
-    <section class="dash-card lg:col-span-4 p-5 flex flex-col" data-journey>
+    <section id="delivery-journey" class="dash-card lg:col-span-4 p-5 flex flex-col scroll-mt-6" data-journey>
         <h3 class="text-sm font-semibold text-gray-800">Where the {{ $num($counts['processing']) }} orders in progress are now</h3>
         <ol class="mt-3 space-y-2.5">
             @foreach($journey as $i => $step)
