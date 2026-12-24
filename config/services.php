@@ -366,12 +366,13 @@ return [
         'token' => env('ORDERS_API_TOKEN'),
 
         /*
-         * The endpoint answers a six-year range in under a second, so anything
-         * near this is the server having stopped answering rather than a slow
-         * query. Two requests go out per page load — the range and the one
-         * before it — and the page waits on both.
+         * Usually a second or two, but the delivery server's busy hours have
+         * taken it past 25 seconds for every range (one store's orders table
+         * has no index on the order date). Two requests go out per page
+         * load, side by side, so the page waits this long at most; when it
+         * runs out, the last figures that worked are shown instead.
          */
-        'timeout' => (int) env('ORDERS_API_TIMEOUT', 20),
+        'timeout' => (int) env('ORDERS_API_TIMEOUT', 40),
     ],
 
     /*

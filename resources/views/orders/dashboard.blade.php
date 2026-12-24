@@ -235,6 +235,23 @@
             </div>
         @else
 
+        {{-- The orders service did not answer in time, so these are the last
+             figures that worked for this range. Say how old, and offer to try again. --}}
+        @if(! empty($result['stale']))
+            @php
+                $at = isset($result['fetched_at']) ? \Illuminate\Support\Carbon::parse($result['fetched_at'])->timezone('Asia/Qatar') : null;
+                $atWords = $at ? ($at->isToday() ? 'today at ' . $at->format('g:i a') : $at->format('j M \a\t g:i a')) : 'earlier';
+            @endphp
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3" data-stale>
+                <svg class="w-5 h-5 shrink-0 text-amber-600" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <p class="flex-1 min-w-[16rem] text-sm text-amber-900">
+                    <span class="font-semibold">Showing the figures from {{ $atWords }}.</span>
+                    The orders service is slow right now and did not answer in time.
+                </p>
+                <a href="{{ request()->fullUrl() }}" class="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100">Try again</a>
+            </div>
+        @endif
+
         @include('orders.delivery')
 
         @endif

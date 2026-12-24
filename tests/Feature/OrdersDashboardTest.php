@@ -975,6 +975,91 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('<polyline', $chart);
     }
 
+    // ── When the orders service is slow ─────────────────────────────────────
+
+    /** Fakes the endpoint, answering until $down is set, then timing out. */
+    private function fakeUntilDown(bool &$down): void
+    {
+        $payload = $this->payload();
+        Http::fake(['orders.test/*' => function () use (&$down, $payload) {
+            if ($down) {
+                throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out');
+            }
+
+            return Http::response($payload);
+        }]);
+    }
+
+    /**
+     * The endpoint timing out on a range that loaded before shows those
+     * figures, saying how old they are, instead of an error.
+     */
+    public function test_a_timeout_shows_the_last_figures_that_worked(): void
+    {
+        $down = false;
+        $this->fakeUntilDown($down);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-24 07:42:00', 'UTC'));
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))->assertOk()->assertDontSee('data-stale', false);
+
+        // Past the 15-minute cache, and the service has stopped answering.
+        $down = true;
+        $this->travel(20)->minutes();
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))
+            ->assertOk()
+            ->assertSee('data-stale', false)
+            ->assertSee('Showing the figures from today at 10:42 am.')
+            ->assertSee('1,797')
+            ->assertDontSee('Could not load orders');
+    }
+
+    /** With nothing to fall back on, the error is shown as before. */
+    public function test_a_timeout_with_no_earlier_figures_still_says_so(): void
+    {
+        $down = true;
+        $this->fakeUntilDown($down);
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))
+            ->assertOk()
+            ->assertSee('Could not load orders')
+            ->assertDontSee('data-stale', false);
+    }
+
+    /** A request the service rejects is an answer, and old figures would hide it. */
+    public function test_a_rejected_request_is_not_hidden_behind_old_figures(): void
+    {
+        $rejecting = false;
+        $payload   = $this->payload();
+        Http::fake(['orders.test/*' => function () use (&$rejecting, $payload) {
+            return $rejecting
+                ? Http::response(['status_code' => 422, 'message' => 'from must be before to'])
+                : Http::response($payload);
+        }]);
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))->assertOk();
+        $rejecting = true;
+        $this->travel(20)->minutes();
+
+        $this->actingAs($this->admin)->get(route('orders.dashboard'))
+            ->assertOk()
+            ->assertSee('from must be before to')
+            ->assertDontSee('data-stale', false);
+    }
+
+    /** However many ranges people look at, only the latest 30 are kept. */
+    public function test_the_kept_figures_are_capped(): void
+    {
+        $this->fakeOk();
+        $service = app(\App\Services\OrdersSummaryService::class);
+
+        foreach (range(1, 35) as $i) {
+            $service->fetch(['from' => '2026-01-01', 'to' => \Illuminate\Support\Carbon::parse('2026-02-01')->addDays($i)->format('Y-m-d'), 'date_basis' => 'created']);
+        }
+
+        $this->assertCount(30, \Illuminate\Support\Facades\Cache::get('orders_summary:last_good'));
+    }
+
     public function test_the_orders_tab_is_the_default(): void
     {
         $this->fakeOk();

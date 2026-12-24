@@ -51,6 +51,16 @@ class OrdersSummaryService
     private const CACHE_TTL_MINUTES = 15;
 
     /**
+     * The last answer that worked, per range, for when the endpoint does not
+     * answer in time. Kept as one cache entry holding at most LAST_GOOD_MAX
+     * ranges (about 15 KB each), oldest dropped first, so it cannot grow
+     * however many ranges people try; and for LAST_GOOD_DAYS at most.
+     */
+    private const LAST_GOOD_KEY  = 'orders_summary:last_good';
+    private const LAST_GOOD_MAX  = 30;
+    private const LAST_GOOD_DAYS = 7;
+
+    /**
      * One range.
      *
      * @param  array{from:string,to:string,date_basis:string,platform?:string}  $params
@@ -67,7 +77,7 @@ class OrdersSummaryService
         $result = $this->request($params);
         $this->rememberIfOk($key, $result);
 
-        return $result;
+        return $this->orLastGood($key, $result);
     }
 
     /**
@@ -101,7 +111,7 @@ class OrdersSummaryService
         } catch (ConnectionException $e) {
             $failed = $this->unreachable($e);
 
-            return ['current' => $failed, 'previous' => $failed];
+            return ['current' => $this->orLastGood($currentKey, $failed), 'previous' => $this->orLastGood($previousKey, $failed)];
         }
 
         $result = [
@@ -114,7 +124,10 @@ class OrdersSummaryService
         $this->rememberIfOk($currentKey, $result['current']);
         $this->rememberIfOk($previousKey, $result['previous']);
 
-        return $result;
+        return [
+            'current'  => $this->orLastGood($currentKey, $result['current']),
+            'previous' => $this->orLastGood($previousKey, $result['previous']),
+        ];
     }
 
     private function request(array $params): array
@@ -128,9 +141,42 @@ class OrdersSummaryService
 
     private function rememberIfOk(string $key, array $result): void
     {
-        if ($result['ok']) {
-            Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINUTES));
+        if (! $result['ok']) {
+            return;
         }
+
+        $result['fetched_at'] = now()->toIso8601String();
+        Cache::put($key, $result, now()->addMinutes(self::CACHE_TTL_MINUTES));
+
+        $kept = Cache::get(self::LAST_GOOD_KEY);
+        $kept = \is_array($kept) ? $kept : [];
+        unset($kept[$key]);
+        $kept[$key] = $result;                                   // newest last
+        $kept = \array_slice($kept, -self::LAST_GOOD_MAX, null, true);
+        Cache::put(self::LAST_GOOD_KEY, $kept, now()->addDays(self::LAST_GOOD_DAYS));
+    }
+
+    /**
+     * When the endpoint could not be reached or did not answer in time, the
+     * last answer that worked for the same range, marked stale with the time
+     * it was fetched, so the page shows those figures and says how old they
+     * are rather than an error. Anything else (a rejected request, an
+     * unreadable answer) is passed through: old figures would hide it.
+     */
+    private function orLastGood(string $key, array $result): array
+    {
+        if ($result['ok'] || $result['status'] !== 0) {
+            return $result;
+        }
+
+        $kept = Cache::get(self::LAST_GOOD_KEY);
+        $last = \is_array($kept) ? ($kept[$key] ?? null) : null;
+
+        if (! \is_array($last) || empty($last['ok'])) {
+            return $result;
+        }
+
+        return ['stale' => true] + $last;
     }
 
     /** Order-independent, so {from,to} and {to,from} in the params array still hit the same entry. */
