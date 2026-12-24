@@ -416,7 +416,7 @@ class GoogleAdsTabTest extends TestCase
 
         $this->actingAs($staff->fresh())->get('/management-dashboard?tab=google_ads')
             ->assertOk()
-            ->assertSee('Blue Salon')
+            ->assertSee('Bluesalon')
             ->assertDontSee('Mosafer');
     }
 }

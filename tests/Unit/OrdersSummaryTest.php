@@ -222,4 +222,19 @@ class OrdersSummaryTest extends TestCase
             )
         );
     }
+
+    /**
+     * A store reads the same on every tab, whatever the Store row is called.
+     */
+    public function test_a_store_goes_by_its_platform_name_on_every_tab(): void
+    {
+        $this->assertSame('Bluesalon', OrdersSummary::storeName('Bluesalon Website', 'qatarbluesalon.myshopify.com'));
+        $this->assertSame('Bluesalon', OrdersSummary::storeName('Blue Salon'));
+        $this->assertSame('Face Shop', OrdersSummary::storeName('thefaceshopqatar.com'));
+        $this->assertSame('Toys4me', OrdersSummary::storeName('Toys4me.com'));
+        $this->assertSame('Pari Gallery', OrdersSummary::storeName('Parisgallery'));
+        $this->assertSame('Billjumla Merchant', OrdersSummary::storeName('Billjumla Merchant'));
+        $this->assertSame('Nespresso', OrdersSummary::storeName('Nespresso Qatar', null, ['nespresso']));
+        $this->assertSame('Mosafer', OrdersSummary::storeName('Mosafer'));
+    }
 }

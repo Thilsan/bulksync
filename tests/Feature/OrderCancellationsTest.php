@@ -61,7 +61,7 @@ class OrderCancellationsTest extends TestCase
             ->getJson(route('orders.dashboard.cancellations', ['from' => '2026-10-01', 'to' => '2026-10-07']))
             ->assertOk()
             ->assertJsonPath('orders.0.number', '#5821')
-            ->assertJsonPath('orders.0.store', 'Pari Gallery Qatar')
+            ->assertJsonPath('orders.0.store', 'Pari Gallery')
             ->assertJsonPath('orders.0.reason_label', 'Customer asked to cancel')
             ->assertJsonPath('orders.0.staff_note', 'Not answered.')
             ->assertJsonPath('failed', []);

@@ -175,7 +175,7 @@ class OrdersDashboardController extends Controller
                 Store::accessibleBy($user)->orderBy('name')->get(),
                 $filters['platforms'],
             );
-            $rows = $analytics->forStores($stores, $filters['from'], $filters['to']);
+            $rows = $this->named($analytics->forStores($stores, $filters['from'], $filters['to']), $stores);
 
             // Connected stores lead, sorted by revenue; a not-connected or
             // unavailable store has no revenue to sort by and falls to the end.
@@ -215,7 +215,7 @@ class OrdersDashboardController extends Controller
                 Store::accessibleBy($user)->orderBy('name')->get(),
                 $filters['platforms'],
             );
-            $rows   = $sessions->forStores($stores, $filters['from'], $filters['to']);
+            $rows   = $this->named($sessions->forStores($stores, $filters['from'], $filters['to']), $stores);
 
             // Websites that reported lead, busiest first; one that cannot
             // answer has no session count to sort by and falls to the end.
@@ -261,13 +261,13 @@ class OrdersDashboardController extends Controller
             $direct = app(\App\Services\GoogleAdsDirectService::class)
                 ->forStores($stores, $filters['from'], $filters['to'], $filters['compare']);
 
-            $rows = array_merge(
+            $rows = $this->named(array_merge(
                 array_values(array_filter($direct)),
                 $ads->forStores(
                     $stores->filter(fn (Store $s) => ($direct[$s->id] ?? null) === null)->values(),
                     $filters['from'], $filters['to'], $filters['compare'],
                 ),
-            );
+            ), $stores);
 
             // Biggest spenders lead; a website with nothing to report has no
             // spend to sort by and falls to the end.
@@ -502,6 +502,8 @@ class OrdersDashboardController extends Controller
         );
 
         $shopify  = $cancellations->forStores($stores, $from, $to, $basis);
+        $known    = $this->knownSlugs();
+        $shopify['orders'] = array_map(fn ($o) => ['store' => OrdersSummary::storeName((string) $o['store'], null, $known), 'shopify_store' => $o['store']] + $o, $shopify['orders']);
         $delivery = $this->deliveryCancellations($orders, $from, $to, $basis, $platforms->all());
 
         // Once the endpoint names its cancelled orders, those are the list —
@@ -595,13 +597,43 @@ class OrdersDashboardController extends Controller
             ->all();
     }
 
+    /** Every platform slug the dashboard knows of, for matching stores to them. */
+    private function knownSlugs(array $also = []): array
+    {
+        return array_values(array_unique([...Cache::get(self::PLATFORM_CACHE, []), ...$also]));
+    }
+
+    /**
+     * Each row's store under the one name it goes by on every tab (see
+     * OrdersSummary::storeName), looked up by its store_id.
+     *
+     * @param  \Illuminate\Support\Collection<int, Store>  $stores
+     */
+    private function named(array $rows, $stores): array
+    {
+        $byId  = $stores->keyBy('id');
+        $known = $this->knownSlugs();
+
+        return array_map(function (array $row) use ($byId, $known) {
+            $s = $byId[$row['store_id'] ?? null] ?? null;
+            if ($s) {
+                $row['store'] = OrdersSummary::storeName($s->name, $s->shopify_domain, $known);
+            }
+
+            return $row;
+        }, $rows);
+    }
+
     private function storesForPlatforms($stores, array $platforms): array
     {
         if (! $platforms) {
             return [$stores, []];
         }
 
-        $matches = fn (Store $s, string $p) => OrdersSummary::storeIsPlatform($s->name, $s->shopify_domain, $p);
+        // Each store resolved to one platform first, so a store named
+        // "Billjumla Merchant" is not also taken for Billjumla.
+        $known   = $this->knownSlugs($platforms);
+        $matches = fn (Store $s, string $p) => OrdersSummary::platformFor($s->name, $s->shopify_domain, $known) === $p;
 
         $unmatched = collect($platforms)
             ->reject(fn ($p) => $stores->contains(fn ($s) => $matches($s, $p)))

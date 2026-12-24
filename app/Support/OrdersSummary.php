@@ -124,6 +124,62 @@ class OrdersSummary
     }
 
     /**
+     * Which platform a Store row is, or null. An exact match (see
+     * storeIsPlatform) wins; failing that, the longest platform slug that its
+     * name or domain contains, so "Samsonite Website", "thefaceshopqatar.com"
+     * and "Shoptriumph.qa" are found, and "Billjumla Merchant" is the merchant
+     * store rather than Billjumla.
+     *
+     * @param  list<string>  $slugs  platforms known besides the named ones
+     */
+    public static function platformFor(string $name, ?string $domain, array $slugs = []): ?string
+    {
+        $candidates = array_values(array_unique([...array_keys(self::PLATFORM_NAMES), ...array_keys(self::PLATFORM_ALIASES), ...$slugs]));
+
+        foreach ($candidates as $slug) {
+            if (self::storeIsPlatform($name, $domain, $slug)) {
+                return $slug;
+            }
+        }
+
+        $norm = fn (?string $v) => preg_replace('/[^a-z0-9]/', '', preg_replace(
+            '/(\.myshopify\.com|\.com|\.qa)$/', '', preg_replace('/^www\./', '', Str::lower(trim((string) $v)))
+        ));
+        $haystacks = array_filter([$norm($name), $norm($domain)]);
+
+        $best = null;
+        foreach ($candidates as $slug) {
+            foreach ([$slug, ...(self::PLATFORM_ALIASES[$slug] ?? [])] as $spelling) {
+                $needle = $norm($spelling);
+                if (\strlen($needle) < 4) {
+                    continue;
+                }
+                foreach ($haystacks as $h) {
+                    if (str_contains($h, $needle) && ($best === null || \strlen($needle) > $best[1])) {
+                        $best = [$slug, \strlen($needle)];
+                    }
+                }
+            }
+        }
+
+        return $best[0] ?? null;
+    }
+
+    /**
+     * The one name a store goes by on the dashboard: its platform's name when
+     * it can be matched to one, so a store reads the same on every tab, and
+     * its own name otherwise.
+     *
+     * @param  list<string>  $slugs
+     */
+    public static function storeName(string $name, ?string $domain = null, array $slugs = []): string
+    {
+        $slug = self::platformFor($name, $domain, $slugs);
+
+        return $slug === null ? $name : self::platform($slug);
+    }
+
+    /**
      * The delivery system's cancelled orders, each joined to its Shopify
      * cancellation where one exists.
      *
@@ -150,13 +206,12 @@ class OrdersSummary
             $number   = (string) ($order['order_number'] ?? '');
             $status   = (string) ($order['status'] ?? 'Cancelled');
 
-            $match = collect($shopify)->first(fn ($s) => self::storeIsPlatform((string) $s['store'], null, $platform)
-                && $norm($s['number']) === $norm($number))
-                ?? collect($shopify)->first(fn ($s) => self::storeIsPlatform((string) $s['store'], null, $platform)
-                && $digits($number) !== '' && $digits($s['number']) === $digits($number));
+            $isHere = fn ($s) => self::platformFor((string) $s['store'], null, [$platform]) === $platform;
+            $match = collect($shopify)->first(fn ($s) => $isHere($s) && $norm($s['number']) === $norm($number))
+                ?? collect($shopify)->first(fn ($s) => $isHere($s) && $digits($number) !== '' && $digits($s['number']) === $digits($number));
 
             $rows[] = $match
-                ? $match + ['status' => $status, 'in_shopify' => true]
+                ? ['store' => self::platform($platform)] + $match + ['status' => $status, 'in_shopify' => true]
                 : [
                     'id'            => $platform . ':' . $number,
                     'number'        => $number,

@@ -64,7 +64,7 @@ class VisitorSessionsTabTest extends TestCase
         $response->assertOk();
         $response->assertSee('data-tab="sessions"', false);
         $response->assertSee('Visitor Sessions');
-        $response->assertSee('Blue Salon');
+        $response->assertSee('Bluesalon');
         $response->assertSee('1,000');          // sessions
         $response->assertSee('900');            // visitors
         $response->assertSee('desktop');
@@ -93,7 +93,7 @@ class VisitorSessionsTabTest extends TestCase
         $this->assertSame(['111'], $asked);
         $this->assertStringContainsString('data-store-menu', substr($html, strpos($html, '<header class="page-hero')));
         $tab = substr($html, strpos($html, 'data-tab="sessions"'));
-        $this->assertStringContainsString('Blue Salon', $tab);
+        $this->assertStringContainsString('Bluesalon', $tab);
         $this->assertStringNotContainsString('Pari Gallery', $tab);
     }
 

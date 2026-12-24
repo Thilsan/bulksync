@@ -80,7 +80,7 @@ class OrdersDashboardAnalyticsTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('data-tab="analytics"', false);
-        $response->assertSee('Blue Salon');
+        $response->assertSee('Bluesalon');
         $response->assertSee('300.00');
         $response->assertSee('Red Shirt');
     }
@@ -167,7 +167,7 @@ class OrdersDashboardAnalyticsTest extends TestCase
 
         // Cole Haan: 4 orders on one site and 7 on the other, each under its
         // own store's name, and never the pooled 11.
-        $blueSalon = $this->slice($brands, 'Blue Salon', 'Pari Gallery');
+        $blueSalon = $this->slice($brands, 'Bluesalon', 'Pari Gallery');
         $pari      = substr($brands, strpos($brands, 'Pari Gallery'));
         $this->assertMatchesRegularExpression('/Cole Haan.*?>4</s', $blueSalon);
         $this->assertStringContainsString('Luca Barra', $blueSalon);
@@ -176,7 +176,7 @@ class OrdersDashboardAnalyticsTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/>11</', $brands);
 
         // Watches likewise: 6 on one site and 1 on the other, never 7.
-        $blueSalon = $this->slice($divisions, 'Blue Salon', 'Pari Gallery');
+        $blueSalon = $this->slice($divisions, 'Bluesalon', 'Pari Gallery');
         $pari      = substr($divisions, strpos($divisions, 'Pari Gallery'));
         $this->assertMatchesRegularExpression('/Watches.*?>6</s', $blueSalon);
         $this->assertStringNotContainsString('Mens Fashion', $blueSalon);
@@ -274,7 +274,7 @@ class OrdersDashboardAnalyticsTest extends TestCase
         // own markup is searched.
         $tab = substr($html, strpos($html, 'data-tab="analytics"'));
         $this->assertStringNotContainsString('Pari Gallery', $tab);
-        $this->assertStringContainsString('Blue Salon', $tab);
+        $this->assertStringContainsString('Bluesalon', $tab);
     }
 
     /**
@@ -295,7 +295,7 @@ class OrdersDashboardAnalyticsTest extends TestCase
             ->get('/management-dashboard?tab=analytics')->assertOk()->getContent();
 
         $tab = substr($html, strpos($html, 'data-tab="analytics"'));
-        $this->assertStringContainsString('Blue Salon', $tab);
+        $this->assertStringContainsString('Bluesalon', $tab);
         $this->assertStringNotContainsString('Quiet Shop', $tab);
         $this->assertStringContainsString('No Token Shop: Not connected', $tab);
         $this->assertStringContainsString('2 of 3', $tab);
