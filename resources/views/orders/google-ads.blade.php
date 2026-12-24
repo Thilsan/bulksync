@@ -91,11 +91,16 @@
     $d = $totals['deltas'];
 
     $tiles = [
-        ['label' => 'Spend',            'dot' => null,         'value' => $money($c['cost']),    'delta' => $delta($d['cost'], null),    'note' => $totals['reporting'] . ' of ' . $totals['total'] . ' websites with Google Ads'],
-        ['label' => 'Clicks',           'dot' => 'fill-blue',  'value' => $num($c['clicks']),    'delta' => $delta($d['clicks'], 'up'),  'note' => $num($c['impressions']) . ' impressions'],
-        ['label' => 'Cost per click',   'dot' => 'fill-lilac', 'value' => $cpc($c['cpc']),       'delta' => $delta($d['cpc'], 'down'),   'note' => 'what one click costs'],
-        ['label' => 'ROAS',             'dot' => 'fill-peach', 'value' => $roas($c['roas']),     'delta' => $delta($d['roas'], 'up'),    'note' => 'Revenue from ads ÷ spend'],
-        ['label' => 'Revenue from ads', 'dot' => 'bg-emerald-400', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $conv($c['conversions']) . ' conversions'],
+        ['label' => 'Spend',            'dot' => null,         'value' => $money($c['cost']),    'delta' => $delta($d['cost'], null),    'note' => $totals['reporting'] . ' of ' . $totals['total'] . ' websites with Google Ads',
+         'hint' => 'What Google charged for the ads in these dates, all websites together.'],
+        ['label' => 'Clicks',           'dot' => 'fill-blue',  'value' => $num($c['clicks']),    'delta' => $delta($d['clicks'], 'up'),  'note' => 'ads shown ' . $num($c['impressions']) . ' times',
+         'hint' => 'Times someone clicked an ad and landed on the website. Ads shown is how often an ad appeared on screen, clicked or not.'],
+        ['label' => 'Cost per click',   'dot' => 'fill-lilac', 'value' => $cpc($c['cpc']),       'delta' => $delta($d['cpc'], 'down'),   'note' => 'what one click costs',
+         'hint' => 'Spend ÷ clicks: what Google charged, on average, for one person to arrive from an ad. Lower is better.'],
+        ['label' => 'Return on ads', 'dot' => 'fill-peach', 'value' => $roas($c['roas']),   'delta' => $delta($d['roas'], 'up'),    'note' => 'sales from ads ÷ spend',
+         'hint' => 'Sales from ads ÷ what the ads cost. 5.00× means every QAR 1 spent brought QAR 5 of sales. Under 1.00× the ads cost more than they sold.'],
+        ['label' => 'Revenue from ads', 'dot' => 'bg-emerald-400', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $num(round($c['conversions'])) . ' ' . Str::plural('sale', (int) round($c['conversions'])) . ' from ads',
+         'hint' => 'The value of orders placed by people who came from an ad, as Google counts them. Not every order on the website.'],
     ];
     $trend    = $totals['trend'] ?? [];
     $spendTop = max(0.0, ...array_map(fn ($p) => (float) $p['cost'], $trend ?: [['cost' => 0.0]]));
@@ -106,7 +111,8 @@
             <div class="flex items-start justify-between gap-2">
                 <p class="flex items-center gap-2 text-sm font-medium text-gray-600">
                     @if($tile['dot'])<span class="w-2.5 h-2.5 rounded-full {{ $tile['dot'] }}" aria-hidden="true"></span>@endif
-                    {{ $tile['label'] }}
+                    <span>{{ $tile['label'] }}</span>
+                    @include('orders._hint', ['label' => Str::lower($tile['label']), 'text' => $tile['hint'], 'align' => $i >= 3 ? 'right' : 'left'])
                 </p>
                 @if($tile['delta'])
                     <span class="dash-pill rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums whitespace-nowrap {{ $tile['delta']['tone'] }}"
@@ -217,8 +223,8 @@
             $figures = [
                 ['label' => 'Spend',   'value' => $money($rc['cost']),    'delta' => $delta($rd['cost'], null)],
                 ['label' => 'Clicks',  'value' => $num($rc['clicks']),    'delta' => $delta($rd['clicks'], 'up')],
-                ['label' => 'CPC',     'value' => $cpc($rc['cpc']),       'delta' => $delta($rd['cpc'], 'down')],
-                ['label' => 'ROAS',    'value' => $roas($rc['roas']),     'delta' => $delta($rd['roas'], 'up')],
+                ['label' => 'Per click', 'value' => $cpc($rc['cpc']),     'delta' => $delta($rd['cpc'], 'down')],
+                ['label' => 'Return',  'value' => $roas($rc['roas']),     'delta' => $delta($rd['roas'], 'up')],
                 ['label' => 'Revenue', 'value' => $money($rc['revenue']), 'delta' => $delta($rd['revenue'], 'up')],
             ];
             $rowPeak = max(0.0, ...array_map(fn ($p) => $p['cost'], $row['trend'] ?: [['cost' => 0.0]]));
@@ -273,7 +279,7 @@
                                     <th class="pl-3 pr-2 py-2 font-medium">Campaign</th>
                                     <th class="px-2 py-2 font-medium text-right">Spend</th>
                                     <th class="px-2 py-2 font-medium text-right">Clicks</th>
-                                    <th class="px-2 py-2 font-medium text-right">{{ $fromAds ? 'Conv.' : 'Purchases' }}</th>
+                                    <th class="px-2 py-2 font-medium text-right">Sales</th>
                                     <th class="pl-2 pr-3 py-2 font-medium text-right">Revenue</th>
                                 </tr>
                             </thead>

@@ -120,7 +120,7 @@ class OrdersDashboardController extends Controller
     private const TABS = [
         'orders'    => 'Ecom Delivery',
         'analytics' => 'Ecom Order Analytics',
-        'sessions'  => 'Visitor Sessions',
+        'sessions'  => 'Website Visits',
         'google_ads' => 'Google Ads',
         'meta_ads'   => 'Meta Ads',
         'crm'        => 'CRM',

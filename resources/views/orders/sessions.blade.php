@@ -66,7 +66,7 @@
 {{-- ── Headline: four small cards ───────────────────────────────────────── --}}
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <div class="dash-solid p-5 flex flex-col">
-        <p class="text-sm font-medium text-gray-600">Sessions</p>
+        <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Visits @include('orders._hint', ['label' => 'a visit', 'text' => 'Each time someone opens one of the websites counts as one visit. The same person coming back tomorrow is a second visit.'])</p>
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['sessions']) }}</p>
         <p class="mt-1 text-xs text-gray-500">{{ $totals['reporting'] . ' of ' . $totals['total'] . ' websites reporting' }}</p>
@@ -89,7 +89,7 @@
 
     <div class="dash-card p-5 flex items-center gap-4">
         <div class="flex-1 min-w-0">
-            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Visitors</p>
+            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Visitors @include('orders._hint', ['label' => 'a visitor', 'text' => 'Different people who visited, counted once each however many times they came. Counted per phone or computer, so one person on two devices counts twice.'])</p>
             <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['users']) }}</p>
             <p class="mt-1 text-xs text-gray-500">{{ $num($totals['new_users']) }} of them new</p>
         </div>
@@ -109,23 +109,23 @@
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Page views</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Page views @include('orders._hint', ['label' => 'a page view', 'text' => 'Every page opened, added up: the home page, a product, the basket. A visitor who looks at five products makes five page views.'])</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['page_views']) }}</p>
         <p class="mt-1 text-xs text-gray-500">pages opened in all</p>
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Pages per session</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Pages per visit @include('orders._hint', ['label' => 'pages per visit', 'text' => 'Page views ÷ visits. Higher means people look around more before leaving; around 1 means most leave after the first page.', 'align' => 'right'])</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $totals['sessions'] > 0 ? number_format($totals['page_views'] / $totals['sessions'], 2) : '—' }}</p>
         <p class="mt-1 text-xs text-gray-500">pages a visitor opens, on average</p>
     </div>
 </div>
 
-{{-- ── Sessions by website ──────────────────────────────────────────────── --}}
+{{-- ── Visits by website ────────────────────────────────────────────────── --}}
 @if($reporting->isNotEmpty())
     <section class="dash-card" aria-labelledby="sessions-by-website">
         <div class="px-5 pt-4 pb-1 flex items-baseline justify-between gap-3">
-            <h3 id="sessions-by-website" class="text-sm font-semibold text-gray-800">Sessions by website</h3>
+            <h3 id="sessions-by-website" class="text-sm font-semibold text-gray-800">Visits by website</h3>
             <span class="text-xs text-gray-400">{{ $rangeWords }}</span>
         </div>
         {{-- Two columns, ranked down the first and on down the second. --}}
@@ -174,7 +174,7 @@
                     <span class="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-[11px] font-semibold {{ $tint['tile'] }} {{ $tint['tone'] }}" aria-hidden="true">{{ $initials($row['store']) }}</span>
                     <span class="truncate">{{ $row['store'] }}</span>
                 </h3>
-                <p class="mt-3 figure text-[1.9rem] leading-none text-gray-900">{{ $num($row['sessions']) }} <span class="text-sm font-sans font-medium text-gray-400">sessions</span></p>
+                <p class="mt-3 figure text-[1.9rem] leading-none text-gray-900">{{ $num($row['sessions']) }} <span class="text-sm font-sans font-medium text-gray-400">visits</span></p>
                 <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-gray-600">
                     <span class="rounded-full dash-well px-2.5 py-1 tabular-nums"><span class="font-semibold text-gray-800">{{ $num($row['users']) }}</span> visitors</span>
                     <span class="rounded-full dash-well px-2.5 py-1 tabular-nums"><span class="font-semibold text-gray-800">{{ $num($row['page_views']) }}</span> views</span>

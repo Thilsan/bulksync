@@ -63,7 +63,7 @@ class VisitorSessionsTabTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('data-tab="sessions"', false);
-        $response->assertSee('Visitor Sessions');
+        $response->assertSee('Website Visits');
         $response->assertSee('Bluesalon');
         $response->assertSee('1,000');          // sessions
         $response->assertSee('900');            // visitors

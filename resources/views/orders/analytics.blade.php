@@ -95,7 +95,7 @@
 @endphp
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
     <div class="dash-solid p-5 flex flex-col">
-        <p class="text-sm font-medium text-gray-600">Revenue</p>
+        <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Revenue @include('orders._hint', ['label' => 'revenue', 'text' => 'The value of every order placed on the websites in these dates, as the customer was charged it, delivery included. Cancelled and refunded orders are still in it.'])</p>
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900"><span class="text-base font-sans font-medium text-gray-400 mr-1">{{ $totals['currency'] }}</span>{{ $money($totals['revenue']) }}</p>
         @if(! empty($totals['excluded']))
@@ -126,13 +126,13 @@
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Orders</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Orders @include('orders._hint', ['label' => 'an order', 'text' => 'Orders placed on the websites in these dates, whatever happened to them afterwards. Ecom Delivery counts what the delivery team handled, so the two can differ.'])</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['orders']) }}</p>
         <p class="mt-1 text-xs text-gray-500">across {{ $totals['selling'] }} {{ \Illuminate\Support\Str::plural('website', $totals['selling']) }}</p>
     </div>
 
     <div class="dash-card p-5">
-        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Avg order</p>
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Average order @include('orders._hint', ['label' => 'average order', 'text' => 'Revenue ÷ orders: what a typical order is worth. A rise means customers are buying more, or dearer things, each time.', 'align' => 'right'])</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900"><span class="text-base font-sans font-medium text-gray-400 mr-1">{{ $totals['currency'] }}</span>{{ $money($totals['aov']) }}</p>
         <p class="mt-1 text-xs text-gray-500">spent per order, on average</p>
     </div>
@@ -142,7 +142,7 @@
          quietly turn one into the other. --}}
     <div class="dash-card p-5 flex items-center gap-4">
         <div class="flex-1 min-w-0">
-            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Websites reporting</p>
+            <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Websites reporting @include('orders._hint', ['label' => 'websites reporting', 'text' => 'Websites whose Shopify orders could be read. One listed under here could not be read, which is not the same as selling nothing.', 'align' => 'right'])</p>
             <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $totals['connected'] . ' of ' . count($rows) }}</p>
             <p class="mt-1 text-xs text-gray-500">{{ $totals['selling'] }} with orders in this range.</p>
             {{-- Their cards are hidden, so the ones that could not be read are named here once. --}}

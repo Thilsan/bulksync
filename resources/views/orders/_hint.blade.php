@@ -1,0 +1,21 @@
+{{--
+    A small ⓘ beside a figure's label that says, in plain words, what the
+    figure means. Opens on hover, keyboard focus or a tap (phones have no
+    hover), and closes on Escape or a tap elsewhere.
+
+    @param string $text   the explanation
+    @param string $label  what it explains, for screen readers ("Return on ad spend")
+    @param string $align  'left' (default) or 'right', the side the bubble hangs from
+--}}
+@php $align = $align ?? 'left'; @endphp
+<span class="relative inline-flex align-middle normal-case tracking-normal" x-data="{ tip: false }"
+      @mouseenter="tip = true" @mouseleave="tip = false" @keydown.escape="tip = false" @click.outside="tip = false" data-hint>
+    <button type="button" class="dash-hint inline-flex items-center justify-center w-4 h-4 rounded-full text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
+            @click="tip = !tip" @focus="tip = true" @blur="tip = false" :aria-expanded="tip" aria-label="What is {{ $label }}?">
+        <svg viewBox="0 0 16 16" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.3"/><path d="M8 7.2v3.9" stroke-linecap="round"/><circle cx="8" cy="5" r=".55" fill="currentColor" stroke="none"/>
+        </svg>
+    </button>
+    <span x-show="tip" x-cloak x-transition.opacity.duration.120ms role="tooltip"
+          class="dash-tip absolute z-40 top-full mt-1.5 {{ $align === 'right' ? 'right-0' : 'left-0' }} w-60 rounded-xl px-3 py-2 text-xs font-normal leading-relaxed text-left text-white bg-[#2c3f59] shadow-lg whitespace-normal">{{ $text }}</span>
+</span>

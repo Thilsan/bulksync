@@ -187,7 +187,7 @@ class GoogleAdsDirectTest extends TestCase
             ->assertSee('QAR 2,912')     // $800 value × 3.64
             ->assertSee('4.00×')         // 800 / 200
             ->assertSee('Hosny P-Max')
-            ->assertSee('Conv.')
+            ->assertSee('>Sales<', false)
             ->assertDontSee('No access to this property');
     }
 
