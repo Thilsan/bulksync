@@ -80,8 +80,8 @@
 @endif
 
 {{-- ── Headline: four small cards ───────────────────────────────────────── --}}
-<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-    <div class="dash-solid p-5 flex flex-col">
+<div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+    <div class="col-span-2 sm:col-span-1 dash-solid p-5 flex flex-col">
         <p class="flex items-center gap-1.5 text-sm font-medium text-gray-600">Visits @include('orders._hint', ['label' => 'a visit', 'text' => 'Each time someone opens one of the websites counts as one visit. The same person coming back tomorrow is a second visit.'])
             <span class="ml-auto">@include('orders._delta-live', ['cur' => (int) $totals['sessions'], 'prev' => 'p.totals?.sessions', 'good' => 'up'])</span></p>
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
@@ -110,7 +110,7 @@
         @endif
     </div>
 
-    <div class="dash-card p-5 flex items-center gap-4">
+    <div class="col-span-2 sm:col-span-1 dash-card p-5 flex items-center gap-4">
         <div class="flex-1 min-w-0">
             <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-blue" aria-hidden="true"></span>Visitors @include('orders._hint', ['label' => 'a visitor', 'text' => 'Different people who visited, counted once each however many times they came. Counted per phone or computer, so one person on two devices counts twice.'])
                 @include('orders._delta-live', ['cur' => (int) $totals['users'], 'prev' => 'p.totals?.users', 'good' => 'up'])</p>
@@ -132,17 +132,17 @@
         </div>
     </div>
 
-    <div class="dash-card p-5">
+    <div class="dash-card p-4 sm:p-5">
         <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-lilac" aria-hidden="true"></span>Page views @include('orders._hint', ['label' => 'a page view', 'text' => 'Every page opened, added up: the home page, a product, the basket. A visitor who looks at five products makes five page views.'])
             <span class="ml-auto">@include('orders._delta-live', ['cur' => (int) $totals['page_views'], 'prev' => 'p.totals?.page_views', 'good' => 'up'])</span></p>
-        <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($totals['page_views']) }}</p>
+        <p class="mt-2 figure text-[1.6rem] sm:text-[2.1rem] leading-none text-gray-900">{{ $num($totals['page_views']) }}</p>
         <p class="mt-1 text-xs text-gray-500">pages opened in all</p>
     </div>
 
-    <div class="dash-card p-5">
+    <div class="dash-card p-4 sm:p-5">
         <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Pages per visit @include('orders._hint', ['label' => 'pages per visit', 'text' => 'Page views ÷ visits. Higher means people look around more before leaving; around 1 means most leave after the first page.', 'align' => 'right'])
             <span class="ml-auto">@include('orders._delta-live', ['cur' => json_encode($perVisit), 'prev' => 'p.totals?.pages_per_visit', 'good' => 'up'])</span></p>
-        <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $totals['sessions'] > 0 ? number_format($totals['page_views'] / $totals['sessions'], 2) : '—' }}</p>
+        <p class="mt-2 figure text-[1.6rem] sm:text-[2.1rem] leading-none text-gray-900">{{ $totals['sessions'] > 0 ? number_format($totals['page_views'] / $totals['sessions'], 2) : '—' }}</p>
         <p class="mt-1 text-xs text-gray-500">pages a visitor opens, on average</p>
     </div>
 </div>

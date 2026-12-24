@@ -111,9 +111,9 @@
     $trend    = $totals['trend'] ?? [];
     $spendTop = max(0.0, ...array_map(fn ($p) => (float) $p['cost'], $trend ?: [['cost' => 0.0]]));
 @endphp
-<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4" data-ads-totals>
+<div class="grid grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4" data-ads-totals>
     @foreach($tiles as $i => $tile)
-        <div class="{{ $i === 0 ? 'dash-solid' : 'dash-card' }} p-5 flex flex-col">
+        <div class="{{ $i === 0 ? 'dash-solid col-span-2 sm:col-span-1 p-5' : 'dash-card p-4 sm:p-5' }} flex flex-col">
             <div class="flex items-start justify-between gap-2">
                 <p class="flex items-center gap-2 text-sm font-medium text-gray-600">
                     @if($tile['dot'])<span class="w-2.5 h-2.5 rounded-full {{ $tile['dot'] }}" aria-hidden="true"></span>@endif
@@ -125,7 +125,7 @@
                           title="{{ $compareNote }}">{{ $tile['delta']['text'] }}</span>
                 @endif
             </div>
-            <p class="mt-2 figure text-[1.9rem] leading-none text-gray-900 whitespace-nowrap">{{ $tile['value'] }}</p>
+            <p class="mt-2 figure {{ $i === 0 ? 'text-[1.9rem]' : 'text-[1.45rem] sm:text-[1.9rem]' }} leading-none text-gray-900 whitespace-nowrap">{{ $tile['value'] }}</p>
             @if($tile['note'])
                 <p class="mt-1 text-xs text-gray-500">{{ $tile['note'] }}</p>
             @endif

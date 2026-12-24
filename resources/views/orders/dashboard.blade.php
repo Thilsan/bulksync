@@ -19,7 +19,7 @@
             {{-- The browser's own print, which every browser can save as a PDF;
                  the print styles below turn the page into a clean report. --}}
             <button type="button" onclick="window.print()" data-print-button
-                    class="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-3.5 py-2 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                    class="hidden sm:inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/15 px-3.5 py-2 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
                 <svg class="w-4 h-4 text-white/80" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
                 <span>Download PDF</span>
             </button>
@@ -122,6 +122,7 @@
        the app's frame, tabs, filters, menus, (i) buttons. A heading says
        what the report covers, and cards are not split across pages. */
     [data-print-only] { display: none; }
+    .dash-noscroll { scrollbar-width: none; } .dash-noscroll::-webkit-scrollbar { display: none; }
     @media print {
         @page { size: A4 landscape; margin: 10mm; }
         html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
@@ -204,7 +205,10 @@
     @endphp
     {{-- A bar of pills: the open tab is filled in; the ones not built yet are greyed, and say so on hover. --}}
     <nav class="dash-card !rounded-full p-1.5" aria-label="Dashboard sections" data-print-hide>
-        <div class="flex flex-wrap items-center gap-1" role="tablist">
+        {{-- One row that slides sideways on a phone, rather than four lines of
+             pills; the open tab is brought into view. Wraps on wider screens. --}}
+        <div class="relative flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto sm:overflow-visible dash-noscroll" role="tablist"
+             x-init="const a = $el.querySelector('[aria-selected]'); if (a && $el.scrollWidth > $el.clientWidth) $el.scrollLeft = a.offsetLeft - 8">
             @foreach($tabs as $key => $label)
                 {{-- Every tab but Studio and the not-yet-built ones shares the date
                      range, so switching keeps it; the others ignore it. --}}
