@@ -582,7 +582,7 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('data-store-menu', $hero);
         $this->assertStringContainsString('1 store', $hero);
         $this->assertStringNotContainsString('1 stores', $hero);
-        $this->assertGreaterThanOrEqual(2, substr_count($hero, 'name="platforms[]"'));
+        $this->assertGreaterThanOrEqual(1, substr_count($hero, 'name="platforms[]"'));
         $this->assertSame(substr_count($hero, 'name="platforms[]"'), substr_count($hero, 'form="dash-filters"') - 1); // and its Show results
         $this->assertMatchesRegularExpression('/value="bluesalon" form="dash-filters" x-model="picked"\s+checked/', $hero);
 
@@ -664,21 +664,37 @@ class OrdersDashboardTest extends TestCase
     }
 
     /**
-     * A shop that stops selling has to stay visible — but one quiet line, not
-     * a row of zeros taking the same room as a storefront that is trading.
+     * A store with no orders in the range is left out: not named under the
+     * store list, and not offered in the store menu, where picking it would
+     * only show an empty page.
      */
-    public function test_platforms_with_no_orders_are_named_rather_than_dropped(): void
+    public function test_stores_with_no_orders_are_hidden(): void
     {
         $this->fakeOk();
 
-        $this->actingAs($this->admin)
+        $html = $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))
             ->assertOk()
-            // Nespresso sold in this range too, but is dropped from the page
-            // entirely — see the exclusion tests below — leaving bluesalon as
-            // the only one selling and wcmq the only one named as quiet.
-            ->assertSee('No orders in this range:')
-            ->assertSee('WCMQ');
+            ->assertDontSee('No orders in this range:')
+            ->getContent();
+
+        // bluesalon sold and wcmq did not.
+        $hero = $this->banner($html);
+        $this->assertStringContainsString('value="bluesalon"', $hero);
+        $this->assertStringNotContainsString('value="wcmq"', $hero);
+        $this->assertStringNotContainsString('WCMQ', $this->between($html, 'id="delivery-stores"', 'id="delivery-paid"'));
+    }
+
+    /** A picked store stays in the menu even with no orders, so it can be unpicked. */
+    public function test_a_picked_store_with_no_orders_stays_in_the_menu(): void
+    {
+        $this->fakeOk();
+
+        $html = $this->actingAs($this->admin)
+            ->get(route('orders.dashboard', ['platforms' => ['wcmq']]))
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('value="wcmq"', $this->banner($html));
     }
 
     // ── Platform exclusions ──────────────────────────────────────────────────
@@ -721,8 +737,6 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('data-name="Bluesalon"', $html);
         $this->assertSame(1, substr_count($html, 'data-name="'));
 
-        // Nor is it folded into the quiet line, which names wcmq alone.
-        $this->assertStringContainsString('No orders in this range:', $html);
         $this->assertStringNotContainsString('Nespresso', $html);
     }
 

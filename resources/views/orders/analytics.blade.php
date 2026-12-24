@@ -21,7 +21,10 @@
     // tiny-but-real value is still a visible sliver rather than nothing.
     $share = fn ($v, $max) => $max > 0 ? max(1.5, $v / $max * 100) : 0;
 
-    $selling  = collect($rows)->where('status', 'ok');
+    // Only websites with orders in this range get a row or a card; one that
+    // sold nothing, or could not be read, has nothing to show.
+    $selling  = collect($rows)->filter(fn ($r) => $r['status'] === 'ok' && (int) ($r['orders'] ?? 0) > 0);
+    $silent   = collect($rows)->reject(fn ($r) => $r['status'] === 'ok');
     $maxStore = (float) ($selling->max('revenue') ?? 0);
 
     // Tailwind's JIT never sees a class built at runtime, so the states are
@@ -136,6 +139,14 @@
             <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full fill-peach" aria-hidden="true"></span>Websites reporting</p>
             <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $totals['connected'] . ' of ' . count($rows) }}</p>
             <p class="mt-1 text-xs text-gray-500">{{ $totals['selling'] }} with orders in this range.</p>
+            {{-- Their cards are hidden, so the ones that could not be read are named here once. --}}
+            @foreach($silent as $row)
+                @php $state = $states[$row['status']] ?? $states['unavailable']; @endphp
+                <p class="mt-1 flex items-start gap-1.5 text-[11px] leading-snug {{ $state['text'] }}" title="{{ $row['message'] ?? '' }}">
+                    <span class="mt-1 h-1.5 w-1.5 shrink-0 rounded-full {{ $state['dot'] }}"></span>
+                    <span>{{ $row['store'] }}: {{ $state['label'] }}</span>
+                </p>
+            @endforeach
         </div>
         <div class="relative w-[76px] h-[76px] shrink-0" aria-hidden="true">
             <svg viewBox="0 0 76 76" class="w-full h-full -rotate-90">
@@ -244,7 +255,7 @@
 
 {{-- ── One card per website ───────────────────────────────────────────────── --}}
 <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4">
-    @forelse($rows as $rk => $row)
+    @forelse($selling as $rk => $row)
         @php
             $ok       = $row['status'] === 'ok';
             $tint     = $tintOf[$rk] ?? null;  // the same tint as in the sections above
@@ -395,7 +406,7 @@
         </div>
     @empty
         <div class="lg:col-span-2 xl:col-span-3 dash-card px-5 py-10 text-center">
-            <p class="text-sm text-gray-400">No websites yet.</p>
+            <p class="text-sm text-gray-400">No website had orders in this range.</p>
         </div>
     @endforelse
 </div>

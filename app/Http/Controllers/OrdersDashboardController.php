@@ -184,6 +184,8 @@ class OrdersDashboardController extends Controller
                 ->values()
                 ->all();
 
+            $platforms = $this->platformList(null, $filters['platforms']);
+
             return view('orders.dashboard', [
                 'tab'             => $tab,
                 'tabs'            => self::TABS,
@@ -192,7 +194,8 @@ class OrdersDashboardController extends Controller
                 'bases'           => OrdersSummaryService::BASES,
                 'result'          => ['ok' => true, 'status' => 100, 'message' => '', 'data' => null],
                 'summary'         => null,
-                'platforms'       => $this->platformList(null, $filters['platforms']),
+                'platforms'       => $platforms,
+                'quietPlatforms'  => $this->quietPlatforms($platforms, $stores, $rows, $filters['platforms']),
                 'fallback'        => null,
                 'workspace'       => null,
                 'analytics'       => $rows,
@@ -301,6 +304,8 @@ class OrdersDashboardController extends Controller
             $result = $orders->fetch($this->query($filters));
         }
 
+        $summary = $result['ok'] && $result['data'] ? $this->shape($result['data'], $previous['data'] ?? null) : null;
+
         return view('orders.dashboard', [
             'tab'       => $tab,
             'tabs'      => self::TABS,
@@ -308,8 +313,10 @@ class OrdersDashboardController extends Controller
             'presets'   => $this->presets(),
             'bases'     => OrdersSummaryService::BASES,
             'result'    => $result,
-            'summary'   => $result['ok'] && $result['data'] ? $this->shape($result['data'], $previous['data'] ?? null) : null,
+            'summary'   => $summary,
             'platforms' => $this->platformList($result['data'] ?? null, $filters['platforms']),
+            // Stores that sold nothing in this range, left out of the store menu.
+            'quietPlatforms' => array_values(array_diff($summary['dormant'] ?? [], $filters['platforms'])),
             'fallback'  => $this->fallbackRange($filters),
             'workspace' => null,
             'analytics' => null,
@@ -498,6 +505,32 @@ class OrdersDashboardController extends Controller
      * @param  list<string>  $platforms
      * @return array{0: \Illuminate\Support\Collection<int, Store>, 1: list<string>}
      */
+    /**
+     * The stores to leave out of the store menu on Ecom Order Analytics: those
+     * with no orders in the range, or that could not be read. Only known when
+     * every store was asked, and a picked store always stays in the menu.
+     *
+     * @param  list<string>  $platforms
+     * @param  \Illuminate\Support\Collection<int, Store>  $stores
+     * @param  list<array<string, mixed>>  $rows
+     * @param  list<string>  $picked
+     * @return list<string>
+     */
+    private function quietPlatforms(array $platforms, $stores, array $rows, array $picked): array
+    {
+        if ($picked) {
+            return [];
+        }
+
+        $selling = collect($rows)->filter(fn ($r) => $r['status'] === 'ok' && (int) ($r['orders'] ?? 0) > 0)->pluck('store_id')->all();
+        $live    = $stores->filter(fn ($s) => \in_array($s->id, $selling, true));
+
+        return collect($platforms)
+            ->reject(fn ($p) => $live->contains(fn ($s) => OrdersSummary::storeIsPlatform($s->name, $s->shopify_domain, $p)))
+            ->values()
+            ->all();
+    }
+
     private function storesForPlatforms($stores, array $platforms): array
     {
         if (! $platforms) {

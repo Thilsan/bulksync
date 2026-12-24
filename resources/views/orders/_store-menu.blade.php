@@ -3,7 +3,8 @@
      form="dash-filters", so Show results here and in the card send the same
      stores. Expects $platforms and $filters['platforms']. --}}
 @php
-    $storeNames = collect($platforms)->mapWithKeys(fn ($slug) => [$slug => \App\Support\OrdersSummary::platform($slug)])->sort();
+    // Stores with no data in this range are left out; a picked one always stays.
+    $storeNames = collect($platforms)->reject(fn ($slug) => \in_array($slug, $quietPlatforms ?? [], true) && ! \in_array($slug, $filters['platforms'], true))->mapWithKeys(fn ($slug) => [$slug => \App\Support\OrdersSummary::platform($slug)])->sort();
     $pickedN = count($filters['platforms']);
 @endphp
 <div class="relative" data-store-menu

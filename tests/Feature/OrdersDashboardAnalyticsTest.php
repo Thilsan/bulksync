@@ -277,6 +277,30 @@ class OrdersDashboardAnalyticsTest extends TestCase
         $this->assertStringContainsString('Blue Salon', $tab);
     }
 
+    /**
+     * A website with no orders in the range gets no row and no card. One that
+     * could not be read is named once, under Websites reporting.
+     */
+    public function test_websites_with_no_orders_are_hidden(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+        Store::create(['name' => 'Quiet Shop', 'shopify_domain' => 'quietshop.myshopify.com', 'shopify_access_token' => 't']);
+        Store::create(['name' => 'No Token Shop', 'shopify_domain' => 'notoken.myshopify.com']);
+
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(
+            fn ($s) => $s->name === 'Blue Salon' ? $this->fake(3, 300.0) : $this->fake(0, 0.0),
+        ));
+
+        $html = $this->actingAs($this->admin)
+            ->get('/management-dashboard?tab=analytics')->assertOk()->getContent();
+
+        $tab = substr($html, strpos($html, 'data-tab="analytics"'));
+        $this->assertStringContainsString('Blue Salon', $tab);
+        $this->assertStringNotContainsString('Quiet Shop', $tab);
+        $this->assertStringContainsString('No Token Shop: Not connected', $tab);
+        $this->assertStringContainsString('2 of 3', $tab);
+    }
+
     /** One card's markup, so an assertion cannot pass against a different card. */
     private function slice(string $html, string $from, string $to): string
     {

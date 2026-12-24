@@ -459,12 +459,7 @@
             @endforeach
         </ol>
 
-        {{-- A store that sold nothing still has to be visible, but in one line. --}}
-        @if($summary['dormant'])
-            <p class="px-5 py-2.5 border-t border-gray-100 text-xs text-gray-500">
-                No orders in this range: {{ collect($summary['dormant'])->map(fn ($p) => \App\Support\OrdersSummary::platform($p))->join(', ') }}
-            </p>
-        @endif
+        {{-- Stores with no orders in this range are left out, here and in the store menu. --}}
     </section>
 
     @foreach([
