@@ -27,24 +27,44 @@ class OrdersSummary
      * are paid at the door, but one is a card terminal and the other is notes
      * in a hand — merging them would misreport how customers actually pay.
      *
+     * Two vocabularies arrive here. The delivery app's final payment method,
+     * written when an order is fulfilled (`online` is a MyFatoorah link,
+     * `card` the card machine), and, where that is still empty, the gateway
+     * the customer chose at checkout: Shopify's own names, such as "Split in 4
+     * interest-free payments with PayLater". Each gateway sits under the
+     * final method it becomes, so MyFatoorah and Tap are Online: an order
+     * does not move to a different row when a driver later records it.
+     *
+     * Keys are matched after normalise(), which ignores case, the
+     * non-breaking space Shopify leaves on some names and a trailing full
+     * stop, so one name spelled with and without those is still one key.
+     *
      * Anything not listed keeps its own value: the raw list grows whenever a
      * storefront invents a spelling, and a method silently vanishing from the
      * chart is worse than one with an ugly name.
      */
     public const PAYMENT_LABELS = [
-        'cod'                                          => 'Cash on Delivery',
-        'cash on delivery (cod)'                       => 'Cash on Delivery',
-        'cash_on_delivery'                             => 'Cash on Delivery',
-        'cashondelivery'                               => 'Cash on Delivery',
-        'payment with credit/debit card upon delivery.' => 'Card on Delivery',
-        'myfatoorah'                                   => 'MyFatoorah',
-        'myfatoorah_v2'                                => 'MyFatoorah',
-        'card'                                         => 'Card',
-        'mpgs_hostedcheckout'                          => 'Card',
-        'tns_hosted'                                   => 'Card',
-        'online'                                       => 'Online',
-        'cash'                                         => 'Cash',
-        'unknown'                                      => 'Not recorded',
+        'cod'                                              => 'Cash on Delivery',
+        'cash on delivery (cod)'                           => 'Cash on Delivery',
+        'cash_on_delivery'                                 => 'Cash on Delivery',
+        'cashondelivery'                                   => 'Cash on Delivery',
+        'payment with credit/debit card upon delivery'     => 'Card on Delivery',
+        'online'                                           => 'Online',
+        'myfatoorah'                                       => 'Online',
+        'myfatoorah_v2'                                    => 'Online',
+        'tap'                                              => 'Online',
+        'tap payments'                                     => 'Online',
+        'paylater'                                         => 'PayLater',
+        'split in 4 interest-free payments with paylater'  => 'PayLater',
+        'card'                                             => 'Card',
+        'mpgs_hostedcheckout'                              => 'Card',
+        'tns_hosted'                                       => 'Card',
+        'cash'                                             => 'Cash',
+        'store'                                            => 'Paid in Store',
+        'split'                                            => 'Split Payment',
+        'pending'                                          => 'Payment Pending',
+        'manual'                                           => 'Manual',
+        'unknown'                                          => 'Not recorded',
     ];
 
     /**
@@ -316,7 +336,7 @@ class OrdersSummary
 
         foreach ($rows as $row) {
             $raw   = (string) ($row[$key] ?? 'unknown');
-            $label = $labels[Str::lower(trim($raw))] ?? self::titleise($raw);
+            $label = $labels[self::normalise($raw)] ?? self::titleise($raw);
 
             $merged[$label] ??= ['label' => $label, 'orders' => 0, 'revenue' => 0.0, 'raw' => []];
             $merged[$label]['orders']  += (int) ($row['orders'] ?? 0);
@@ -339,6 +359,16 @@ class OrdersSummary
         usort($merged, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
 
         return $merged;
+    }
+
+    /**
+     * The form a raw value is looked up in: lower case, every run of
+     * whitespace (the non-breaking space included) one plain space, and no
+     * trailing full stop.
+     */
+    private static function normalise(string $raw): string
+    {
+        return trim(rtrim(trim((string) preg_replace('/[\s\x{00A0}]+/u', ' ', Str::lower($raw))), '.'));
     }
 
     /** `local_delivery` → `Local delivery`, for values no map has an opinion on. */

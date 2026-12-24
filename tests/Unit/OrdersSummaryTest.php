@@ -33,7 +33,7 @@ class OrdersSummaryTest extends TestCase
 
         $folded = OrdersSummary::payments($rows);
 
-        $this->assertSame(['Cash on Delivery', 'MyFatoorah'], array_column($folded, 'label'));
+        $this->assertSame(['Cash on Delivery', 'Online'], array_column($folded, 'label'));
         $this->assertSame(1497, array_sum(array_column($folded, 'orders')));
         $this->assertEqualsWithDelta(1087150.65, array_sum(array_column($folded, 'revenue')), 0.001);
 
@@ -56,11 +56,37 @@ class OrdersSummaryTest extends TestCase
     public function test_unmapped_values_keep_their_own_bucket(): void
     {
         $folded = OrdersSummary::payments([
-            $this->row('payment_method', 'split', 4, 40),
-            $this->row('payment_method', 'pending', 2, 20),
+            $this->row('payment_method', 'bank_transfer', 4, 40),
+            $this->row('payment_method', 'gift card', 2, 20),
         ]);
 
-        $this->assertSame(['Split', 'Pending'], array_column($folded, 'label'));
+        $this->assertSame(['Bank transfer', 'Gift card'], array_column($folded, 'label'));
+    }
+
+    /**
+     * Shopify's checkout gateway names, as the orders API now sends them for
+     * orders with no final payment method, land beside the final method each
+     * one becomes, whatever stray spacing or full stop they carry.
+     */
+    public function test_shopify_gateway_names_fold_into_the_final_methods(): void
+    {
+        $folded = OrdersSummary::payments([
+            $this->row('payment_method', 'MyFatoorah', 100, 1000),
+            $this->row('payment_method', 'Tap Payments', 50, 500),
+            $this->row('payment_method', 'online', 25, 250),
+            $this->row('payment_method', 'Split in 4 interest-free payments with PayLater', 40, 400),
+            $this->row('payment_method', ' Split in 4 interest-free payments with PayLater', 2, 20),
+            $this->row('payment_method', 'paylater', 1, 10),
+            $this->row('payment_method', "Payment with Credit/Debit card upon delivery.\u{00A0}", 7, 70),
+            $this->row('payment_method', 'Payment with Credit/Debit card upon delivery', 3, 30),
+            $this->row('payment_method', 'Cash on Delivery (COD)', 30, 300),
+            $this->row('payment_method', 'manual', 5, 50),
+        ]);
+
+        $byLabel = array_column($folded, 'orders', 'label');
+
+        $this->assertSame(['Online' => 175, 'PayLater' => 43, 'Cash on Delivery' => 30, 'Card on Delivery' => 10, 'Manual' => 5], $byLabel);
+        $this->assertSame(263, array_sum($byLabel));
     }
 
     public function test_the_two_delivery_spellings_become_one(): void
