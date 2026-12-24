@@ -52,7 +52,7 @@
     .ring-track { stroke: rgba(148,163,184,.22); }
     /* A soft wash of the three tints behind the cards, so the glass has something to frost. */
     .dash-bg { position: relative; isolation: isolate; }
-    .dash-bg::before { content: ''; position: absolute; inset: -1.25rem -1.25rem -2rem; z-index: -1; border-radius: 2.5rem; pointer-events: none;
+    .dash-bg::before { content: ''; position: absolute; inset: -1rem 0 -2rem; z-index: -1; border-radius: 2.5rem; pointer-events: none;
                        background: radial-gradient(60% 40% at 8% 4%, rgba(201,214,232,.75), transparent 70%),
                                    radial-gradient(45% 35% at 95% 22%, rgba(232,229,250,.85), transparent 70%),
                                    radial-gradient(55% 35% at 40% 62%, rgba(217,230,248,.55), transparent 70%),
