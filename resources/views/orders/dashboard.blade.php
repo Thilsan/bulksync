@@ -2,6 +2,13 @@
 @section('title', 'Management Dashboard')
 @section('page-title', 'Management Dashboard')
 
+{{-- The stores, as a dropdown on the banner, on the tabs that filter by store. --}}
+@if(in_array($tab, ['orders', 'analytics'], true))
+    @section('page-hero-aside')
+        @include('orders._store-menu')
+    @endsection
+@endif
+
 @php
     /*
      * This tab counts parcels and says nothing about money — the revenue,
@@ -46,6 +53,9 @@
     .dash-table { background: rgba(255,255,255,.6); }
     .dash-row:hover { background: rgba(255,255,255,.85); }
     .tile-track { background: rgba(255,255,255,.7); }
+    /* The banner clips what overflows it; let the store menu hang below it here. */
+    .page-hero:has([data-store-menu]) { overflow: visible; }
+    .page-hero:has([data-store-menu])::after { display: none; }
     .tile-blue  { background: #d9e6f8; }  .tone-blue  { color: #4a7bc8; } .fill-blue  { background: #6f9be0; }
     .tile-lilac { background: #e8e5fa; }  .tone-lilac { color: #7462c9; } .fill-lilac { background: #9f8be0; }
     .tile-peach { background: #f8dccf; }  .tone-peach { color: #c4613d; } .fill-peach { background: #e08a6b; }

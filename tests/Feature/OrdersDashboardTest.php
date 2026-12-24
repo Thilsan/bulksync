@@ -403,6 +403,15 @@ class OrdersDashboardTest extends TestCase
         return $this->between($html, 'id="delivery-placed"', 'id="delivery-cancelled"');
     }
 
+    /** The page banner's own markup: the title and whatever sits beside it. */
+    private function banner(string $html): string
+    {
+        $start = strpos($html, '<header class="page-hero');
+        $this->assertNotFalse($start, 'Could not find the page banner.');
+
+        return substr($html, $start, strpos($html, '</header>', $start) - $start);
+    }
+
     private function between(string $html, string $from, string $to): string
     {
         $start = strpos($html, $from);
@@ -551,26 +560,44 @@ class OrdersDashboardTest extends TestCase
 
         $this->actingAs($this->admin)->get(route('orders.dashboard'))
             ->assertOk()
-            ->assertSeeInOrder(['Show orders for', 'Or choose your own dates', 'Count orders by', 'Stores', 'All stores', 'Show results'])
+            ->assertSeeInOrder(['data-store-menu', 'All stores', 'Show orders for', 'Or choose your own dates', 'Count orders by', 'Show results'])
             ->assertDontSee('All platforms');
     }
 
-    /** Every store is in view as a pill to tap, not hidden in a dropdown. */
-    public function test_every_store_is_a_pill_in_the_filter_bar(): void
+    /**
+     * The stores are a dropdown on the page banner. Its boxes sit outside the
+     * filter form, so each has to name the form, or Show results drops them.
+     */
+    public function test_the_stores_are_a_dropdown_on_the_banner(): void
     {
         $this->fakeOk();
 
         $html = $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['platforms' => ['bluesalon']]))
             ->assertOk()
-            ->assertSee('1 store picked')
+            ->assertSee('<form id="dash-filters"', false)
             ->getContent();
 
-        $form = $this->between($html, 'aria-label="Stores"', 'Show results');
-        $this->assertSame(substr_count($form, 'name="platforms[]"'), substr_count($form, 'class="sr-only peer"'));
-        $this->assertGreaterThanOrEqual(2, substr_count($form, 'name="platforms[]"'));
-        $this->assertMatchesRegularExpression('/value="bluesalon" x-model="picked" class="sr-only peer"\s+checked/', $form);
-        $this->assertStringNotContainsString('@click.outside', $form);
+        $hero = $this->banner($html);
+        $this->assertStringContainsString('data-store-menu', $hero);
+        $this->assertStringContainsString('1 store', $hero);
+        $this->assertStringNotContainsString('1 stores', $hero);
+        $this->assertGreaterThanOrEqual(2, substr_count($hero, 'name="platforms[]"'));
+        $this->assertSame(substr_count($hero, 'name="platforms[]"'), substr_count($hero, 'form="dash-filters"') - 1); // and its Show results
+        $this->assertMatchesRegularExpression('/value="bluesalon" form="dash-filters" x-model="picked"\s+checked/', $hero);
+
+        // Not in the filter card any more.
+        $form = $this->between($html, '<form id="dash-filters"', '</form>');
+        $this->assertStringNotContainsString('platforms[]', $form);
+    }
+
+    /** Tabs without a store filter keep a plain banner. */
+    public function test_tabs_without_a_store_filter_have_no_store_menu(): void
+    {
+        $html = $this->actingAs($this->admin)->get(route('orders.dashboard', ['tab' => 'studio']))
+            ->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('data-store-menu', $this->banner($html));
     }
 
     public function test_payment_methods_are_folded_into_readable_names(): void
