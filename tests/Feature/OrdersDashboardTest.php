@@ -315,28 +315,31 @@ class OrdersDashboardTest extends TestCase
     {
         $this->fakeOk();
 
-        $tiles = $this->kpiTilesHtml($this->actingAs($this->admin)
+        $summary = $this->summaryHtml($this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()->getContent());
 
-        $this->assertStringContainsString('1,797', $tiles);      // orders
-        $this->assertStringContainsString('1,697', $tiles);      // fulfilled and delivered
-        $this->assertStringContainsString('94.4% of orders', $tiles);
-        $this->assertStringContainsString('5.6% of orders', $tiles);  // the 100 cancelled
+        $this->assertStringContainsString('1,797 orders', $summary);   // orders
+        $this->assertStringContainsString('1,697', $summary);          // fulfilled and delivered
+        $this->assertStringContainsString('have been delivered', $summary);
+        $this->assertStringContainsString('94.4%', $summary);
+        $this->assertStringContainsString('5.6%', $summary);           // the 100 cancelled
     }
 
     /**
-     * A staff-entered order is placed and delivered differently from a website
-     * one, so the tile management actually reads carries the split itself
-     * rather than only the smaller card further down the page.
+     * A staff-entered order is placed differently from a website one, so the
+     * page says how many of each, in words rather than "Web" and "Manual".
      */
     public function test_the_orders_tile_splits_by_order_type(): void
     {
         $this->fakeOk();
 
-        $this->actingAs($this->admin)
-            ->get(route('orders.dashboard'))
-            ->assertOk()
-            ->assertSee('1,608 web · 189 manual');
+        $placed = $this->placedCardHtml($this->actingAs($this->admin)
+            ->get(route('orders.dashboard'))->assertOk()->getContent());
+
+        $this->assertStringContainsString('Online by customers', $placed);
+        $this->assertStringContainsString('1,608', $placed);
+        $this->assertStringContainsString('Entered by staff', $placed);
+        $this->assertStringContainsString('189', $placed);
     }
 
     /**
@@ -354,17 +357,17 @@ class OrdersDashboardTest extends TestCase
         ];
         Http::fake(['orders.test/*' => Http::response($payload)]);
 
-        $tiles = $this->kpiTilesHtml($this->actingAs($this->admin)
+        $placed = $this->placedCardHtml($this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()->getContent());
 
-        $this->assertStringContainsString('1,797 web', $tiles);
-        $this->assertStringNotContainsString('manual', $tiles);
+        $this->assertStringContainsString('1,797', $placed);
+        $this->assertStringContainsString('100.0%', $placed);
     }
 
     /**
-     * No order-type data at all — the tiles render without a stray split
-     * line. Same reason as above: an empty-array override merges as a no-op,
-     * so the default rows have to be cleared on the built payload instead.
+     * No order-type data at all — the card is left out rather than showing
+     * two zeros. Same reason as above: an empty-array override merges as a
+     * no-op, so the default rows have to be cleared on the built payload.
      */
     public function test_the_split_is_absent_without_order_type_data(): void
     {
@@ -372,26 +375,30 @@ class OrdersDashboardTest extends TestCase
         $payload['data']['by_order_type'] = [];
         Http::fake(['orders.test/*' => Http::response($payload)]);
 
-        $tiles = $this->kpiTilesHtml($this->actingAs($this->admin)
-            ->get(route('orders.dashboard'))->assertOk()->getContent());
-
-        $this->assertStringNotContainsString(' web', $tiles);
-        $this->assertStringNotContainsString(' manual', $tiles);
+        $this->actingAs($this->admin)
+            ->get(route('orders.dashboard'))->assertOk()
+            ->assertDontSee('How orders were placed');
     }
 
-    /**
-     * Scoped to the KPI tiles specifically: the platform table further down
-     * the page legitimately says "Web" and "Manual" — a column heading and,
-     * once expanded, JS property names — and a blanket page-wide check would
-     * false-fail against those rather than the tile caption these tests hold.
-     */
-    private function kpiTilesHtml(string $html): string
+    /** The written summary at the top of the tab, up to the daily chart. */
+    private function summaryHtml(string $html): string
     {
-        $start = strpos($html, 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4');
-        $end   = strpos($html, '>Platforms<');
+        return $this->between($html, 'id="delivery-summary"', 'id="delivery-daily"');
+    }
 
-        $this->assertNotFalse($start, 'Could not find the KPI tiles grid.');
-        $this->assertNotFalse($end, 'Could not find the Platforms heading.');
+    /** The "How orders were placed" card. */
+    private function placedCardHtml(string $html): string
+    {
+        return $this->between($html, 'id="delivery-placed"', 'id="delivery-cancelled"');
+    }
+
+    private function between(string $html, string $from, string $to): string
+    {
+        $start = strpos($html, $from);
+        $end   = strpos($html, $to);
+
+        $this->assertNotFalse($start, "Could not find {$from}.");
+        $this->assertNotFalse($end, "Could not find {$to}.");
 
         return substr($html, $start, $end - $start);
     }
@@ -442,12 +449,16 @@ class OrdersDashboardTest extends TestCase
         $html = $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()->getContent();
 
-        $this->assertStringContainsString('Order status', $html);
+        $summary = $this->summaryHtml($html);
 
-        // 400 still going out plus the 97 sitting back at the hub.
-        $this->assertStringContainsString('497', $html);
+        // 400 still going out plus the 97 sitting back at the hub, in progress.
+        $this->assertStringContainsString('In progress', $summary);
+        $this->assertStringContainsString('497', $summary);
+        // Named in plain words under the number.
+        $this->assertStringContainsString('Back at the hub 97', $summary);
         // The 80 cancelled and the 20 that failed, counted as one thing.
-        $this->assertStringContainsString('100', $html);
+        $this->assertStringContainsString('100', $summary);
+        $this->assertStringContainsString('Delivery failed 20', $summary);
 
         foreach (['Where orders sit', 'In flight', '>Lost<'] as $gone) {
             $this->assertStringNotContainsString($gone, $html, "\"{$gone}\" should have been renamed.");
@@ -475,7 +486,7 @@ class OrdersDashboardTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()
-            ->assertSeeInOrder(['Cancelled', '19', 'Cancelled', '15', 'Failed', '4']);
+            ->assertSeeInOrder(['Cancelled', '19', 'Cancelled 15', 'Delivery failed 4']);
     }
 
     /**
@@ -506,19 +517,19 @@ class OrdersDashboardTest extends TestCase
 
         $response = $this->actingAs($this->admin)->get(route('orders.dashboard'))->assertOk();
 
-        $response->assertSee('Cash on Delivery')
-                 ->assertSee('Card on Delivery')
-                 ->assertSee('MyFatoorah')
-                 ->assertSee('Not recorded');
-
         // Card on delivery is not cash on delivery — folding the two together
         // would misreport how customers actually pay.
-        $html = $response->getContent();
-        $this->assertSame(1, substr_count($html, '>Cash on Delivery<'));
-        $this->assertStringNotContainsString('>cash_on_delivery<', $html);
+        $paid = $this->between($response->getContent(), 'id="delivery-paid"', 'id="delivery-handover"');
+        $this->assertSame(1, substr_count($paid, '>Cash on delivery<'));
+        $this->assertStringContainsString('>Card on delivery<', $paid);
+        $this->assertStringContainsString('>Online<', $paid);
 
-        // The raw strings stay on the page for auditing, behind a toggle.
-        $this->assertStringContainsString('Payment with Credit/Debit card upon delivery.', $html);
+        // Four methods and the rest as one line, so the card stays short and
+        // still adds up; system spellings never reach the page.
+        $this->assertStringContainsString('>Other<', $paid);
+        foreach (['cash_on_delivery', 'myfatoorah_v2', 'Payment with Credit/Debit card upon delivery.', 'Not recorded'] as $raw) {
+            $this->assertStringNotContainsString($raw, $paid);
+        }
     }
 
     public function test_quiet_days_are_filled_in_rather_than_dropped(): void
@@ -532,7 +543,7 @@ class OrdersDashboardTest extends TestCase
             ->assertOk()
             ->assertSee('3 Aug')
             ->assertSee('31 Aug')
-            ->assertSee('Daily orders');
+            ->assertSee('Orders each day');
     }
 
     public function test_a_long_range_relabels_the_axis_to_months(): void
@@ -542,8 +553,8 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['preset' => 'custom', 'from' => '2025-01-01', 'to' => '2026-08-31']))
             ->assertOk()
-            ->assertSee('Monthly orders')
-            ->assertDontSee('Daily orders');
+            ->assertSee('Orders each month')
+            ->assertDontSee('Orders each day');
     }
 
     /**
@@ -679,26 +690,21 @@ class OrdersDashboardTest extends TestCase
     }
 
     /**
-     * The table itself, not just the endpoint behind it: the two columns are
-     * there, wired to the right per-platform URL, and start unfetched.
+     * The store list is a ranked list and nothing more: the per-store web and
+     * manual columns, fetched one row at a time on click, were taken out to
+     * keep the tab readable for management. The page still asks the
+     * endpoint for exactly its usual current-plus-previous pair.
      */
-    public function test_the_platform_table_offers_the_split_per_row(): void
+    public function test_the_store_list_makes_no_calls_of_its_own(): void
     {
         $this->fakeOk();
 
         $html = $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()->getContent();
 
-        $this->assertStringContainsString('>Web<', $html);
-        $this->assertStringContainsString('>Manual<', $html);
-        $this->assertStringContainsString(
-            route('orders.dashboard.platform-order-types', 'bluesalon'),
-            $html,
-        );
+        $this->assertStringContainsString('Orders by store', $html);
+        $this->assertStringNotContainsString(route('orders.dashboard.platform-order-types', 'bluesalon'), $html);
 
-        // The usual current-plus-previous pair for the page itself and
-        // nothing more: the whole point is one call per row, on click, not
-        // twenty-three extra ones fired for a table nobody has opened yet.
         Http::assertSentCount(2);
     }
 
@@ -896,7 +902,7 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))
             ->assertOk()
-            ->assertSee('Daily orders')
+            ->assertSee('Orders each day')
             ->assertDontSee('data-tab="studio"', false);
     }
 
@@ -913,7 +919,7 @@ class OrdersDashboardTest extends TestCase
             ->get(route('orders.dashboard', ['tab' => 'studio']))
             ->assertOk()
             ->assertSee('data-tab="studio"', false)
-            ->assertDontSee('Daily orders');
+            ->assertDontSee('Orders each day');
 
         Http::assertNothingSent();
     }
@@ -930,7 +936,7 @@ class OrdersDashboardTest extends TestCase
                 ->assertSee('data-tab="'.$key.'"', false)
                 ->assertSee('We are working on this.')
                 ->assertSee($label)
-                ->assertDontSee('Daily orders');
+                ->assertDontSee('Orders each day');
         }
 
         Http::assertNothingSent();
@@ -944,7 +950,7 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['tab' => 'nonsense']))
             ->assertOk()
-            ->assertSee('Daily orders');
+            ->assertSee('Orders each day');
     }
 
     /** The studio tab renders for someone who owns none of the other tools. */
