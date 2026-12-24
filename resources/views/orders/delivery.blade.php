@@ -572,7 +572,9 @@
                             <span class="block text-xs text-gray-500" x-text="o.store"></span>
                         </td>
                         <td class="px-6 py-2.5 text-gray-700" x-text="o.reason_label"></td>
-                        <td class="px-6 py-2.5 text-gray-600" x-text="o.staff_note || '—'"></td>
+                        {{-- Shopify's note box is optional, so an empty one is said in words, not a dash. --}}
+                        <td class="px-6 py-2.5" :class="o.staff_note ? 'text-gray-600' : 'text-gray-400 italic'"
+                            x-text="o.staff_note || (o.reason_label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}' ? 'The delivery app does not ask for a note' : 'No note written')"></td>
                         <td class="px-6 py-2.5 text-right text-gray-500 whitespace-nowrap" x-text="o.cancelled_at ? when(o.cancelled_at) : '—'"></td>
                         <td class="px-6 py-2.5 text-right tabular-nums text-gray-800 whitespace-nowrap" x-text="money(o)"></td>
                     </tr>
