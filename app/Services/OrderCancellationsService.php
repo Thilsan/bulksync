@@ -22,17 +22,26 @@ class OrderCancellationsService
     private const CACHE_TTL_MINUTES = 15;
 
     /**
-     * Shopify's cancel reasons, in the words the cancel dialog uses for them.
-     * Anything Shopify adds later keeps a readable version of its own name.
+     * Shopify's cancel reasons, in plain words for management. Anything
+     * Shopify adds later keeps a readable version of its own name.
      */
     public const REASONS = [
-        'CUSTOMER'  => 'Customer changed or cancelled order',
-        'DECLINED'  => 'Payment declined',
-        'FRAUD'     => 'Fraudulent order',
-        'INVENTORY' => 'Items unavailable',
-        'STAFF'     => 'Staff error',
-        'OTHER'     => 'Other',
+        'CUSTOMER'  => 'Customer asked to cancel',
+        'DECLINED'  => 'Payment failed',
+        'FRAUD'     => 'Suspected fraud',
+        'INVENTORY' => 'Item out of stock',
+        'STAFF'     => 'Staff mistake',
+        'OTHER'     => 'Other reason',
     ];
+
+    /**
+     * The note the AIH Delivery app writes when staff set an order to
+     * Cancelled there. The app asks for no reason and always sends OTHER, so
+     * these are told apart from an "Other" somebody chose in Shopify.
+     */
+    public const DELIVERY_APP_NOTE = '/^Cancelled from the AIH Delivery dashboard\b/i';
+
+    public const DELIVERY_APP_REASON = 'Cancelled by the delivery team';
 
     /**
      * Builds the per-store Shopify client. A plain callable so tests can swap
@@ -80,9 +89,17 @@ class OrderCancellationsService
             }
 
             foreach ($rows as $row) {
+                $label = self::reason($row['reason'] ?? null, $row['staff_note'] ?? null);
+
+                // The delivery app's own note says nothing the reason does not
+                // already, so it is not repeated as if somebody had typed it.
+                if ($label === self::DELIVERY_APP_REASON) {
+                    $row['staff_note'] = null;
+                }
+
                 $orders[] = $row + [
                     'store'        => $store->name,
-                    'reason_label' => self::reason($row['reason'] ?? null),
+                    'reason_label' => $label,
                 ];
             }
         }
@@ -109,10 +126,21 @@ class OrderCancellationsService
         return mb_strimwidth(trim($message), 0, 180, '…');
     }
 
-    public static function reason(?string $code): string
+    /**
+     * The reason in plain words. OTHER is only "Other reason" when somebody
+     * wrote what it was; cancelled from the delivery app, or with nothing
+     * written, it says so instead.
+     */
+    public static function reason(?string $code, ?string $note = null): string
     {
-        if ($code === null || $code === '') {
-            return 'Not given';
+        $note = trim((string) $note);
+
+        if ($code === 'OTHER' && preg_match(self::DELIVERY_APP_NOTE, $note)) {
+            return self::DELIVERY_APP_REASON;
+        }
+
+        if ($code === null || $code === '' || ($code === 'OTHER' && $note === '')) {
+            return 'No reason given';
         }
 
         return self::REASONS[$code] ?? ucfirst(strtolower(str_replace('_', ' ', $code)));

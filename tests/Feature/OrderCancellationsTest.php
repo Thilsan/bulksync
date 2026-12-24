@@ -62,9 +62,27 @@ class OrderCancellationsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('orders.0.number', '#5821')
             ->assertJsonPath('orders.0.store', 'Pari Gallery Qatar')
-            ->assertJsonPath('orders.0.reason_label', 'Customer changed or cancelled order')
+            ->assertJsonPath('orders.0.reason_label', 'Customer asked to cancel')
             ->assertJsonPath('orders.0.staff_note', 'Not answered.')
             ->assertJsonPath('failed', []);
+    }
+
+    public function test_the_delivery_apps_own_note_is_not_shown_as_a_staff_note(): void
+    {
+        Store::create(['name' => 'Cole Haan', 'shopify_domain' => 'ch.myshopify.com', 'shopify_access_token' => 't']);
+
+        $fake = $this->fake([[
+            'id' => '2', 'number' => 'CHQ11127',
+            'reason' => 'OTHER', 'staff_note' => 'Cancelled from the AIH Delivery dashboard (#11127)', 'payment' => 'VOIDED',
+            'cancelled_at' => '2026-12-23T10:27:00Z', 'total' => 400.0, 'currency' => 'QAR', 'url' => null,
+        ]]);
+        $this->app->instance(OrderCancellationsService::class, new OrderCancellationsService(fn ($s) => $fake));
+
+        $this->actingAs($this->admin)
+            ->getJson(route('orders.dashboard.cancellations', ['from' => '2026-12-01', 'to' => '2026-12-24']))
+            ->assertOk()
+            ->assertJsonPath('orders.0.reason_label', 'Cancelled by the delivery team')
+            ->assertJsonPath('orders.0.staff_note', null);
     }
 
     public function test_a_failing_store_is_named_and_unconnected_ones_are_skipped(): void
@@ -226,8 +244,21 @@ class OrderCancellationsTest extends TestCase
 
     public function test_unknown_reasons_stay_readable(): void
     {
-        $this->assertSame('Not given', OrderCancellationsService::reason(null));
-        $this->assertSame('Items unavailable', OrderCancellationsService::reason('INVENTORY'));
+        $this->assertSame('No reason given', OrderCancellationsService::reason(null));
+        $this->assertSame('Item out of stock', OrderCancellationsService::reason('INVENTORY'));
         $this->assertSame('Something new', OrderCancellationsService::reason('SOMETHING_NEW'));
+    }
+
+    /**
+     * The delivery app cancels on Shopify with OTHER and a note of its own,
+     * never a reason. That is named for what it is, not "Other", and an
+     * OTHER with nothing written is no reason at all.
+     */
+    public function test_other_says_where_the_cancellation_came_from(): void
+    {
+        $this->assertSame('Cancelled by the delivery team', OrderCancellationsService::reason('OTHER', 'Cancelled from the AIH Delivery dashboard (#11127)'));
+        $this->assertSame('No reason given', OrderCancellationsService::reason('OTHER', null));
+        $this->assertSame('No reason given', OrderCancellationsService::reason('OTHER', '  '));
+        $this->assertSame('Other reason', OrderCancellationsService::reason('OTHER', 'Duplicate order'));
     }
 }

@@ -510,7 +510,7 @@
             Why orders were cancelled
         </h3>
         <span class="text-sm text-gray-500" x-show="!loading && !failed && orders.length" x-cloak
-              x-text="orders.length + (orders.length === 1 ? ' cancelled order' : ' cancelled orders') + ' with a reason'"></span>
+              x-text="orders.length + (orders.length === 1 ? ' cancelled order' : ' cancelled orders')"></span>
     </div>
 
     <p x-show="loading" class="px-6 pb-6 text-sm text-gray-500">Getting the reasons from each store…</p>
@@ -527,7 +527,7 @@
     <div x-show="!loading && !failed && orders.length > 0" x-cloak class="px-6 pb-5">
         <ul class="space-y-3">
             <template x-for="r in reasons" :key="r.label">
-                <li class="grid grid-cols-[minmax(8rem,15rem)_1fr_auto] items-center gap-4">
+                <li class="grid grid-cols-[minmax(8rem,16rem)_1fr_auto] items-center gap-4">
                     <span class="text-sm text-gray-700 truncate" :title="r.label" x-text="r.label"></span>
                     <span class="h-2.5 rounded-full bg-gray-100 overflow-hidden" role="presentation">
                         <span class="block h-full rounded-full bg-rose-400" :style="'width: ' + r.width + '%'"></span>
@@ -539,7 +539,16 @@
                 </li>
             </template>
         </ul>
-        <button type="button" @click="open = !open" class="mt-5 text-sm font-medium text-brand-600 hover:text-brand-700"
+        {{-- What the two reasons that are not a choice mean, only when they appear. --}}
+        <div class="mt-4 space-y-1 text-xs text-gray-500">
+            <p x-show="reasons.some(r => r.label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}')">
+                <span class="font-medium text-gray-700">Cancelled by the delivery team</span> means staff cancelled the order in the delivery app, which does not ask for a reason.
+            </p>
+            <p x-show="reasons.some(r => r.label === 'No reason given')">
+                <span class="font-medium text-gray-700">No reason given</span> means the order was cancelled in Shopify without choosing or writing a reason.
+            </p>
+        </div>
+        <button type="button" @click="open = !open" class="mt-4 text-sm font-medium text-brand-600 hover:text-brand-700"
                 x-text="open ? 'Hide the cancelled orders' : 'See the cancelled orders'"></button>
     </div>
 
