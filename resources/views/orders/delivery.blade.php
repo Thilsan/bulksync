@@ -497,8 +497,36 @@
              this.orders.forEach(o => { const r = o.reason_label || 'Other'; counts[r] = (counts[r] || 0) + 1; });
              const top = Math.max(0, ...Object.values(counts));
              return Object.entries(counts)
-                 .map(([label, count]) => ({ label, count, pct: count / this.orders.length * 100, width: top ? Math.max(1.5, count / top * 100) : 0 }))
+                 .map(([label, count]) => ({ label, count, pct: count / this.orders.length * 100, width: top ? Math.max(1.5, count / top * 100) : 0, ...this.look(label) }))
                  .sort((a, b) => b.count - a.count);
+         },
+         // An icon and a colour for each kind of reason, so the list can be
+         // read at a glance: the customer, the delivery team, stock, payment.
+         look(label) {
+             const icons = {
+                 customer: 'M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.5 20.1a7.5 7.5 0 0115 0A17.9 17.9 0 0112 21.75c-2.68 0-5.22-.58-7.5-1.65z',
+                 truck:    'M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.9 17.9 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12',
+                 box:      'M20.25 7.5l-.625 10.632a2.25 2.25 0 01-2.247 2.118H6.622a2.25 2.25 0 01-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125z',
+                 card:     'M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z',
+                 shield:   'M12 9v3.75m0-10.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.75c0 5.592 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.25-8.25-3.286zm0 13.036h.008v.008H12v-.008z',
+                 question: 'M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z',
+             };
+             const tones = {
+                 rose:   { chip: 'bg-rose-50 text-rose-600',     bar: 'bg-rose-400' },
+                 amber:  { chip: 'bg-amber-50 text-amber-600',   bar: 'bg-amber-400' },
+                 sky:    { chip: 'bg-sky-50 text-sky-600',       bar: 'bg-sky-400' },
+                 violet: { chip: 'bg-violet-50 text-violet-600', bar: 'bg-violet-400' },
+                 gray:   { chip: 'bg-gray-100 text-gray-500',    bar: 'bg-gray-300' },
+             };
+             const l = label.toLowerCase();
+             const [icon, tone] =
+                 l.includes('delivery team')                                   ? ['truck', 'amber'] :
+                 l.includes('stock')                                           ? ['box', 'sky'] :
+                 l.includes('payment')                                         ? ['card', 'violet'] :
+                 l.includes('fraud')                                           ? ['shield', 'violet'] :
+                 /customer|size|style|took too long/.test(l)                   ? ['customer', 'rose'] :
+                                                                                 ['question', 'gray'];
+             return { icon: icons[icon], ...tones[tone] };
          },
          when(iso) { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Qatar' }); },
          money(o) { return o.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ' + (o.currency || ''); },
@@ -525,31 +553,52 @@
     </p>
 
     <div x-show="!loading && !failed && orders.length > 0" x-cloak class="px-6 pb-5">
-        <ul class="space-y-3">
+        {{-- The one line to take away: the most common reason, and its share. --}}
+        <p class="text-sm text-gray-600" x-show="reasons.length">
+            Most were <span class="font-semibold text-gray-900" x-text="reasons[0]?.label.toLowerCase()"></span>:
+            <span class="font-semibold text-gray-900 tabular-nums" x-text="reasons[0]?.count"></span> of <span class="tabular-nums" x-text="orders.length"></span>
+            (<span x-text="Math.round(reasons[0]?.pct || 0) + '%'"></span>).
+        </p>
+
+        <ul class="mt-4 divide-y divide-gray-100">
             <template x-for="r in reasons" :key="r.label">
-                <li class="grid grid-cols-[minmax(8rem,16rem)_1fr_auto] items-center gap-4">
-                    <span class="text-sm text-gray-700 truncate" :title="r.label" x-text="r.label"></span>
-                    <span class="h-2.5 rounded-full bg-gray-100 overflow-hidden" role="presentation">
-                        <span class="block h-full rounded-full bg-rose-400" :style="'width: ' + r.width + '%'"></span>
+                <li class="flex items-center gap-4 py-3">
+                    <span class="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center" :class="r.chip" aria-hidden="true">
+                        <svg class="w-[1.15rem] h-[1.15rem]" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" :d="r.icon"/></svg>
                     </span>
-                    <span class="text-sm tabular-nums whitespace-nowrap text-right min-w-[5.5rem]">
-                        <span class="font-semibold text-gray-900" x-text="r.count"></span>
-                        <span class="text-gray-400" x-text="'· ' + r.pct.toFixed(0) + '%'"></span>
-                    </span>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-baseline justify-between gap-3">
+                            <span class="text-sm font-medium text-gray-800 truncate" :title="r.label" x-text="r.label"></span>
+                            <span class="text-sm tabular-nums whitespace-nowrap">
+                                <span class="font-semibold text-gray-900" x-text="r.count"></span>
+                                <span class="text-gray-400" x-text="'· ' + Math.round(r.pct) + '%'"></span>
+                            </span>
+                        </div>
+                        <div class="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden" role="presentation">
+                            <div class="h-full rounded-full" :class="r.bar" :style="'width: ' + r.width + '%'"></div>
+                        </div>
+                    </div>
                 </li>
             </template>
         </ul>
+
         {{-- What the two reasons that are not a choice mean, only when they appear. --}}
-        <div class="mt-4 space-y-1 text-xs text-gray-500">
-            <p x-show="reasons.some(r => r.label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}')">
-                <span class="font-medium text-gray-700">Cancelled by the delivery team</span> means the order was cancelled in the delivery app before it started passing on the reason staff pick.
+        <div class="mt-3 rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 space-y-1.5 text-xs leading-relaxed text-gray-600"
+             x-show="reasons.some(r => r.label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}' || r.label === 'No reason given')">
+            <p class="flex gap-2" x-show="reasons.some(r => r.label === '{{ \App\Services\OrderCancellationsService::DELIVERY_APP_REASON }}')">
+                <svg class="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
+                <span><span class="font-semibold text-gray-800">Cancelled by the delivery team</span> — cancelled in the delivery app before it passed on the reason staff pick. New cancellations show their real reason.</span>
             </p>
-            <p x-show="reasons.some(r => r.label === 'No reason given')">
-                <span class="font-medium text-gray-700">No reason given</span> means the order was cancelled in Shopify without choosing or writing a reason.
+            <p class="flex gap-2" x-show="reasons.some(r => r.label === 'No reason given')">
+                <svg class="w-4 h-4 shrink-0 text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>
+                <span><span class="font-semibold text-gray-800">No reason given</span> — cancelled in Shopify without choosing or writing a reason.</span>
             </p>
         </div>
-        <button type="button" @click="open = !open" class="mt-4 text-sm font-medium text-brand-600 hover:text-brand-700"
-                x-text="open ? 'Hide the cancelled orders' : 'See the cancelled orders'"></button>
+
+        <button type="button" @click="open = !open" class="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3.5 py-2 text-sm font-medium text-brand-700 hover:bg-gray-50">
+            <span x-text="open ? 'Hide the cancelled orders' : 'See the cancelled orders'"></span>
+            <svg class="w-3.5 h-3.5 transition-transform" :class="open && 'rotate-180'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
     </div>
 
     <div x-show="open && !loading && !failed && orders.length > 0" x-cloak class="overflow-x-auto border-t border-gray-100">
