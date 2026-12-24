@@ -53,6 +53,7 @@
     .dash-table { background: rgba(255,255,255,.6); }
     .dash-row:hover { background: rgba(255,255,255,.85); }
     .tile-track { background: rgba(255,255,255,.7); }
+    .store-fade { background: linear-gradient(to top, #fff 30%, rgba(255,255,255,0)); }
     /* The banner clips what overflows it; let the store menu hang below it here. */
     .page-hero:has([data-store-menu]) { overflow: visible; }
     .page-hero:has([data-store-menu])::after { display: none; }
@@ -80,6 +81,7 @@
     html.dark .dash-table { background: rgba(255,255,255,.02); }
     html.dark .dash-row:hover { background: rgba(255,255,255,.04); }
     html.dark .tile-track { background: rgba(255,255,255,.08); }
+    html.dark .store-fade { background: linear-gradient(to top, #16212d 30%, rgba(22,33,45,0)); }
     html.dark .dash-bg .bg-rose-50 { background-color: rgba(244,63,94,.14); }
     html.dark .dash-bg .text-rose-600 { color: #fda4af; }
     html.dark .tile-blue  { background: rgba(111,155,224,.17); } html.dark .tone-blue  { color: #a9c5f0; }
