@@ -79,120 +79,70 @@
      status card carries its own share bar, so nothing has to be matched up
      by colour. Under them, where the orders still in progress are now, as
      the steps an order goes through. --}}
-<section aria-labelledby="delivery-summary" class="space-y-5">
-    <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        {{-- The total, and the three things that can have happened to an order. --}}
-        <div class="dash-solid lg:col-span-3 p-6">
-            <div class="flex flex-wrap items-start justify-between gap-3">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+<section aria-labelledby="delivery-summary" class="lg:col-span-12">
+    <h2 id="delivery-summary" class="sr-only">Orders, {{ $rangeWords }}</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {{-- The total, with the days behind it as a row of tiny bars. --}}
+        @php
+            $mini    = collect($summary['series'])->pluck('orders')->map(fn ($n) => (int) $n);
+            $miniTop = max(1, $mini->max() ?? 0);
+            $miniPeak = $mini->search($mini->max());
+        @endphp
+        <div class="dash-solid p-5 flex flex-col" data-total>
+            <div class="flex items-start justify-between gap-2">
                 <div>
-                    <h2 id="delivery-summary" class="text-lg font-semibold text-gray-900">Orders</h2>
-                    <p class="text-sm text-gray-500">{{ $rangeWords }}</p>
+                    <p class="text-sm font-medium text-gray-600">Total orders</p>
+                    <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
                 </div>
                 @if($delta !== null)
-                    <span class="dash-pill rounded-full px-3.5 py-1.5 text-sm">
+                    <span class="dash-pill rounded-full px-2.5 py-1 text-xs whitespace-nowrap" title="Compared with {{ $prevWords }}">
                         @if(abs($delta) < 0.5)
-                            <span class="text-gray-600">Same as {{ $prevWords }}</span>
+                            <span class="text-gray-600">Same as before</span>
                         @else
                             <span class="font-semibold {{ $delta > 0 ? 'text-emerald-700' : 'text-rose-700' }}">{{ $delta > 0 ? '▲' : '▼' }} {{ number_format(abs($delta), 1) }}%</span>
-                            <span class="text-gray-500">vs {{ $prevWords }}</span>
                         @endif
                     </span>
                 @endif
             </div>
-
-            <div class="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1" data-total>
-                <span class="text-sm font-medium text-gray-500">Total orders</span>
-                <span class="figure text-[2.6rem] leading-none text-gray-900">{{ $num($total) }}</span>
-                @if($webN || $manualN)
-                    <span class="text-sm text-gray-500 tabular-nums">{{ $num($webN) }} online · {{ $num($manualN) }} by staff</span>
-                @endif
-            </div>
-
-            <div class="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                @foreach($cards as $c)
-                    @php $cPct = $c['n'] / $partsTotal * 100; @endphp
-                    <div class="{{ $c['tile'] }} rounded-[1.35rem] p-4 flex flex-col">
-                        <p class="text-[1.35rem] font-medium leading-tight text-gray-900">{{ $c['label'] }}</p>
-                        <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($c['n']) }}</p>
-                        <span class="mt-2 self-start dash-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold {{ $c['tone'] }}">{{ $pct($cPct) }} of orders</span>
-                        @if($c['note'])
-                            <p class="mt-2 text-xs leading-relaxed text-gray-600">{{ $c['note'] }}</p>
-                        @endif
-                        <div class="mt-auto pt-4 flex items-center gap-2">
-                            <div class="flex-1 h-1.5 rounded-full bg-white/70 overflow-hidden" role="presentation">
-                                <div class="h-full rounded-full {{ $c['fill'] }}" style="width: {{ $c['n'] > 0 ? max(2, $cPct) : 0 }}%"></div>
-                            </div>
-                            <span class="text-[11px] font-semibold text-gray-700 tabular-nums">{{ $num($c['n']) }}/{{ $num($partsTotal) }}</span>
-                        </div>
-                    </div>
+            <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($total) }}</p>
+            <p class="mt-1 text-xs text-gray-500 tabular-nums">
+                @if($webN || $manualN){{ $num($webN) }} online · {{ $num($manualN) }} by staff @endif
+                @if($delta !== null && abs($delta) >= 0.5)<span class="block">vs {{ $prevWords }}</span>@endif
+            </p>
+            <div class="mt-auto pt-3 flex items-end gap-[3px] h-14" aria-hidden="true">
+                @foreach($mini as $i => $n)
+                    <span class="flex-1 rounded-full {{ $i === $miniPeak ? 'fill-peach' : 'bg-brand-300' }}" style="height: {{ $n > 0 ? max(8, $n / $miniTop * 100) : 4 }}%"></span>
                 @endforeach
             </div>
         </div>
 
-        {{-- The same three as rings, one inside the other, each as far round as its share. --}}
-        <div class="dash-card lg:col-span-2 p-6 flex flex-col">
-            <div class="flex items-baseline justify-between gap-3">
-                <h3 class="text-lg font-semibold text-gray-900">Where orders stand</h3>
-                <span class="text-sm text-gray-500 tabular-nums">Total {{ $num($partsTotal) }}</span>
-            </div>
-            <div class="mt-4 flex-1 flex items-center justify-between gap-4">
-                <ul class="space-y-4">
-                    @foreach($cards as $c)
-                        <li>
-                            <p class="flex items-center gap-2 text-sm text-gray-600"><span class="w-2.5 h-2.5 rounded-full {{ $c['fill'] }}" aria-hidden="true"></span>{{ $c['label'] }}</p>
-                            <p class="mt-0.5 pl-[18px] figure text-[1.6rem] leading-none text-gray-900 tabular-nums">{{ number_format($c['n'] / $partsTotal * 100, 0) }}%</p>
-                        </li>
-                    @endforeach
-                </ul>
-                <svg viewBox="0 0 200 200" class="w-40 h-40 sm:w-48 sm:h-48 shrink-0 -rotate-90" aria-hidden="true">
-                    @foreach($cards as $i => $c)
-                        @php $r = 86 - $i * 22; $len = 2 * M_PI * $r; $frac = $c['n'] / $partsTotal; @endphp
-                        <circle cx="100" cy="100" r="{{ $r }}" fill="none" stroke-width="13" class="ring-track"/>
-                        @if($c['n'] > 0)
-                            <circle cx="100" cy="100" r="{{ $r }}" fill="none" stroke="{{ $c['ring'] }}" stroke-width="13" stroke-linecap="round"
-                                    stroke-dasharray="{{ round(max(0.01, $frac) * $len, 2) }} {{ round($len, 2) }}"/>
-                        @endif
-                    @endforeach
-                </svg>
-            </div>
-        </div>
-    </div>
-
-    {{-- Where the orders still in progress are now. --}}
-    @if($counts['processing'] > 0)
-        <div class="dash-card px-6 py-6" data-journey>
-            <h3 class="text-lg font-semibold text-gray-900">Where the {{ $num($counts['processing']) }} orders in progress are now</h3>
-
-            <ol class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3">
-                @foreach($journey as $i => $step)
-                    <li class="relative tile-lilac rounded-[1.25rem] px-4 py-4">
-                        <span class="dash-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold tone-lilac">Step {{ $i + 1 }}</span>
-                        <p class="mt-2 text-sm font-medium text-gray-700">{{ $step['label'] }}</p>
-                        <p class="mt-1 figure text-[1.9rem] leading-none text-gray-900">{{ $num($step['n']) }}</p>
-                        @if(! $loop->last)
-                            <svg class="hidden md:block absolute top-1/2 -right-3 -translate-y-1/2 w-3 h-3 tone-lilac" fill="currentColor" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l6 5-6 5z"/></svg>
-                        @endif
-                    </li>
-                @endforeach
-            </ol>
-
-            @if($atHub > 0 || $otherMoving->isNotEmpty())
-                <div class="mt-3 flex flex-wrap gap-2">
-                    @if($atHub > 0)
-                        <p class="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-4 py-2 text-sm text-amber-800">
-                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.008M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
-                            <span><span class="font-semibold tabular-nums">{{ $num($atHub) }}</span> came back to the hub and are on hold</span>
-                        </p>
+        {{-- Delivered, in progress, cancelled: each with its share as a small ring. --}}
+        @foreach($cards as $c)
+            @php $cPct = $c['n'] / $partsTotal * 100; $len = 2 * M_PI * 30; @endphp
+            <div class="dash-card p-5 flex items-center gap-4">
+                <div class="flex-1 min-w-0">
+                    <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="w-2.5 h-2.5 rounded-full {{ $c['fill'] }}" aria-hidden="true"></span>{{ $c['label'] }}</p>
+                    <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900">{{ $num($c['n']) }}</p>
+                    <p class="mt-1 text-xs font-semibold {{ $c['tone'] }}">{{ $pct($cPct) }} of orders</p>
+                    @if($c['note'])
+                        <p class="mt-1 text-xs leading-snug text-gray-500">{{ $c['note'] }}</p>
                     @endif
-                    @foreach($otherMoving as $st => $n)
-                        <p class="inline-flex items-center gap-2 rounded-full dash-pill px-4 py-2 text-sm text-gray-700">
-                            {{ $plain[$st] ?? $st }} <span class="font-semibold tabular-nums">{{ $num($n) }}</span>
-                        </p>
-                    @endforeach
                 </div>
-            @endif
-        </div>
-    @endif
+                <div class="relative w-[76px] h-[76px] shrink-0" aria-hidden="true">
+                    <svg viewBox="0 0 76 76" class="w-full h-full -rotate-90">
+                        <circle cx="38" cy="38" r="30" fill="none" stroke-width="8" class="ring-track"/>
+                        @if($c['n'] > 0)
+                            <circle cx="38" cy="38" r="30" fill="none" stroke="{{ $c['ring'] }}" stroke-width="8" stroke-linecap="round"
+                                    stroke-dasharray="{{ round(max(0.01, $cPct / 100) * $len, 2) }} {{ round($len, 2) }}"/>
+                        @endif
+                    </svg>
+                    <span class="absolute inset-0 flex items-center justify-center text-sm font-semibold text-gray-800 tabular-nums">{{ number_format($cPct, 0) }}%</span>
+                </div>
+            </div>
+        @endforeach
+    </div>
 </section>
 
 {{-- ── Orders over time ───────────────────────────────────────────────
@@ -289,9 +239,9 @@
     ]);
     $dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 @endphp
-<section class="dash-card" aria-labelledby="delivery-daily" x-data="{ view: 'day' }">
-    <div class="px-6 pt-5 pb-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h3 id="delivery-daily" class="text-base font-semibold text-gray-800">
+<section class="dash-card {{ $counts['processing'] > 0 ? 'lg:col-span-8' : 'lg:col-span-12' }}" aria-labelledby="delivery-daily" x-data="{ view: 'day' }">
+    <div class="px-5 pt-4 pb-0 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3 id="delivery-daily" class="text-sm font-semibold text-gray-800">
             <span x-show="view === 'day'">Orders each {{ $monthly ? 'month' : 'day' }}</span>
             <span x-show="view === 'week'" x-cloak>Orders each week</span>
             <span x-show="view === 'weekday'" x-cloak>Which days are busiest</span>
@@ -302,14 +252,14 @@
                 @foreach($views as $key => $label)
                     <button type="button" @click="view = '{{ $key }}'" :aria-pressed="view === '{{ $key }}'"
                             :class="view === '{{ $key }}' ? 'bg-brand-900 text-white font-semibold shadow-md' : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-white/70'"
-                            class="px-3.5 py-1 text-[13px] rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{{ $label }}</button>
+                            class="px-3 py-0.5 text-xs rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{{ $label }}</button>
                 @endforeach
             </div>
         @endif
     </div>
 
     {{-- Each day (or month) --}}
-    <div class="px-6 pb-5" x-show="view === 'day'">
+    <div class="px-5 pb-3" x-show="view === 'day'">
         <p class="mt-1 text-sm text-gray-500">
             On average <span class="font-semibold text-gray-800 tabular-nums">{{ $num(round($average)) }}</span> a {{ $monthly ? 'month' : 'day' }}
             @if($peak && $peak['orders'] > 0)
@@ -322,7 +272,7 @@
 
     {{-- Each week --}}
     @if($weekRows)
-        <div class="px-6 pb-5" x-show="view === 'week'" x-cloak>
+        <div class="px-5 pb-3" x-show="view === 'week'" x-cloak>
             <p class="mt-1 text-sm text-gray-500">
                 @if($weekAverage)
                     On average <span class="font-semibold text-gray-800 tabular-nums">{{ $num(round($weekAverage)) }}</span> a week ·
@@ -336,7 +286,7 @@
 
     {{-- By day of the week --}}
     @if($weekdayRows)
-        <div class="px-6 pb-5" x-show="view === 'weekday'" x-cloak>
+        <div class="px-5 pb-3" x-show="view === 'weekday'" x-cloak>
             <p class="mt-1 text-sm text-gray-500">
                 Average orders on each day of the week ·
                 busiest <span class="font-semibold text-gray-800">{{ $dayName[$weekdayPeak] }}</span>
@@ -348,7 +298,7 @@
     {{-- Compared with the period before --}}
     @if($compare)
         @php $cd = $compare['prevTotal'] > 0 ? ($compare['curTotal'] - $compare['prevTotal']) / $compare['prevTotal'] * 100 : null; @endphp
-        <div class="px-6 pb-5" x-show="view === 'compare'" x-cloak>
+        <div class="px-5 pb-3" x-show="view === 'compare'" x-cloak>
             <div class="mt-1 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
                 <span class="inline-flex items-center gap-2 text-gray-600"><span class="w-5 h-[3px] rounded-full bg-brand-600"></span>{{ $rangeWords }} <span class="font-semibold text-gray-900 tabular-nums">{{ $num($compare['curTotal']) }}</span></span>
                 <span class="inline-flex items-center gap-2 text-gray-600"><span class="w-5 border-t-2 border-dashed border-gray-400"></span>{{ $prevWords }} <span class="font-semibold text-gray-900 tabular-nums">{{ $num($compare['prevTotal']) }}</span></span>
@@ -356,7 +306,7 @@
                     <span class="font-semibold {{ $cd >= 0 ? 'text-emerald-700' : 'text-rose-700' }}">{{ $cd >= 0 ? '▲' : '▼' }} {{ number_format(abs($cd), 1) }}%</span>
                 @endif
             </div>
-            <div class="relative mt-4 h-52">
+            <div class="relative mt-4 h-40">
                 {{-- Light guide lines at the top, the middle and zero. --}}
                 @foreach([1, 0.5, 0] as $g)
                     <div class="absolute inset-x-0 border-t border-gray-100" style="top: {{ (1 - $g * 0.95) * 100 }}%">
@@ -388,7 +338,7 @@
 
     {{-- The same numbers as text, for anyone who cannot use the chart. --}}
     <details class="border-t border-gray-100">
-        <summary class="px-6 py-3 text-sm text-gray-500 cursor-pointer hover:text-gray-800">See the numbers</summary>
+        <summary class="px-5 py-2.5 text-xs text-gray-500 cursor-pointer hover:text-gray-800">See the numbers</summary>
         <div class="px-6 pb-4 max-h-72 overflow-y-auto">
             <table class="w-full text-sm">
                 <thead class="text-gray-500 text-left"><tr>
@@ -407,6 +357,44 @@
         </div>
     </details>
 </section>
+
+{{-- ── Where the orders in progress are now ───────────────────────── --}}
+@if($counts['processing'] > 0)
+    @php $stepTop = max(1, $journey->max('n')); @endphp
+    <section class="dash-card lg:col-span-4 p-5 flex flex-col" data-journey>
+        <h3 class="text-sm font-semibold text-gray-800">Where the {{ $num($counts['processing']) }} orders in progress are now</h3>
+        <ol class="mt-3 space-y-2.5">
+            @foreach($journey as $i => $step)
+                <li class="flex items-center gap-3">
+                    <span class="w-7 h-7 shrink-0 rounded-full tile-lilac tone-lilac text-xs font-bold flex items-center justify-center">{{ $i + 1 }}</span>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-baseline justify-between gap-2">
+                            <p class="text-sm text-gray-700">{{ $step['label'] }}</p>
+                            <p class="text-sm font-semibold text-gray-900 tabular-nums">{{ $num($step['n']) }}</p>
+                        </div>
+                        <div class="mt-1 h-1.5 rounded-full dash-well overflow-hidden" role="presentation">
+                            <div class="h-full rounded-full fill-lilac" style="width: {{ $step['n'] > 0 ? max(3, $step['n'] / $stepTop * 100) : 0 }}%"></div>
+                        </div>
+                    </div>
+                </li>
+            @endforeach
+        </ol>
+        @if($atHub > 0 || $otherMoving->isNotEmpty())
+            <div class="mt-auto pt-3 flex flex-wrap gap-2">
+                @if($atHub > 0)
+                    <p class="inline-flex items-center gap-2 rounded-full bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs text-amber-800">
+                        <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.008M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+                        <span><span class="font-semibold tabular-nums">{{ $num($atHub) }}</span> came back to the hub and are on hold</span>
+                    </p>
+                @endif
+                @foreach($otherMoving as $st => $n)
+                    <p class="inline-flex items-center gap-2 rounded-full dash-pill px-3 py-1.5 text-xs text-gray-700">{{ $plain[$st] ?? $st }} <span class="font-semibold tabular-nums">{{ $num($n) }}</span></p>
+                @endforeach
+            </div>
+        @endif
+    </section>
+@endif
+
 
 {{-- ── Stores, and how orders were paid and handed over ───────────────── --}}
 @php
@@ -434,11 +422,9 @@
         ->map(fn ($r) => ($r['label'] === 'Whatsapp' ? 'WhatsApp' : $r['label']) . ' ' . number_format($r['orders']))
         ->join(' · ');
 @endphp
-<div class="grid grid-cols-1 lg:grid-cols-5 gap-5 lg:items-start">
-
-    <section class="lg:col-span-3 dash-card" aria-labelledby="delivery-stores">
-        <div class="px-6 pt-5 pb-2 flex items-baseline justify-between gap-4">
-            <h3 id="delivery-stores" class="text-base font-semibold text-gray-800">Orders by store</h3>
+    <section class="lg:col-span-8 dash-card" aria-labelledby="delivery-stores">
+        <div class="px-5 pt-4 pb-1 flex items-baseline justify-between gap-4">
+            <h3 id="delivery-stores" class="text-sm font-semibold text-gray-800">Orders by store</h3>
             <span class="text-sm text-gray-500">{{ count($stores) }} {{ count($stores) === 1 ? 'store' : 'stores' }} had orders</span>
         </div>
 
@@ -450,66 +436,68 @@
             $badges = ['tile-blue tone-blue', 'tile-lilac tone-lilac', 'tile-peach tone-peach'];
             $initials = fn ($n) => collect(preg_split('/\s+/', trim(preg_replace('/[^\pL\pN ]+/u', ' ', $n))))->filter()->take(2)->map(fn ($w) => mb_strtoupper(mb_substr($w, 0, 1)))->join('') ?: '?';
         @endphp
-        <ol class="px-6 pb-1 divide-y divide-gray-100">
+        {{-- Two columns, ranked down the first and on down the second. --}}
+        <ol class="px-5 pb-2 sm:columns-2 gap-x-8">
             @foreach($stores as $i => $row)
                 @php $name = \App\Support\OrdersSummary::platform($row['platform']); @endphp
-                <li class="grid grid-cols-[2.5rem_minmax(7rem,12rem)_1fr_auto] items-center gap-3 py-2.5" data-name="{{ $name }}">
-                    <span class="relative w-10 h-10 rounded-full flex items-center justify-center text-[13px] font-semibold {{ $badges[$i % 3] }}" aria-hidden="true">
+                <li class="grid grid-cols-[2rem_1fr_auto] items-center gap-3 py-1.5 border-b border-gray-100 break-inside-avoid" data-name="{{ $name }}">
+                    <span class="relative w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-semibold {{ $badges[$i % 3] }}" aria-hidden="true">
                         {{ $initials($name) }}
                         @if($i < 3)
-                            <span class="absolute -bottom-1 -right-1 w-[18px] h-[18px] rounded-full bg-brand-900 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">{{ $i + 1 }}</span>
+                            <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-brand-900 text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-white">{{ $i + 1 }}</span>
                         @endif
                     </span>
                     <span class="min-w-0">
-                        <span class="block text-sm font-semibold text-gray-800 truncate" title="{{ $row['platform'] }}">{{ $name }}</span>
-                        <span class="block text-xs text-gray-500 tabular-nums">{{ $pct($row['share_of_orders']) }} of orders</span>
+                        <span class="flex items-baseline justify-between gap-2">
+                            <span class="text-sm font-medium text-gray-800 truncate" title="{{ $row['platform'] }}">{{ $name }}</span>
+                            <span class="text-xs text-gray-400 tabular-nums">{{ $pct($row['share_of_orders']) }}</span>
+                        </span>
+                        <span class="mt-1 block h-1.5 rounded-full dash-well overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-400" style="width: {{ $share((int) $row['orders'], $topStore) }}%"></span></span>
                     </span>
-                    <span class="h-2 rounded-full dash-well overflow-hidden" role="presentation"><span class="block h-full rounded-full bg-brand-400" style="width: {{ $share((int) $row['orders'], $topStore) }}%"></span></span>
-                    <span class="text-sm tabular-nums whitespace-nowrap text-right min-w-[5.5rem]"><span class="font-semibold text-gray-900">{{ $num($row['orders']) }}</span> <span class="text-gray-500">orders</span></span>
+                    <span class="text-sm font-semibold text-gray-900 tabular-nums text-right min-w-[2.5rem]">{{ $num($row['orders']) }}</span>
                 </li>
             @endforeach
         </ol>
 
         {{-- A store that sold nothing still has to be visible, but in one line. --}}
         @if($summary['dormant'])
-            <p class="px-6 py-3 border-t border-gray-100 text-sm text-gray-500">
+            <p class="px-5 py-2.5 border-t border-gray-100 text-xs text-gray-500">
                 No orders in this range: {{ collect($summary['dormant'])->map(fn ($p) => \App\Support\OrdersSummary::platform($p))->join(', ') }}
             </p>
         @endif
     </section>
 
-    <div class="lg:col-span-2 space-y-5">
-        @foreach([
-            ['id' => 'delivery-paid',     'title' => 'How customers paid',      'rows' => $payments, 'bar' => 'bg-brand-500'],
-            ['id' => 'delivery-handover', 'title' => 'How orders were handed over', 'rows' => $handover, 'bar' => 'bg-emerald-500'],
-        ] as $card)
-            <section class="dash-card px-6 py-5" aria-labelledby="{{ $card['id'] }}">
-                <h3 id="{{ $card['id'] }}" class="text-base font-semibold text-gray-800">{{ $card['title'] }}</h3>
+    @foreach([
+        ['id' => 'delivery-paid',     'title' => 'How customers paid',          'rows' => $payments, 'bar' => 'fill-blue',  'wrap' => 'lg:col-span-4'],
+        ['id' => 'delivery-handover', 'title' => 'How orders were handed over', 'rows' => $handover, 'bar' => 'fill-lilac', 'wrap' => ($web || $manual) ? 'lg:col-span-6' : 'lg:col-span-12'],
+    ] as $card)
+            <section class="dash-card px-5 py-4 {{ $card['wrap'] }}" aria-labelledby="{{ $card['id'] }}">
+                <h3 id="{{ $card['id'] }}" class="text-sm font-semibold text-gray-800">{{ $card['title'] }}</h3>
                 @php $top = max(1, (int) ($card['rows'][0]['orders'] ?? 0)); @endphp
-                <ul class="mt-3 space-y-3">
+                <ul class="mt-2.5 space-y-2">
                     @foreach($card['rows'] as $row)
                         <li>
                             <div class="flex items-baseline justify-between gap-3 text-sm">
                                 <span class="text-gray-700">{{ $row['label'] }}</span>
                                 <span class="tabular-nums whitespace-nowrap"><span class="font-semibold text-gray-900">{{ $num($row['orders']) }}</span> <span class="text-gray-400">· {{ $pct($row['share']) }}</span></span>
                             </div>
-                            <div class="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden" role="presentation">
+                            <div class="mt-1 h-1.5 rounded-full dash-well overflow-hidden" role="presentation">
                                 <div class="h-full rounded-full {{ $card['bar'] }}" style="width: {{ $share($row['orders'], $top) }}%"></div>
                             </div>
                         </li>
                     @endforeach
                 </ul>
             </section>
-        @endforeach
+    @endforeach
 
         @if($web || $manual)
-        <section class="dash-card px-6 py-5" aria-labelledby="delivery-placed">
-            <h3 id="delivery-placed" class="text-base font-semibold text-gray-800">How orders were placed</h3>
-            <div class="mt-4 flex h-2.5 rounded-full overflow-hidden bg-gray-100" role="presentation">
+        <section class="dash-card px-5 py-4 lg:col-span-6" aria-labelledby="delivery-placed">
+            <h3 id="delivery-placed" class="text-sm font-semibold text-gray-800">How orders were placed</h3>
+            <div class="mt-3 flex h-2 rounded-full overflow-hidden dash-well" role="presentation">
                 <div class="bg-brand-500" style="width: {{ ($web['orders'] ?? 0) / $typeTotal * 100 }}%"></div>
                 <div class="bg-amber-400" style="width: {{ ($manual['orders'] ?? 0) / $typeTotal * 100 }}%"></div>
             </div>
-            <dl class="mt-4 grid grid-cols-2 gap-4">
+            <dl class="mt-3 grid grid-cols-2 gap-3">
                 <div>
                     <dt class="flex items-center gap-2 text-sm text-gray-600"><span class="w-2.5 h-2.5 rounded-full bg-brand-500" aria-hidden="true"></span>Online by customers</dt>
                     <dd class="mt-1 flex items-baseline gap-1.5"><span class="figure text-2xl leading-none text-gray-900">{{ $num($web['orders'] ?? 0) }}</span><span class="text-sm text-gray-400 tabular-nums">{{ $pct(($web['orders'] ?? 0) / $typeTotal * 100) }}</span></dd>
@@ -524,14 +512,12 @@
             </dl>
         </section>
         @endif
-    </div>
-</div>
 
 {{-- ── Cancelled orders ───────────────────────────────────────────────
      Why orders were cancelled, from the reason chosen in each store's
      Shopify. Fetched after the page has drawn, since it asks every store.
      The reasons come first; the order-by-order list is one click away. --}}
-<section class="dash-card" aria-labelledby="delivery-cancelled"
+<section class="dash-card lg:col-span-12" aria-labelledby="delivery-cancelled"
      x-data="{
          loading: true, failed: false, orders: [], stores: [], unmatched: [], source: 'shopify', open: false, showAll: false,
          load() {
@@ -584,7 +570,7 @@
      }"
      x-init="load()">
     <div class="px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h3 id="delivery-cancelled" class="text-base font-semibold text-gray-800 inline-flex items-center gap-2">
+        <h3 id="delivery-cancelled" class="text-sm font-semibold text-gray-800 inline-flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-rose-500" aria-hidden="true"></span>
             Why orders were cancelled
         </h3>
@@ -692,3 +678,5 @@
     <p x-show="!loading && (unmatched.length || stores.length)" x-cloak class="px-6 py-3 border-t border-gray-100 text-xs text-gray-500"
        x-text="'Reasons not available for: ' + [...unmatched, ...stores.map(f => f.store)].join(', ')"></p>
 </section>
+
+</div>

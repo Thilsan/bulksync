@@ -10,12 +10,12 @@
     $maxBar   = max(1, (int) collect($rows)->max('n'));
     $dense    = count($rows) > 40;
     // Bars stay wide enough to hold their numbers; a long range scrolls sideways.
-    $minWidth = count($rows) * ($dense ? 22 : 32) + 64;
+    $minWidth = count($rows) * ($dense ? 20 : 24) + 64;
 @endphp
 <div class="overflow-x-auto">
     {{-- mt-5 leaves room for the number over the tallest bar; mr-16 for the average label. --}}
-    <div class="relative mt-5" style="min-width: {{ $minWidth }}px">
-        <div class="flex items-end {{ $dense ? 'gap-1' : 'gap-2' }} h-52 mr-16">
+    <div class="relative mt-7" style="min-width: {{ $minWidth }}px">
+        <div class="flex items-end {{ $dense ? 'gap-1' : 'gap-1.5' }} h-40 mr-16">
             @foreach($rows as $r)
                 @php $h = $r['n'] > 0 ? max(7, $share($r['n'], $maxBar)) : 0; @endphp
                 {{-- A striped track the full height, and the bar as a pill inside it. --}}

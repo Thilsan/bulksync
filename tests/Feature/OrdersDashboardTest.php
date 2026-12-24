@@ -467,7 +467,7 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('497', $summary);
         // Where the ones in progress are now, as the steps of a delivery,
         // with the ones back at the hub called out on their own.
-        $journey = $this->between($html, 'data-journey', 'id="delivery-daily"');
+        $journey = $this->between($html, 'data-journey', 'id="delivery-stores"');
         $this->assertStringContainsString('Where the 497 orders in progress are now', $journey);
         $this->assertMatchesRegularExpression('/Being prepared<\/p>\s*<p[^>]*>400</', $journey);
         $this->assertMatchesRegularExpression('/Out for delivery<\/p>\s*<p[^>]*>0</', $journey);
