@@ -953,6 +953,27 @@ class OrdersDashboardTest extends TestCase
 
     // ── Tabs ─────────────────────────────────────────────────────────────────
 
+    /**
+     * The chart card offers four ways to look at the same days. A range of a
+     * few days has no weekly pattern to show, so those views are not offered.
+     */
+    public function test_the_chart_can_be_switched_between_views(): void
+    {
+        $this->fakeOk();
+
+        $html  = $this->actingAs($this->admin)
+            ->get(route('orders.dashboard', ['preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31']))
+            ->assertOk()->getContent();
+        $chart = $this->between($html, 'id="delivery-daily"', 'id="delivery-stores"');
+
+        foreach (['Each day', 'Each week', 'By day of the week', 'Compare with last period'] as $view) {
+            $this->assertStringContainsString('>'.$view.'</button>', $chart);
+        }
+        $this->assertStringContainsString('Which days are busiest', $chart);
+        $this->assertStringContainsString('This period against the last', $chart);
+        $this->assertStringContainsString('<polyline', $chart);
+    }
+
     public function test_the_orders_tab_is_the_default(): void
     {
         $this->fakeOk();

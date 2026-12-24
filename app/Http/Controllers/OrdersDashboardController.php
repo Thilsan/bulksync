@@ -735,6 +735,17 @@ class OrdersDashboardController extends Controller
             ),
             'monthly'  => ($data['filters']['granularity'] ?? 'daily') === 'monthly',
 
+            // The period before, day by day, for the chart's "compare" view.
+            // Null when it was not fetched (all time) or failed.
+            'previous_series' => isset($previous['by_period'], $previous['filters']['from'], $previous['filters']['to'])
+                ? OrdersSummary::series(
+                    $previous['by_period'],
+                    $previous['filters']['from'],
+                    $previous['filters']['to'],
+                    $previous['filters']['granularity'] ?? ($data['filters']['granularity'] ?? 'daily'),
+                )
+                : null,
+
             'platforms'     => $byPlatform,
             'platform_bars' => OrdersSummary::topN($byPlatform, 'platform'),
             'dormant'       => OrdersSummary::dormant($byPlatform, $queried),

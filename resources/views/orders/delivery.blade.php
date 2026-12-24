@@ -148,15 +148,19 @@
     </dl>
 </section>
 
-{{-- ── Orders each day ──────────────────────────────────────────────── --}}
+{{-- ── Orders over time ───────────────────────────────────────────────
+     One card, four ways to look at the same days, picked with the switch in
+     its header: each day, each week, the average for each day of the week,
+     and this period's line against the one before it. --}}
 @php
+    $C       = \Illuminate\Support\Carbon::class;
     $series  = $summary['series'];
     $monthly = $summary['monthly'];
+    $prevSeries = $summary['previous_series'] ?? null;
     $peak    = collect($series)->sortByDesc('orders')->first();
-    $maxBar  = max(1, (int) ($peak['orders'] ?? 0));
     $today   = now('Asia/Qatar')->format('Y-m-d');
 
-    // The day still running is not a full day, so it is left out of the
+    // The day still running is not a full day, so it is left out of every
     // average and drawn lighter, rather than looking like a collapse.
     $isPartial = fn ($b) => ! $monthly && ($b['period'] ?? null) === $today;
     $full    = collect($series)->reject($isPartial);
@@ -165,62 +169,191 @@
     // A label under roughly every week, so the axis can be read without crowding.
     $every = $monthly ? 1 : max(1, (int) ceil(count($series) / 6));
 
-    // Each bar carries its number on top, so bars stay wide enough to hold
-    // it; a long range scrolls sideways instead of squeezing the numbers.
-    $dense    = count($series) > 40;
-    $minWidth = count($series) * ($dense ? 22 : 28) + 64;
+    $dayRows = collect($series)->values()->map(fn ($b, $i) => [
+        'n'     => (int) $b['orders'],
+        'axis'  => $i % $every === 0 ? $b['label'] : '',
+        'title' => $b['label'] . ': ' . $num($b['orders']) . ' orders' . ($isPartial($b) ? ' (today so far)' : ''),
+        'tone'  => $peak && $b['period'] === $peak['period'] && $b['orders'] > 0 ? 'peak' : ($isPartial($b) ? 'partial' : null),
+    ])->all();
+
+    // Weeks run Sunday to Saturday, as they do in Qatar. A week cut short by
+    // the range, or still running, is drawn lighter and left out of the average.
+    $weekRows = []; $weekAverage = null; $weekPeak = null;
+    if (! $monthly) {
+        $weeks = collect($series)->groupBy(fn ($b) => $C::parse($b['period'])->startOfWeek($C::SUNDAY)->format('Y-m-d'))->values()
+            ->map(function ($days) use ($C, $today) {
+                $first = $C::parse($days->first()['period']); $last = $C::parse($days->last()['period']);
+
+                return [
+                    'n'       => (int) $days->sum('orders'),
+                    'label'   => $first->isSameDay($last) ? $first->format('j M') : ($first->isSameMonth($last) ? $first->format('j') . '–' . $last->format('j M') : $first->format('j M') . ' – ' . $last->format('j M')),
+                    'partial' => $days->count() < 7 || $days->contains('period', $today),
+                ];
+            });
+        $fullWeeks   = $weeks->reject(fn ($w) => $w['partial']);
+        $weekAverage = $fullWeeks->count() ? $fullWeeks->avg('n') : null;
+        $weekPeak    = $weeks->sortByDesc('n')->first();
+        $weekRows    = $weeks->map(fn ($w) => [
+            'n' => $w['n'], 'axis' => $weeks->count() <= 9 ? $w['label'] : \Illuminate\Support\Str::before($w['label'], '–'),
+            'title' => $w['label'] . ': ' . $num($w['n']) . ' orders' . ($w['partial'] ? ' (part of a week)' : ''),
+            'tone'  => $w === $weekPeak && $w['n'] > 0 ? 'peak' : ($w['partial'] ? 'partial' : null),
+        ])->all();
+    }
+
+    // The average for each day of the week, from full days only, Sunday first.
+    $weekdayRows = []; $weekdayPeak = null;
+    if (! $monthly && $full->count() >= 7) {
+        $byDay = $full->groupBy(fn ($b) => $C::parse($b['period'])->dayOfWeek);
+        $avgs  = collect(range(0, 6))->mapWithKeys(fn ($d) => [$d => $byDay->has($d) ? $byDay[$d]->avg('orders') : 0]);
+        $weekdayPeak = $avgs->sortDesc()->keys()->first();
+        $names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        $weekdayRows = $avgs->map(fn ($v, $d) => [
+            'n' => (int) round($v), 'axis' => substr($names[$d], 0, 3),
+            'title' => $names[$d] . 's: ' . $num(round($v)) . ' orders on average, over ' . ($byDay->has($d) ? $byDay[$d]->count() : 0) . ' ' . $names[$d] . 's',
+            'tone'  => $d === $weekdayPeak ? 'peak' : null,
+        ])->values()->all();
+    }
+
+    // This period against the one before, day 1 against day 1. Today is left
+    // off this period's line, so it does not end in a fall that is not real.
+    $compare = null;
+    if ($prevSeries) {
+        $cur  = collect($series)->reject($isPartial)->pluck('orders')->map(fn ($v) => (int) $v)->values();
+        $prev = collect($prevSeries)->pluck('orders')->map(fn ($v) => (int) $v)->values();
+        $n    = max($cur->count(), $prev->count());
+        $top  = max(1, $cur->max() ?? 0, $prev->max() ?? 0);
+        $pts  = fn ($vals) => $vals->map(fn ($v, $i) => round($n > 1 ? $i / ($n - 1) * 1000 : 500, 1) . ',' . round(200 - $v / $top * 190, 1))->join(' ');
+        $compare = [
+            'n' => $n, 'top' => $top,
+            'cur' => $pts($cur), 'prev' => $pts($prev),
+            'curTotal' => (int) collect($series)->sum('orders'), 'prevTotal' => (int) collect($prevSeries)->sum('orders'),
+            'rows' => collect(range(0, $n - 1))->map(fn ($i) => [
+                'label' => $series[$i]['label'] ?? '', 'cur' => $series[$i]['orders'] ?? null,
+                'prevLabel' => $prevSeries[$i]['label'] ?? '', 'prev' => $prevSeries[$i]['orders'] ?? null,
+            ])->all(),
+        ];
+    }
+
+    $views = array_filter([
+        'day'     => $monthly ? 'Each month' : 'Each day',
+        'week'    => $weekRows ? 'Each week' : null,
+        'weekday' => $weekdayRows ? 'By day of the week' : null,
+        'compare' => $compare ? 'Compare with last period' : null,
+    ]);
+    $dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 @endphp
-<section class="bg-white rounded-2xl border border-gray-200 shadow-sm" aria-labelledby="delivery-daily">
-    <div class="px-6 pt-5 pb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h3 id="delivery-daily" class="text-base font-semibold text-gray-800">Orders each {{ $monthly ? 'month' : 'day' }}</h3>
-        <p class="text-sm text-gray-500">
+<section class="bg-white rounded-2xl border border-gray-200 shadow-sm" aria-labelledby="delivery-daily" x-data="{ view: 'day' }">
+    <div class="px-6 pt-5 pb-1 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h3 id="delivery-daily" class="text-base font-semibold text-gray-800">
+            <span x-show="view === 'day'">Orders each {{ $monthly ? 'month' : 'day' }}</span>
+            <span x-show="view === 'week'" x-cloak>Orders each week</span>
+            <span x-show="view === 'weekday'" x-cloak>Which days are busiest</span>
+            <span x-show="view === 'compare'" x-cloak>This period against the last</span>
+        </h3>
+        @if(count($views) > 1)
+            <div class="inline-flex flex-wrap gap-1 rounded-xl bg-gray-100 p-1" role="group" aria-label="Choose a chart">
+                @foreach($views as $key => $label)
+                    <button type="button" @click="view = '{{ $key }}'" :aria-pressed="view === '{{ $key }}'"
+                            :class="view === '{{ $key }}' ? 'bg-white text-brand-700 font-semibold shadow-sm ring-1 ring-gray-200' : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-white/60'"
+                            class="px-3 py-1 text-[13px] rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{{ $label }}</button>
+                @endforeach
+            </div>
+        @endif
+    </div>
+
+    {{-- Each day (or month) --}}
+    <div class="px-6 pb-5" x-show="view === 'day'">
+        <p class="mt-1 text-sm text-gray-500">
             On average <span class="font-semibold text-gray-800 tabular-nums">{{ $num(round($average)) }}</span> a {{ $monthly ? 'month' : 'day' }}
             @if($peak && $peak['orders'] > 0)
-                · busiest <span class="font-semibold text-gray-800">{{ $monthly ? $peak['label'] : \Illuminate\Support\Carbon::parse($peak['period'])->format('D j M') }}</span>
+                · busiest <span class="font-semibold text-gray-800">{{ $monthly ? $peak['label'] : $C::parse($peak['period'])->format('D j M') }}</span>
                 with <span class="font-semibold text-gray-800 tabular-nums">{{ $num($peak['orders']) }}</span>
             @endif
         </p>
+        @include('orders._bars', ['rows' => $dayRows, 'average' => $average])
     </div>
 
-    <div class="px-6 pb-5 overflow-x-auto">
-        {{-- mt-5 leaves room for the number over the tallest bar; mr-16 for the average label. --}}
-        <div class="relative mt-5" style="min-width: {{ $minWidth }}px">
-            <div class="flex items-end gap-1 h-48 mr-16">
-                @foreach($series as $b)
-                    @php $isPeak = $peak && $b['period'] === $peak['period'] && $b['orders'] > 0; @endphp
-                    <div class="flex-1 h-full flex items-end" title="{{ $b['label'] }}: {{ $num($b['orders']) }} orders{{ $isPartial($b) ? ' (today so far)' : '' }}">
-                        <div class="relative w-full rounded-t-md {{ $isPeak ? 'bg-brand-700' : ($isPartial($b) ? 'bg-brand-200' : 'bg-brand-400') }}"
-                             style="height: {{ $share($b['orders'], $maxBar) }}%">
-                            <span class="absolute inset-x-0 bottom-full mb-1 text-center whitespace-nowrap tabular-nums {{ $dense ? 'text-[9px]' : 'text-[11px]' }} {{ $isPeak ? 'font-bold text-gray-900' : ($isPartial($b) ? 'font-medium text-gray-400' : 'font-semibold text-gray-600') }}">{{ $num($b['orders']) }}</span>
-                        </div>
+    {{-- Each week --}}
+    @if($weekRows)
+        <div class="px-6 pb-5" x-show="view === 'week'" x-cloak>
+            <p class="mt-1 text-sm text-gray-500">
+                @if($weekAverage)
+                    On average <span class="font-semibold text-gray-800 tabular-nums">{{ $num(round($weekAverage)) }}</span> a week ·
+                @endif
+                busiest <span class="font-semibold text-gray-800">{{ $weekPeak['label'] }}</span> with <span class="font-semibold text-gray-800 tabular-nums">{{ $num($weekPeak['n']) }}</span>.
+                Weeks run Sunday to Saturday; a part week is drawn lighter.
+            </p>
+            @include('orders._bars', ['rows' => $weekRows, 'average' => $weekAverage])
+        </div>
+    @endif
+
+    {{-- By day of the week --}}
+    @if($weekdayRows)
+        <div class="px-6 pb-5" x-show="view === 'weekday'" x-cloak>
+            <p class="mt-1 text-sm text-gray-500">
+                Average orders on each day of the week ·
+                busiest <span class="font-semibold text-gray-800">{{ $dayName[$weekdayPeak] }}</span>
+            </p>
+            @include('orders._bars', ['rows' => $weekdayRows, 'average' => null])
+        </div>
+    @endif
+
+    {{-- Compared with the period before --}}
+    @if($compare)
+        @php $cd = $compare['prevTotal'] > 0 ? ($compare['curTotal'] - $compare['prevTotal']) / $compare['prevTotal'] * 100 : null; @endphp
+        <div class="px-6 pb-5" x-show="view === 'compare'" x-cloak>
+            <div class="mt-1 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+                <span class="inline-flex items-center gap-2 text-gray-600"><span class="w-5 h-[3px] rounded-full bg-brand-600"></span>{{ $rangeWords }} <span class="font-semibold text-gray-900 tabular-nums">{{ $num($compare['curTotal']) }}</span></span>
+                <span class="inline-flex items-center gap-2 text-gray-600"><span class="w-5 border-t-2 border-dashed border-gray-400"></span>{{ $prevWords }} <span class="font-semibold text-gray-900 tabular-nums">{{ $num($compare['prevTotal']) }}</span></span>
+                @if($cd !== null)
+                    <span class="font-semibold {{ $cd >= 0 ? 'text-emerald-700' : 'text-rose-700' }}">{{ $cd >= 0 ? '▲' : '▼' }} {{ number_format(abs($cd), 1) }}%</span>
+                @endif
+            </div>
+            <div class="relative mt-4 h-52">
+                {{-- Light guide lines at the top, the middle and zero. --}}
+                @foreach([1, 0.5, 0] as $g)
+                    <div class="absolute inset-x-0 border-t border-gray-100" style="top: {{ (1 - $g * 0.95) * 100 }}%">
+                        <span class="absolute -top-2.5 left-0 bg-white pr-1 text-[11px] text-gray-400 tabular-nums">{{ $num(round($compare['top'] * $g)) }}</span>
                     </div>
                 @endforeach
-            </div>
-            {{-- The average, as a line across the bars, labelled in the space beside them. --}}
-            @if($average > 0)
-                <div class="absolute inset-x-0 border-t-2 border-dashed border-gray-400/70 pointer-events-none"
-                     style="bottom: {{ $average / $maxBar * 100 }}%" aria-hidden="true">
-                    <span class="absolute right-0 top-0 -translate-y-1/2 text-[11px] leading-tight font-medium text-gray-500 bg-white px-1 text-right">average<br><span class="font-semibold text-gray-700 tabular-nums">{{ $num(round($average)) }}</span></span>
+                <svg class="absolute inset-y-0 left-8 right-0 w-[calc(100%-2rem)] h-full overflow-visible" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+                    <polyline points="{{ $compare['prev'] }}" fill="none" stroke="#9ca3af" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+                    <polyline points="{{ $compare['cur'] }}" fill="none" stroke="#4f72a0" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+                </svg>
+                {{-- Hover strips: one per day, saying both numbers. --}}
+                <div class="absolute inset-y-0 left-8 right-0 flex">
+                    @foreach($compare['rows'] as $r)
+                        <div class="flex-1 hover:bg-brand-50/60" title="{{ $r['label'] ?: '—' }}: {{ $r['cur'] === null ? '—' : $num($r['cur']) }}  ·  {{ $r['prevLabel'] ?: '—' }}: {{ $r['prev'] === null ? '—' : $num($r['prev']) }}"></div>
+                    @endforeach
                 </div>
-            @endif
+            </div>
+            {{-- Placed under the points themselves, which run from edge to edge. --}}
+            <div class="relative h-4 mt-2 ml-8 text-xs text-gray-500">
+                @foreach($compare['rows'] as $i => $r)
+                    @if($i % $every === 0 && $r['label'])
+                        <span class="absolute whitespace-nowrap {{ $i === 0 ? '' : '-translate-x-1/2' }}" style="left: {{ $compare['n'] > 1 ? $i / ($compare['n'] - 1) * 100 : 50 }}%">{{ $r['label'] }}</span>
+                    @endif
+                @endforeach
+            </div>
+            <p class="mt-3 text-xs text-gray-400">Each day is set against the same day of the period before{{ $isPartial(collect($series)->last() ?? []) ? '; today is left off until it is over' : '' }}. Point at the chart to see both numbers.</p>
         </div>
-        <div class="flex gap-1 mt-2 mr-16 text-xs text-gray-500" style="min-width: {{ $minWidth - 64 }}px">
-            @foreach($series as $i => $b)
-                <span class="flex-1 whitespace-nowrap overflow-visible">{{ $i % $every === 0 ? $b['label'] : '' }}</span>
-            @endforeach
-        </div>
-    </div>
+    @endif
 
     {{-- The same numbers as text, for anyone who cannot use the chart. --}}
     <details class="border-t border-gray-100">
         <summary class="px-6 py-3 text-sm text-gray-500 cursor-pointer hover:text-gray-800">See the numbers</summary>
         <div class="px-6 pb-4 max-h-72 overflow-y-auto">
             <table class="w-full text-sm">
-                <thead class="text-gray-500 text-left"><tr><th class="py-1 font-medium">{{ $monthly ? 'Month' : 'Day' }}</th><th class="py-1 font-medium text-right">Orders</th></tr></thead>
+                <thead class="text-gray-500 text-left"><tr>
+                    <th class="py-1 font-medium">{{ $monthly ? 'Month' : 'Day' }}</th><th class="py-1 font-medium text-right">Orders</th>
+                    @if($compare)<th class="py-1 font-medium text-right">Period before</th>@endif
+                </tr></thead>
                 <tbody class="divide-y divide-gray-100">
-                    @foreach($series as $b)
+                    @foreach($series as $i => $b)
                         <tr><td class="py-1.5 text-gray-700">{{ $b['label'] }}</td>
-                            <td class="py-1.5 text-right tabular-nums text-gray-700">{{ $num($b['orders']) }}</td></tr>
+                            <td class="py-1.5 text-right tabular-nums text-gray-700">{{ $num($b['orders']) }}</td>
+                            @if($compare)<td class="py-1.5 text-right tabular-nums text-gray-500">{{ isset($prevSeries[$i]) ? $prevSeries[$i]['label'] . ' · ' . $num($prevSeries[$i]['orders']) : '—' }}</td>@endif
+                        </tr>
                     @endforeach
                 </tbody>
             </table>
