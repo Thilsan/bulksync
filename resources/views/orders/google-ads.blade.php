@@ -90,13 +90,19 @@
     $c = $totals['current'];
     $d = $totals['deltas'];
 
+    // What one sale from the ads cost: spend ÷ sales. Null with no sales,
+    // when it would be infinite, and shown as a dash.
+    $perSale     = fn (?array $f) => $f && ($f['conversions'] ?? 0) >= 1 ? $f['cost'] / $f['conversions'] : null;
+    $perSaleWord = fn (?float $v) => $v === null ? '—' : $money($v);
+
     $tiles = [
         ['label' => 'Spend',            'dot' => null,         'value' => $money($c['cost']),    'delta' => $delta($d['cost'], null),    'note' => $totals['reporting'] . ' of ' . $totals['total'] . ' websites with Google Ads',
          'hint' => 'What Google charged for the ads in these dates, all websites together.'],
         ['label' => 'Clicks',           'dot' => 'fill-blue',  'value' => $num($c['clicks']),    'delta' => $delta($d['clicks'], 'up'),  'note' => 'ads shown ' . $num($c['impressions']) . ' times',
          'hint' => 'Times someone clicked an ad and landed on the website. Ads shown is how often an ad appeared on screen, clicked or not.'],
-        ['label' => 'Cost per click',   'dot' => 'fill-lilac', 'value' => $cpc($c['cpc']),       'delta' => $delta($d['cpc'], 'down'),   'note' => 'what one click costs',
-         'hint' => 'Spend ÷ clicks: what Google charged, on average, for one person to arrive from an ad. Lower is better.'],
+        ['label' => 'Cost per sale',    'dot' => 'fill-lilac', 'value' => $perSaleWord($perSale($c)),
+         'delta' => $delta(\App\Support\OrdersSummary::delta($perSale($c), $perSale($totals['previous'])), 'down'), 'note' => $cpc($c['cpc']) . ' per click',
+         'hint' => 'Spend ÷ sales from ads: what the ads cost for each order they brought in. Lower is better. Per click is what one visit from an ad cost.'],
         ['label' => 'Return on ads', 'dot' => 'fill-peach', 'value' => $roas($c['roas']),   'delta' => $delta($d['roas'], 'up'),    'note' => 'sales from ads ÷ spend',
          'hint' => 'Sales from ads ÷ what the ads cost. 5.00× means every QAR 1 spent brought QAR 5 of sales. Under 1.00× the ads cost more than they sold.'],
         ['label' => 'Revenue from ads', 'dot' => 'bg-emerald-400', 'value' => $money($c['revenue']), 'delta' => $delta($d['revenue'], 'up'), 'note' => $num(round($c['conversions'])) . ' ' . Str::plural('sale', (int) round($c['conversions'])) . ' from ads',
@@ -223,7 +229,8 @@
             $figures = [
                 ['label' => 'Spend',   'value' => $money($rc['cost']),    'delta' => $delta($rd['cost'], null)],
                 ['label' => 'Clicks',  'value' => $num($rc['clicks']),    'delta' => $delta($rd['clicks'], 'up')],
-                ['label' => 'Per click', 'value' => $cpc($rc['cpc']),     'delta' => $delta($rd['cpc'], 'down')],
+                ['label' => 'Per sale', 'value' => $perSaleWord($perSale($rc)), 'delta' => $delta(\App\Support\OrdersSummary::delta($perSale($rc), $perSale($row['previous'] ?? null)), 'down'),
+                 'title' => 'Spend ÷ sales from ads. ' . $cpc($rc['cpc']) . ' per click.'],
                 ['label' => 'Return',  'value' => $roas($rc['roas']),     'delta' => $delta($rd['roas'], 'up')],
                 ['label' => 'Revenue', 'value' => $money($rc['revenue']), 'delta' => $delta($rd['revenue'], 'up')],
             ];
@@ -248,7 +255,7 @@
                 <dl class="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2">
                     @foreach($figures as $f)
                         <div class="rounded-2xl {{ $loop->first ? $tint['tile'] : 'dash-well' }} px-3 py-2.5">
-                            <dt class="text-[11px] font-medium text-gray-500">{{ $f['label'] }}</dt>
+                            <dt class="text-[11px] font-medium text-gray-500" @isset($f['title']) title="{{ $f['title'] }}" @endisset>{{ $f['label'] }}</dt>
                             <dd class="mt-1 text-sm font-semibold text-gray-900 tabular-nums whitespace-nowrap">{{ $f['value'] }}</dd>
                             @if($f['delta'])
                                 <dd class="text-[11px] font-medium tabular-nums {{ $f['delta']['tone'] }}" title="{{ $compareNote }}">{{ $f['delta']['text'] }}</dd>

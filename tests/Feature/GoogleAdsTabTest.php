@@ -419,4 +419,19 @@ class GoogleAdsTabTest extends TestCase
             ->assertSee('Bluesalon')
             ->assertDontSee('Mosafer');
     }
+
+    /** What one sale from the ads cost, in total and per website. */
+    public function test_the_tab_shows_what_each_sale_from_ads_cost(): void
+    {
+        $this->store('Blue Salon', '111111111');
+
+        // cost, clicks, impressions, cost per click, sales, revenue
+        $this->useReporter($this->reporter(current: ['400', '200', '5000', '2', '8', '3200']));
+
+        $html = $this->actingAs($this->admin)->get('/management-dashboard?tab=google_ads')->assertOk()->getContent();
+
+        $this->assertStringContainsString('Cost per sale', $html);
+        $this->assertStringContainsString('QAR 50.00', $html);   // 400 ÷ 8
+        $this->assertStringContainsString('Per sale', $html);
+    }
 }
