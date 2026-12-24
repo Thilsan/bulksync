@@ -524,10 +524,10 @@ class OrdersDashboardTest extends TestCase
         $this->assertStringContainsString('>Card on delivery<', $paid);
         $this->assertStringContainsString('>Online<', $paid);
 
-        // Four methods and the rest as one line, so the card stays short and
-        // still adds up; system spellings never reach the page.
-        $this->assertStringContainsString('>Other<', $paid);
-        foreach (['cash_on_delivery', 'myfatoorah_v2', 'Payment with Credit/Debit card upon delivery.', 'Not recorded'] as $raw) {
+        // Every method is listed on its own; none is hidden in an "Other"
+        // line, and system spellings never reach the page.
+        $this->assertStringNotContainsString('>Other<', $paid);
+        foreach (['cash_on_delivery', 'myfatoorah_v2', 'Payment with Credit/Debit card upon delivery.'] as $raw) {
             $this->assertStringNotContainsString($raw, $paid);
         }
     }

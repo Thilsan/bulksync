@@ -201,19 +201,15 @@
     $topStore = max(1, (int) ($stores[0]['orders'] ?? 0));
     $shownTop = 8;
 
-    // A short list that still adds up: the biggest methods, then the rest as one line.
-    $fold = function (array $rows, int $keep, array $rename = []) {
-        $rows = collect($rows)->sortByDesc('orders')->values();
-        $head = $rows->take($keep)->map(fn ($r) => ['label' => $rename[$r['label']] ?? $r['label'], 'orders' => (int) $r['orders'], 'share' => (float) $r['share_of_orders']]);
-        $rest = $rows->slice($keep);
-        if ($rest->sum('orders') > 0) {
-            $head->push(['label' => 'Other', 'orders' => (int) $rest->sum('orders'), 'share' => (float) $rest->sum('share_of_orders')]);
-        }
-
-        return $head->all();
-    };
-    $payments = $fold($summary['payments'], 4, ['Cash on Delivery' => 'Cash on delivery', 'Card on Delivery' => 'Card on delivery', 'Payment Pending' => 'Not paid yet']);
-    $handover = $fold($summary['shipping'], 2, ['Local delivery' => 'Delivered to the door', 'Pickup' => 'Collected from a store', 'Not recorded' => 'Not set yet']);
+    // Every method, biggest first, under a readable name. Nothing is folded
+    // into an "Other" line: management wants to see each one.
+    $list = fn (array $rows, array $rename = []) => collect($rows)
+        ->filter(fn ($r) => (int) $r['orders'] > 0)
+        ->sortByDesc('orders')
+        ->map(fn ($r) => ['label' => $rename[$r['label']] ?? $r['label'], 'orders' => (int) $r['orders'], 'share' => (float) $r['share_of_orders']])
+        ->values()->all();
+    $payments = $list($summary['payments'], ['Cash on Delivery' => 'Cash on delivery', 'Card on Delivery' => 'Card on delivery', 'Payment Pending' => 'Not paid yet']);
+    $handover = $list($summary['shipping'], ['Local delivery' => 'Delivered to the door', 'Pickup' => 'Collected from a store', 'Not recorded' => 'Not set yet']);
 
     $web    = collect($summary['types'])->firstWhere('order_type', 'Web');
     $manual = collect($summary['types'])->firstWhere('order_type', 'Manual');
@@ -292,7 +288,7 @@
                                 <span class="tabular-nums whitespace-nowrap"><span class="font-semibold text-gray-900">{{ $num($row['orders']) }}</span> <span class="text-gray-400">· {{ $pct($row['share']) }}</span></span>
                             </div>
                             <div class="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden" role="presentation">
-                                <div class="h-full rounded-full {{ $row['label'] === 'Other' ? 'bg-gray-300' : $card['bar'] }}" style="width: {{ $share($row['orders'], $top) }}%"></div>
+                                <div class="h-full rounded-full {{ $card['bar'] }}" style="width: {{ $share($row['orders'], $top) }}%"></div>
                             </div>
                         </li>
                     @endforeach
