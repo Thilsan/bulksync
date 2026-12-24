@@ -301,6 +301,41 @@ class OrdersDashboardAnalyticsTest extends TestCase
         $this->assertStringContainsString('2 of 3', $tab);
     }
 
+    /**
+     * A store selling in another currency is left out of the total, and the
+     * revenue card names it with its own total. One that sold nothing in the
+     * range is not mentioned.
+     */
+    public function test_a_store_in_another_currency_is_named_with_its_own_total(): void
+    {
+        Store::create(['name' => 'Blue Salon', 'shopify_domain' => 'bluesalon.myshopify.com', 'shopify_access_token' => 't']);
+        Store::create(['name' => 'Dubai Shop', 'shopify_domain' => 'dubaishop.myshopify.com', 'shopify_access_token' => 't']);
+        Store::create(['name' => 'Quiet Riyadh', 'shopify_domain' => 'quietriyadh.myshopify.com', 'shopify_access_token' => 't']);
+
+        $shop = fn (int $orders, float $revenue, string $currency) => new class($orders, $revenue, $currency) {
+            public function __construct(private int $o, private float $r, private string $c) {}
+
+            public function getOrderAnalytics($from, $to): array
+            {
+                return ['orders' => $this->o, 'revenue' => $this->r, 'currency' => $this->c, 'top_products' => [], 'by_channel' => [], 'capped' => false];
+            }
+        };
+        $this->app->instance(ShopifyAnalyticsService::class, new ShopifyAnalyticsService(fn ($s) => match ($s->name) {
+            'Blue Salon' => $shop(10, 5000.0, 'QAR'),
+            'Dubai Shop' => $shop(3, 1234.5, 'AED'),
+            default      => $shop(0, 0.0, 'SAR'),
+        }));
+
+        $html = $this->actingAs($this->admin)
+            ->get('/management-dashboard?tab=analytics')->assertOk()->getContent();
+
+        $note = substr($html, strpos($html, 'data-other-currency'), 600);
+        $this->assertStringContainsString('Dubai Shop: <span class="font-semibold">AED 1,234.50</span> · 3 orders', $note);
+        $this->assertStringNotContainsString('Quiet Riyadh', $note);
+        $this->assertStringContainsString('5,000.00', $html);      // the QAR total, without the AED
+        $this->assertStringNotContainsString('another currency and are not in this total', $html);
+    }
+
     /** One card's markup, so an assertion cannot pass against a different card. */
     private function slice(string $html, string $from, string $to): string
     {

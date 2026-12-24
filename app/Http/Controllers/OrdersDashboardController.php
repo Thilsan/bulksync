@@ -365,7 +365,7 @@ class OrdersDashboardController extends Controller
 
         if ($selling->isEmpty()) {
             return ['currency' => 'QAR', 'revenue' => 0.0, 'orders' => 0, 'aov' => 0.0,
-                    'selling' => 0, 'connected' => 0, 'other_currencies' => 0];
+                    'selling' => 0, 'connected' => 0, 'other_currencies' => 0, 'excluded' => []];
         }
 
         $currency = $selling->groupBy('currency')
@@ -385,7 +385,16 @@ class OrdersDashboardController extends Controller
             'aov'              => $orders > 0 ? $revenue / $orders : 0.0,
             'selling'          => $selling->where('orders', '>', 0)->count(),
             'connected'        => $selling->count(),
-            'other_currencies' => $selling->count() - $counted->count(),
+            // Named, with their own totals, rather than counted: only the ones
+            // that actually sold in this range, biggest first.
+            'excluded'         => $excluded = $selling
+                ->where('currency', '!=', $currency)
+                ->filter(fn ($row) => (int) $row['orders'] > 0)
+                ->sortByDesc('revenue')
+                ->map(fn ($row) => ['store' => $row['store'], 'currency' => $row['currency'], 'revenue' => (float) $row['revenue'], 'orders' => (int) $row['orders']])
+                ->values()
+                ->all(),
+            'other_currencies' => \count($excluded),
         ];
     }
 

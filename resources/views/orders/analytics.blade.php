@@ -98,9 +98,15 @@
         <p class="text-sm font-medium text-gray-600">Revenue</p>
         <p class="text-xs text-gray-400">{{ $rangeWords }}</p>
         <p class="mt-2 figure text-[2.1rem] leading-none text-gray-900"><span class="text-base font-sans font-medium text-gray-400 mr-1">{{ $totals['currency'] }}</span>{{ $money($totals['revenue']) }}</p>
-        @if($totals['other_currencies'] > 0)
-            {{-- Never add one currency to another under a single symbol. --}}
-            <p class="text-xs text-amber-700 mt-1.5">{{ $totals['other_currencies'] }} website(s) bill in another currency and are not in this total.</p>
+        @if(! empty($totals['excluded']))
+            {{-- Never add one currency to another under a single symbol: each
+                 store in another currency is named with its own total. --}}
+            <div class="mt-2 rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-800" data-other-currency>
+                <p class="font-medium">Not in this total, other currency:</p>
+                @foreach($totals['excluded'] as $other)
+                    <p class="mt-0.5 tabular-nums">{{ $other['store'] }}: <span class="font-semibold">{{ $other['currency'] }} {{ $money($other['revenue']) }}</span> · {{ $num($other['orders']) }} {{ \Illuminate\Support\Str::plural('order', $other['orders']) }}</p>
+                @endforeach
+            </div>
         @endif
         @if($totals['revenue'] > 0)
             <div class="mt-auto pt-3">
