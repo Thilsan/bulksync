@@ -197,7 +197,7 @@ class OrdersDashboardTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard', ['preset' => 'custom', 'from' => '2026-08-01', 'to' => '2026-08-31', 'basis' => 'delivered']))
             ->assertOk()
-            ->assertSee('<input type="hidden" name="basis" :value="basis" value="delivered">', false);
+            ->assertSee('<input type="hidden" name="basis" x-ref="basisInput" :value="basis" value="delivered">', false);
 
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'date_basis=delivered'));
     }
@@ -560,7 +560,7 @@ class OrdersDashboardTest extends TestCase
 
         $this->actingAs($this->admin)->get(route('orders.dashboard'))
             ->assertOk()
-            ->assertSeeInOrder(['data-store-menu', 'All stores', 'Show orders for', 'Or choose your own dates', 'Count orders by', 'Show results'])
+            ->assertSeeInOrder(['data-store-menu', 'All stores', 'Show orders for', 'Or choose your own dates', 'Show these dates', 'Count orders by'])
             ->assertDontSee('All platforms');
     }
 

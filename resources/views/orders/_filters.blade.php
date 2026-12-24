@@ -5,7 +5,9 @@
 
      $filterTab keeps a tab other than Ecom Delivery on Show results;
      $showBasis false drops "Count orders by" where the source has no
-     choice of date; $periodLabel renames "Show orders for". The stores are picked in the page banner
+     choice of date; $periodLabel renames "Show orders for" (read out, not
+     shown). Every control applies itself, so there is no separate Show
+     results button. The stores are picked in the page banner
      (orders/_store-menu), whose boxes belong to this form by its id. --}}
 <form id="dash-filters" method="GET" action="{{ route('orders.dashboard') }}" @submit="busy = true"
       class="dash-card relative z-30">
@@ -13,14 +15,15 @@
     <input type="hidden" name="tab" value="{{ $filterTab }}">
 @endisset
 
-    {{-- The quick periods, as one control: the one in use is lifted out. --}}
-    <div class="px-5 pt-4 pb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="text-sm font-medium text-gray-700">{{ $periodLabel ?? 'Show orders for' }}</span>
+    {{-- One row: the quick periods as one control (the one in use lifted
+         out), then your own dates, then how to count, then Show results. --}}
+    <div class="px-5 py-3 flex flex-wrap items-center gap-x-3 gap-y-2.5">
+        <span class="sr-only">{{ $periodLabel ?? 'Show orders for' }}</span>
         <div class="inline-flex flex-wrap gap-1 rounded-full dash-well p-1" role="group" aria-label="Period">
             @foreach($presets as $key => $label)
                 <button type="submit" name="preset" value="{{ $key }}"
                         @if($filters['preset'] === $key) aria-pressed="true" @endif
-                        class="px-4 py-1.5 text-sm rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
+                        class="px-3.5 py-1.5 text-sm rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500
                                {{ $filters['preset'] === $key
                                    ? 'bg-brand-900 text-white font-semibold shadow-md'
                                    : 'text-gray-600 font-medium hover:text-gray-900 hover:bg-white/70' }}">
@@ -28,10 +31,8 @@
                 </button>
             @endforeach
         </div>
-    </div>
 
-    {{-- Everything else, each with a label saying what it does. --}}
-    <div class="px-5 py-3.5 border-t border-white/70 flex flex-wrap items-end gap-x-5 gap-y-3">
+        <span class="text-sm text-gray-400" aria-hidden="true">or</span>
         {{-- One button for the whole range, and a calendar in the dashboard's
              style rather than the browser's: tap the first day, then the last. --}}
         @php $todayIso = now('Asia/Qatar')->format('Y-m-d'); @endphp
@@ -57,7 +58,7 @@
                  inside(s) { const end = this.to || (this.picking === 'end' ? this.hover : null); if (! end) return false; const [a, b] = this.from < end ? [this.from, end] : [end, this.from]; return s > a && s < b; },
              }"
              @click.outside="open && cancel()" @keydown.escape.window="open && cancel()">
-            <span class="block text-xs font-medium text-gray-500 mb-1">Or choose your own dates</span>
+            <span class="sr-only">Or choose your own dates</span>
             <input type="hidden" name="from" :value="from" value="{{ $filters['from']->format('Y-m-d') }}">
             <input type="hidden" name="to" :value="to || from" value="{{ $filters['to']->format('Y-m-d') }}">
             <button type="button" @click="open ? cancel() : show()" :aria-expanded="open" aria-label="Choose dates"
@@ -109,20 +110,21 @@
         @php
             $basisHelp = ['created' => 'When the customer placed the order', 'delivered' => 'When it reached the customer', 'updated' => 'When its status last changed'];
         @endphp
-        <div class="relative" x-data="{ open: false, basis: @js($filters['basis']), names: @js($bases) }"
+        <div class="relative flex items-center gap-2 lg:ml-2" x-data="{ open: false, basis: @js($filters['basis']), names: @js($bases) }"
              @click.outside="open = false" @keydown.escape.window="open = false">
-            <span id="orders-basis-label" class="block text-xs font-medium text-gray-500 mb-1">Count orders by</span>
-            <input type="hidden" name="basis" :value="basis" value="{{ $filters['basis'] }}">
+            <span id="orders-basis-label" class="text-sm text-gray-500 whitespace-nowrap">Count orders by</span>
+            <input type="hidden" name="basis" x-ref="basisInput" :value="basis" value="{{ $filters['basis'] }}">
             <button type="button" id="orders-basis" @click="open = !open" :aria-expanded="open" aria-haspopup="listbox" aria-labelledby="orders-basis-label"
-                    class="inline-flex items-center justify-between gap-2 min-w-[10rem] rounded-full border border-gray-200 bg-white pl-3.5 pr-3 py-1.5 text-sm text-gray-800 hover:border-gray-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                    class="inline-flex items-center justify-between gap-2 rounded-full border border-gray-200 bg-white pl-3.5 pr-3 py-1.5 text-sm text-gray-800 hover:border-gray-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
                 <span x-text="names[basis]">{{ $bases[$filters['basis']] ?? '' }}</span>
                 <svg class="w-3.5 h-3.5 text-gray-400 transition-transform" :class="open && 'rotate-180'" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
             </button>
             <ul x-show="open" x-cloak x-transition.opacity.duration.150ms role="listbox" aria-labelledby="orders-basis-label"
-                class="absolute left-0 top-full mt-2 w-72 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-2xl z-40">
+                class="absolute right-0 top-full mt-2 w-72 rounded-2xl border border-gray-200 bg-white p-1.5 shadow-2xl z-40">
                 @foreach($bases as $key => $label)
                     <li role="option" :aria-selected="basis === @js($key)">
-                        <button type="button" @click="basis = @js($key); open = false"
+                        {{-- Applies at once, like the period pills, keeping the period in use. --}}
+                        <button type="submit" name="preset" value="{{ $filters['preset'] }}" @click="basis = @js($key); $refs.basisInput.value = @js($key); open = false"
                                 class="w-full flex items-start gap-3 rounded-xl px-3 py-2 text-left hover:bg-gray-50"
                                 :class="basis === @js($key) && 'bg-brand-50'">
                             <span class="mt-0.5 w-4 h-4 shrink-0 flex items-center justify-center">
@@ -139,10 +141,5 @@
         </div>
         @endif
 
-        <button type="submit" name="preset" value="custom"
-                class="ml-auto px-5 py-2 text-sm font-semibold text-white rounded-full bg-brand-900 hover:bg-brand-800 shadow-md transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-500">
-            <span x-show="!busy">Show results</span>
-            <span x-show="busy" x-cloak>Loading…</span>
-        </button>
     </div>
 </form>
