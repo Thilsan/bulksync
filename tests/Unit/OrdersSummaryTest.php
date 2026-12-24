@@ -249,4 +249,16 @@ class OrdersSummaryTest extends TestCase
         $this->assertSame('Cash on Delivery', $methods->first()['label']);
         $this->assertSame(272, $methods->first()['orders']);
     }
+
+    /** A spelling not on the list word for word still lands in its row. */
+    public function test_cash_on_delivery_is_one_row_however_it_is_spelt(): void
+    {
+        $row = fn ($m, $n) => ['payment_method' => $m, 'orders' => $n, 'revenue' => $n * 10.0, 'average_order_value' => 10, 'share_of_orders' => 0, 'share_of_revenue' => 0];
+
+        $methods = collect(OrdersSummary::payments([
+            $row('cod', 100), $row('Cash on delivery', 20), $row('CASH-ON-DELIVERY', 3), $row('Cash on Delivery (COD)', 7), $row('cash', 5),
+        ]));
+
+        $this->assertSame([['Cash on Delivery', 135]], $methods->map(fn ($m) => [$m['label'], $m['orders']])->all());
+    }
 }

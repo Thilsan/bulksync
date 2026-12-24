@@ -394,7 +394,7 @@ class OrdersSummary
 
         foreach ($rows as $row) {
             $raw   = (string) ($row[$key] ?? 'unknown');
-            $label = $labels[self::normalise($raw)] ?? self::titleise($raw);
+            $label = $labels[self::normalise($raw)] ?? self::loosely($raw, $labels) ?? self::titleise($raw);
 
             $merged[$label] ??= ['label' => $label, 'orders' => 0, 'revenue' => 0.0, 'raw' => []];
             $merged[$label]['orders']  += (int) ($row['orders'] ?? 0);
@@ -417,6 +417,27 @@ class OrdersSummary
         usort($merged, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
 
         return $merged;
+    }
+
+    /**
+     * A second try for a spelling the list does not have word for word:
+     * letters and digits only, so "Cash on delivery", "CASH-ON-DELIVERY" and
+     * "cash_on_delivery." all find "cashondelivery". Without it an unknown
+     * spelling is shown as itself and can sit beside the merged row under
+     * the very same name.
+     */
+    private static function loosely(string $raw, array $labels): ?string
+    {
+        $squash = fn (string $s) => preg_replace('/[^a-z0-9]/', '', Str::lower($s));
+        $key    = $squash($raw);
+
+        foreach ($labels as $spelling => $label) {
+            if ($key !== '' && $squash($spelling) === $key) {
+                return $label;
+            }
+        }
+
+        return null;
     }
 
     /**

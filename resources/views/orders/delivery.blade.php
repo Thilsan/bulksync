@@ -462,10 +462,13 @@
 
     // Every method, biggest first, under a readable name. Nothing is folded
     // into an "Other" line: management wants to see each one.
+    // Rows that end up under the same name, whatever their case, are one row.
     $list = fn (array $rows, array $rename = []) => collect($rows)
         ->filter(fn ($r) => (int) $r['orders'] > 0)
-        ->sortByDesc('orders')
         ->map(fn ($r) => ['label' => $rename[$r['label']] ?? $r['label'], 'orders' => (int) $r['orders'], 'share' => (float) $r['share_of_orders']])
+        ->groupBy(fn ($r) => mb_strtolower($r['label']))
+        ->map(fn ($same) => ['label' => $same->sortByDesc('orders')->first()['label'], 'orders' => $same->sum('orders'), 'share' => $same->sum('share')])
+        ->sortByDesc('orders')
         ->values()->all();
     $payments = $list($summary['payments'], ['Cash on Delivery' => 'Cash on delivery', 'Card on Delivery' => 'Card on delivery', 'Payment Pending' => 'Not paid yet']);
     $handover = $list($summary['shipping'], ['Local delivery' => 'Delivered to the door', 'Pickup' => 'Collected from a store', 'Not recorded' => 'Not set yet']);
