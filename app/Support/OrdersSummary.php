@@ -63,6 +63,8 @@ class OrdersSummary
         'credit'                                           => 'Card',
         // Plain "cash" is the driver being paid too, as the team confirmed.
         'cash'                                             => 'Cash on Delivery',
+        // So is "paid": the team counts it as cash on delivery.
+        'paid'                                             => 'Cash on Delivery',
         'store'                                            => 'Paid in Store',
         'split'                                            => 'Split Payment',
         'pending'                                          => 'Payment Pending',

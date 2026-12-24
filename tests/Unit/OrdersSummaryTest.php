@@ -256,9 +256,9 @@ class OrdersSummaryTest extends TestCase
         $row = fn ($m, $n) => ['payment_method' => $m, 'orders' => $n, 'revenue' => $n * 10.0, 'average_order_value' => 10, 'share_of_orders' => 0, 'share_of_revenue' => 0];
 
         $methods = collect(OrdersSummary::payments([
-            $row('cod', 100), $row('Cash on delivery', 20), $row('CASH-ON-DELIVERY', 3), $row('Cash on Delivery (COD)', 7), $row('cash', 5),
+            $row('cod', 100), $row('Cash on delivery', 20), $row('CASH-ON-DELIVERY', 3), $row('Cash on Delivery (COD)', 7), $row('cash', 5), $row('paid', 20),
         ]));
 
-        $this->assertSame([['Cash on Delivery', 135]], $methods->map(fn ($m) => [$m['label'], $m['orders']])->all());
+        $this->assertSame([['Cash on Delivery', 155]], $methods->map(fn ($m) => [$m['label'], $m['orders']])->all());
     }
 }
