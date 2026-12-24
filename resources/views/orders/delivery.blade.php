@@ -43,109 +43,119 @@
         'Driver Assigned & Processing'    => 'With a driver',
         'Out for delivery'                => 'Out for delivery',
         'Returned to Delivery Hub & Hold' => 'Back at the hub',
-        'Cancelled'                       => 'Cancelled',
+        'Cancelled'                       => 'Order cancelled',
         'Failed'                          => 'Delivery failed',
     ];
-    // Each status gets its own colour, kept in its group's family: blues for
-    // orders still moving, in the order a parcel moves through them, amber for
-    // one sent back to the hub, reds for the ones that will not arrive.
-    $tone = [
-        'Processing'                      => 'bg-sky-300',
-        'Ready Order'                     => 'bg-sky-400',
-        'Driver Assigned & Processing'    => 'bg-sky-600',
-        'Out for delivery'                => 'bg-sky-800',
-        'Returned to Delivery Hub & Hold' => 'bg-amber-400',
-        'Cancelled'                       => 'bg-rose-400',
-        'Failed'                          => 'bg-rose-700',
-    ];
-    $order = array_keys($tone);
 
     // outcomes() is a list, so it is found by the label OrdersSummary::OUTCOMES gives each group.
     $groups = collect($summary['outcomes'])->keyBy('label');
-    $statuses = fn (string $key, string $fallback) => collect($groups[\App\Support\OrdersSummary::OUTCOMES[$key]['label']]['statuses'] ?? [])
-        ->filter(fn ($s) => (int) $s['orders'] > 0)
-        ->sortBy(fn ($s) => [array_search($s['status'], $order, true) === false ? 99 : array_search($s['status'], $order, true), -$s['orders']])
-        ->map(fn ($s) => ['label' => $plain[$s['status']] ?? $s['status'], 'n' => (int) $s['orders'], 'bar' => $tone[$s['status']] ?? $fallback])
-        ->values()->all();
+    $inGroup = fn (string $key) => collect($groups[\App\Support\OrdersSummary::OUTCOMES[$key]['label']]['statuses'] ?? [])
+        ->mapWithKeys(fn ($s) => [$s['status'] => (int) $s['orders']]);
 
-    $parts = [
-        ['key' => 'completed',  'label' => 'Delivered',   'n' => $counts['completed'],  'dot' => 'bg-emerald-500',
-         'pieces' => [['label' => 'Delivered', 'n' => $counts['completed'], 'bar' => 'bg-emerald-500']], 'list' => false],
-        ['key' => 'processing', 'label' => 'In progress', 'n' => $counts['processing'], 'dot' => 'bg-sky-500',
-         'pieces' => $statuses('processing', 'bg-sky-200'), 'list' => true],
-        ['key' => 'cancelled',  'label' => 'Cancelled',   'n' => $counts['cancelled'],  'dot' => 'bg-rose-500',
-         'pieces' => $statuses('cancelled', 'bg-rose-200'), 'list' => true],
+    // The steps an order goes through on its way to the customer, in order.
+    // Every step is shown, even at zero, so the journey reads complete.
+    $moving  = $inGroup('processing');
+    $journey = collect(['Processing', 'Ready Order', 'Driver Assigned & Processing', 'Out for delivery'])
+        ->map(fn ($st) => ['label' => $plain[$st], 'n' => (int) ($moving[$st] ?? 0)]);
+    $atHub   = (int) ($moving['Returned to Delivery Hub & Hold'] ?? 0);
+    // Anything the delivery system adds later still shows, under its own name.
+    $otherMoving = $moving->except(['Processing', 'Ready Order', 'Driver Assigned & Processing', 'Out for delivery', 'Returned to Delivery Hub & Hold'])->filter();
+
+    $why = $inGroup('cancelled')->filter()->sortDesc();
+
+    $partsTotal = max(1, $counts['completed'] + $counts['processing'] + $counts['cancelled']);
+    $webN    = (int) (collect($summary['types'])->firstWhere('order_type', 'Web')['orders'] ?? 0);
+    $manualN = (int) (collect($summary['types'])->firstWhere('order_type', 'Manual')['orders'] ?? 0);
+
+    $cards = [
+        ['label' => 'Delivered',   'n' => $counts['completed'],  'dot' => 'bg-emerald-500', 'note' => 'Reached the customer'],
+        ['label' => 'In progress', 'n' => $counts['processing'], 'dot' => 'bg-sky-500',     'note' => 'Still on the way'],
+        ['label' => 'Cancelled',   'n' => $counts['cancelled'],  'dot' => 'bg-rose-500',    'note' => $why->map(fn ($n, $st) => ($plain[$st] ?? $st) . ' ' . number_format($n))->join(' · ')],
     ];
-    $partsTotal = max(1, array_sum(array_column($parts, 'n')));
 @endphp
 
 {{-- ── The summary ──────────────────────────────────────────────────────
-     The total first, as management is used to reading it, then where those
-     orders are now: one bar with a piece per status, and the same figures
-     printed under it so nothing depends on reading the bar's lengths. --}}
-@php
-    $webN    = (int) (collect($summary['types'])->firstWhere('order_type', 'Web')['orders'] ?? 0);
-    $manualN = (int) (collect($summary['types'])->firstWhere('order_type', 'Manual')['orders'] ?? 0);
-@endphp
-<section class="bg-white rounded-2xl border border-gray-200 shadow-sm px-6 py-6 sm:px-8 sm:py-7" aria-labelledby="delivery-summary">
+     Four cards, total first, as management is used to reading them. Each
+     status card carries its own share bar, so nothing has to be matched up
+     by colour. Under them, where the orders still in progress are now, as
+     the steps an order goes through. --}}
+<section class="space-y-4" aria-labelledby="delivery-summary">
     <h2 id="delivery-summary" class="text-xs font-semibold uppercase tracking-[.14em] text-brand-600">Orders · {{ $rangeWords }}</h2>
 
-    <div class="mt-4 flex gap-[2px] h-4 rounded-full overflow-hidden" role="presentation">
-        @foreach($parts as $p)
-            @foreach($p['pieces'] as $piece)
-                <div class="{{ $piece['bar'] }}" style="width: {{ $piece['n'] / $partsTotal * 100 }}%; min-width: 4px"
-                     title="{{ $piece['label'] }}: {{ $num($piece['n']) }}"></div>
-            @endforeach
-        @endforeach
-    </div>
-
-    <dl class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-        <div class="lg:pr-8 lg:border-r lg:border-gray-100" data-total>
-            <dt class="text-sm font-medium text-gray-600">Total orders</dt>
-            <dd class="mt-1.5 flex items-baseline gap-2">
-                <span class="figure text-[2rem] leading-none text-gray-900">{{ $num($total) }}</span>
-            </dd>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-sm px-5 py-5" data-total>
+            <p class="text-sm font-medium text-gray-600">Total orders</p>
+            <p class="mt-2 figure text-[2.25rem] leading-none text-gray-900">{{ $num($total) }}</p>
             @if($delta !== null)
-                <dd class="mt-2 text-sm">
+                <p class="mt-3 text-sm">
                     @if(abs($delta) < 0.5)
                         <span class="text-gray-500">Same as {{ $prevWords }}</span>
                     @else
                         <span class="font-semibold {{ $delta > 0 ? 'text-emerald-700' : 'text-rose-700' }}">{{ $delta > 0 ? '▲' : '▼' }} {{ number_format(abs($delta), 1) }}%</span>
                         <span class="text-gray-500">vs {{ $prevWords }}</span>
                     @endif
-                </dd>
+                </p>
             @endif
             @if($webN || $manualN)
-                <dd class="mt-1 text-sm text-gray-500 tabular-nums">{{ $num($webN) }} online · {{ $num($manualN) }} by staff</dd>
+                <p class="mt-1 text-sm text-gray-500 tabular-nums">{{ $num($webN) }} online · {{ $num($manualN) }} by staff</p>
             @endif
         </div>
-        @foreach($parts as $p)
-            <div>
-                <dt class="flex items-center gap-2 text-sm font-medium text-gray-600">
-                    <span class="w-2.5 h-2.5 rounded-full {{ $p['dot'] }}" aria-hidden="true"></span>{{ $p['label'] }}
-                </dt>
-                <dd class="mt-1.5 flex items-baseline gap-2">
-                    <span class="figure text-[2rem] leading-none text-gray-900">{{ $num($p['n']) }}</span>
-                    <span class="text-sm text-gray-500 tabular-nums">{{ $pct($p['n'] / $partsTotal * 100) }} of orders</span>
-                </dd>
-                @if($p['list'] && $p['pieces'])
-                    {{-- Every status in the group, with the colour it has in the bar. --}}
-                    <dd class="mt-3">
-                        <ul class="space-y-1.5">
-                            @foreach($p['pieces'] as $piece)
-                                <li class="flex items-center gap-2 text-sm">
-                                    <span class="w-2.5 h-2.5 rounded-sm shrink-0 {{ $piece['bar'] }}" aria-hidden="true"></span>
-                                    <span class="text-gray-600">{{ $piece['label'] }}</span>
-                                    <span class="ml-auto font-semibold text-gray-900 tabular-nums">{{ $num($piece['n']) }}</span>
-                                    <span class="w-12 text-right text-gray-400 tabular-nums">{{ $pct($piece['n'] / $partsTotal * 100) }}</span>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </dd>
+
+        @foreach($cards as $c)
+            @php $cPct = $c['n'] / $partsTotal * 100; @endphp
+            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm px-5 py-5">
+                <p class="flex items-center gap-2 text-sm font-medium text-gray-600">
+                    <span class="w-2.5 h-2.5 rounded-full {{ $c['dot'] }}" aria-hidden="true"></span>{{ $c['label'] }}
+                </p>
+                <p class="mt-2 flex items-baseline gap-2">
+                    <span class="figure text-[2.25rem] leading-none text-gray-900">{{ $num($c['n']) }}</span>
+                    <span class="text-sm text-gray-500 tabular-nums">{{ $pct($cPct) }} of orders</span>
+                </p>
+                <div class="mt-3 h-2 rounded-full bg-gray-100 overflow-hidden" role="presentation">
+                    <div class="h-full rounded-full {{ $c['dot'] }}" style="width: {{ $c['n'] > 0 ? max(2, $cPct) : 0 }}%"></div>
+                </div>
+                @if($c['note'])
+                    <p class="mt-2.5 text-sm text-gray-500">{{ $c['note'] }}</p>
                 @endif
             </div>
         @endforeach
-    </dl>
+    </div>
+
+    {{-- Where the orders still in progress are now. --}}
+    @if($counts['processing'] > 0)
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-sm px-5 py-5 sm:px-6" data-journey>
+            <h3 class="text-base font-semibold text-gray-800">Where the {{ $num($counts['processing']) }} orders in progress are now</h3>
+
+            <ol class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+                @foreach($journey as $i => $step)
+                    <li class="relative rounded-xl bg-sky-50 border border-sky-100 px-4 py-3">
+                        <p class="text-xs font-semibold text-sky-700">Step {{ $i + 1 }}</p>
+                        <p class="mt-0.5 text-sm font-medium text-gray-700">{{ $step['label'] }}</p>
+                        <p class="mt-1 figure text-[1.75rem] leading-none text-gray-900">{{ $num($step['n']) }}</p>
+                        @if(! $loop->last)
+                            <svg class="hidden md:block absolute top-1/2 -right-3 -translate-y-1/2 w-3 h-3 text-sky-300" fill="currentColor" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l6 5-6 5z"/></svg>
+                        @endif
+                    </li>
+                @endforeach
+            </ol>
+
+            @if($atHub > 0 || $otherMoving->isNotEmpty())
+                <div class="mt-3 flex flex-wrap gap-2">
+                    @if($atHub > 0)
+                        <p class="inline-flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.008M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>
+                            <span><span class="font-semibold tabular-nums">{{ $num($atHub) }}</span> came back to the hub and are on hold</span>
+                        </p>
+                    @endif
+                    @foreach($otherMoving as $st => $n)
+                        <p class="inline-flex items-center gap-2 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-sm text-gray-700">
+                            {{ $plain[$st] ?? $st }} <span class="font-semibold tabular-nums">{{ $num($n) }}</span>
+                        </p>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+    @endif
 </section>
 
 {{-- ── Orders over time ───────────────────────────────────────────────

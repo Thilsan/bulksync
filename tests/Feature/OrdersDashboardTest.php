@@ -465,15 +465,16 @@ class OrdersDashboardTest extends TestCase
         // 400 still going out plus the 97 sitting back at the hub, in progress.
         $this->assertStringContainsString('In progress', $summary);
         $this->assertStringContainsString('497', $summary);
-        // Each status listed in plain words under the number, with its count,
-        // and drawn as its own piece of the bar.
-        $this->assertMatchesRegularExpression('/Back at the hub<\/span>\s*<span[^>]*>97</', $summary);
-        $this->assertMatchesRegularExpression('/Being prepared<\/span>\s*<span[^>]*>400</', $summary);
-        $this->assertStringContainsString('title="Back at the hub: 97"', $summary);
-        $this->assertStringContainsString('title="Being prepared: 400"', $summary);
-        // The 80 cancelled and the 20 that failed, one group with both inside.
+        // Where the ones in progress are now, as the steps of a delivery,
+        // with the ones back at the hub called out on their own.
+        $journey = $this->between($html, 'data-journey', 'id="delivery-daily"');
+        $this->assertStringContainsString('Where the 497 orders in progress are now', $journey);
+        $this->assertMatchesRegularExpression('/Being prepared<\/p>\s*<p[^>]*>400</', $journey);
+        $this->assertMatchesRegularExpression('/Out for delivery<\/p>\s*<p[^>]*>0</', $journey);
+        $this->assertStringContainsString('97</span> came back to the hub and are on hold', $journey);
+        // The 80 cancelled and the 20 that failed, one card with both named.
         $this->assertStringContainsString('100', $summary);
-        $this->assertMatchesRegularExpression('/Delivery failed<\/span>\s*<span[^>]*>20</', $summary);
+        $this->assertStringContainsString('Order cancelled 80 · Delivery failed 20', $summary);
 
         foreach (['Where orders sit', 'In flight', '>Lost<'] as $gone) {
             $this->assertStringNotContainsString($gone, $html, "\"{$gone}\" should have been renamed.");
@@ -501,7 +502,7 @@ class OrdersDashboardTest extends TestCase
 
         $this->actingAs($this->admin)
             ->get(route('orders.dashboard'))->assertOk()
-            ->assertSeeInOrder(['Cancelled', '19', 'Cancelled', '15', 'Delivery failed', '4']);
+            ->assertSeeInOrder(['Cancelled', '19', 'Order cancelled 15 · Delivery failed 4']);
     }
 
     /**
