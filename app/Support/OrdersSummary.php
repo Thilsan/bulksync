@@ -61,7 +61,8 @@ class OrdersSummary
         'tns_hosted'                                       => 'Card',
         'qpay'                                             => 'Card',
         'credit'                                           => 'Card',
-        'cash'                                             => 'Cash',
+        // Plain "cash" is the driver being paid too, as the team confirmed.
+        'cash'                                             => 'Cash on Delivery',
         'store'                                            => 'Paid in Store',
         'split'                                            => 'Split Payment',
         'pending'                                          => 'Payment Pending',

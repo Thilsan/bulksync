@@ -237,4 +237,16 @@ class OrdersSummaryTest extends TestCase
         $this->assertSame('Nespresso', OrdersSummary::storeName('Nespresso Qatar', null, ['nespresso']));
         $this->assertSame('Mosafer', OrdersSummary::storeName('Mosafer'));
     }
+
+    /** Plain "cash" is paid to the driver, so it counts as cash on delivery. */
+    public function test_plain_cash_is_cash_on_delivery(): void
+    {
+        $row = fn ($m, $n) => ['payment_method' => $m, 'orders' => $n, 'revenue' => $n * 10.0, 'average_order_value' => 10, 'share_of_orders' => 0, 'share_of_revenue' => 0];
+
+        $methods = collect(OrdersSummary::payments([$row('cod', 267), $row('cash', 5)]));
+
+        $this->assertCount(1, $methods);
+        $this->assertSame('Cash on Delivery', $methods->first()['label']);
+        $this->assertSame(272, $methods->first()['orders']);
+    }
 }
