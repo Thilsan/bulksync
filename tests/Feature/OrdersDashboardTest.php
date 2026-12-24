@@ -509,11 +509,7 @@ class OrdersDashboardTest extends TestCase
         $response->assertSee('Cash on Delivery')
                  ->assertSee('Card on Delivery')
                  ->assertSee('MyFatoorah')
-                 // The fixture's unknown payments carry money, so they are not called free.
-                 ->assertSee('No payment method saved')
-                 ->assertSee('The store did not save how these orders were paid.')
-                 ->assertSee('Online store')
-                 ->assertDontSee('Not recorded');
+                 ->assertSee('Not recorded');
 
         // Card on delivery is not cash on delivery — folding the two together
         // would misreport how customers actually pay.

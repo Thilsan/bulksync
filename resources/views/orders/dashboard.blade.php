@@ -639,7 +639,6 @@
                             <div class="bg-gray-100 rounded-full h-2 overflow-hidden">
                                 <div class="h-full bg-violet-500 rounded-full" style="width: {{ $share($row['orders'], $maxPay) }}%"></div>
                             </div>
-                            @if(!empty($row['note']))<p class="text-xs text-gray-400 mt-1">{{ $row['note'] }}</p>@endif
                             <p x-show="raw" x-cloak class="text-xs text-gray-400 mt-1 break-all">{{ implode(' · ', $row['raw']) }}</p>
                         </div>
                     @endforeach
@@ -674,7 +673,7 @@
                  the revenue it qualified: every line in it counted orders with
                  an unusable or outlying *price*, and there is no price on this
                  tab for it to cast doubt on any more. --}}
-            @foreach([['Source', $summary['sources'], null], ['Shipping', $summary['shipping'], null]] as [$title, $rows, $caveat])
+            @foreach([['Source', $summary['sources'], 'Mostly not recorded'], ['Shipping', $summary['shipping'], null]] as [$title, $rows, $caveat])
                 <div class="bg-white rounded-xl border border-gray-200 shadow-sm">
                     <div class="px-5 py-3.5 border-b border-gray-100 flex items-baseline justify-between gap-3">
                         <h3 class="text-sm font-semibold text-gray-800">{{ $title }}</h3>
@@ -682,12 +681,9 @@
                     </div>
                     <div class="p-5 space-y-2.5">
                         @foreach($rows as $row)
-                            <div>
-                                <div class="flex items-center justify-between text-xs">
-                                    <span class="text-gray-700 truncate">{{ $row['label'] }}</span>
-                                    <span class="tabular-nums text-gray-500">{{ $num($row['orders']) }} · {{ $pct($row['share_of_orders']) }}</span>
-                                </div>
-                                @if(!empty($row['note']))<p class="text-xs text-gray-400 mt-0.5">{{ $row['note'] }}</p>@endif
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-gray-700 truncate">{{ $row['label'] }}</span>
+                                <span class="tabular-nums text-gray-500">{{ $num($row['orders']) }} · {{ $pct($row['share_of_orders']) }}</span>
                             </div>
                         @endforeach
                     </div>
