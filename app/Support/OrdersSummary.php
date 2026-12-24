@@ -194,7 +194,7 @@ class OrdersSummary
         'delivery'       => 'Local delivery',
         'pickup'         => 'Pickup',
         'intl_shipping'  => 'International',
-        'unknown'        => 'Not delivered yet',
+        'unknown'        => 'No delivery type yet',
     ];
 
     /**
@@ -205,14 +205,17 @@ class OrdersSummary
      *
      * Each is what the data showed when checked across 2024–2026: a missing
      * source was always exactly the web orders (staff tag a source only on
-     * orders they enter by hand); a missing delivery type was the open and
-     * cancelled orders (it is saved when an order is completed); a missing
+     * orders they enter by hand); a missing delivery type was mostly the open
+     * and cancelled orders (it is saved when an order is completed), but about
+     * 3% of December 2026's delivered orders had none either (closed in
+     * Shopify, which skips that step), so its row does not claim the orders
+     * were undelivered; a missing
      * payment method was only ever on QAR 0 orders. payments() checks that
      * last one every time rather than trusting it.
      */
     public const NOTES = [
         'Online store'            => 'Placed by customers on the website or app. Staff tag a source (shop, WhatsApp, phone) only on orders they enter by hand.',
-        'Not delivered yet'       => 'Still open, or cancelled. The delivery type is saved when an order is completed.',
+        'No delivery type yet'    => 'Mostly orders still open or cancelled: the delivery type is saved when an order is completed. A few completed orders were closed without one.',
         'Free orders'             => 'Orders with a total of QAR 0, such as replacements or gifts, so there was nothing to pay.',
         'No payment method saved' => 'The store did not save how these orders were paid.',
     ];

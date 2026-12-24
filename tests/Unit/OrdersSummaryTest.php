@@ -112,7 +112,7 @@ class OrdersSummaryTest extends TestCase
         $this->assertSame(['Online store', 'Shop'], array_column($sources, 'label'));
         $this->assertSame(95, $sources[0]['orders']);
         $this->assertNotNull($sources[0]['note']);
-        $this->assertSame('Not delivered yet', $shipping[0]['label']);
+        $this->assertSame('No delivery type yet', $shipping[0]['label']);
         $this->assertNotNull($shipping[0]['note']);
     }
 
